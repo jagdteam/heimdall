@@ -1,0 +1,4 @@
+# Line endings for every text file: stored and checked out with LF on every OS.
+# Without this, Git for Windows checks files out with CRLF, and bash fails on the
+# extra \r in scripts/ and .githooks/.
+* text=auto eol=lf

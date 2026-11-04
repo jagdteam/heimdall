@@ -1,0 +1,31 @@
+# Files git must never track: real credentials, private keys, and local build or tool output.
+
+# Real environment values. Only the placeholder template .env.example is committed.
+.env
+.env.*
+!.env.example
+
+# Real Wi-Fi and MQTT credentials for the node, copied from secrets.example.h.
+node/include/secrets.h
+
+# Personal agent notes that stay on each machine.
+CLAUDE.local.md
+
+# Certificates, private keys, and key bundles.
+*.pem
+*.key
+*.p12
+
+# PlatformIO build output for the node firmware.
+.pio/
+
+# Python virtualenvs and caches for server/ and drone/.
+.venv/
+__pycache__/
+.ruff_cache/
+
+# macOS Finder metadata.
+.DS_Store
+
+# Raw drone flight recordings, too large for git.
+drone/recorder/recordings/
