@@ -79,6 +79,15 @@ assert_reported() {
   fi
 }
 
+# Fails the test unless one whole line of the last run's stderr is exactly the
+# text, so a masked line with anything left over (****leak) still fails.
+assert_line() {
+  if ! grep -qxF -- "$1" "$ERR"; then
+    echo "  $ran: stderr has no line \"$1\""
+    exit 1
+  fi
+}
+
 # Fails the test if the last run's stderr contains the text. The second
 # argument describes the text for the message, so a fake value is never echoed.
 refute_reported() {

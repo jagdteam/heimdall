@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Tests for scripts/check-no-secrets.sh, in plain bash (no test framework) so
-# they run wherever the checker runs: macOS bash 3.2, Git for Windows, and CI.
-# Each test_* function runs in its own throwaway git repo, writes fake secrets
-# glued together from pieces at runtime (so no line of this file looks like a
-# secret), runs the checker, and checks its exit code and the rule it names.
-# The harness (fakes, assertions, runner) is in helpers.sh next to this file.
+# Tests for scripts/check-no-secrets.sh, in plain bash so they run wherever the
+# checker runs. Each test_* runs in its own throwaway git repo with fake secrets
+# glued from pieces at runtime (so no line here looks like one), then checks the
+# checker's exit code and rule. The harness is in helpers.sh next to this file.
 # Run from the repo root: bash scripts/tests/test-check-no-secrets.sh
 
 # run_all_tests finds the test_* functions by name at runtime, which shellcheck
@@ -52,8 +50,7 @@ test_google_key_blocked() {
   expect_blocked token-prefix "maps.js:1: token-prefix"
 }
 
-# A human-chosen password in a C define is blocked: it has no telltale shape,
-# so the rule goes by the PASSWORD name.
+# A human-chosen password in a C define is blocked by its PASSWORD name alone.
 test_human_password_blocked() {
   add_file wifi.h "#define WIFI_PASSWORD \"$(fake_password)\""
   expect_blocked password-literal "wifi.h:1: password-literal"
@@ -197,21 +194,33 @@ test_tree_mode_scans_tracked_files() {
   refute_reported scratch.txt "the untracked scratch.txt"
 }
 
-# Each hit is one line naming path, line, and rule, with every flagged value on
-# it masked as ****. The line number is where the change sits: line 4 here.
+# Each hit is one whole line naming path, line, and rule, with every flagged
+# value hidden whole as ****: values holding the other quote or an escaped
+# quote, a value inside a longer one, and a token inside a value. The line
+# number is where the change sits: line 4 of app.env here.
 test_output_masks_value() {
+  local pw
+  pw=$(fake_password)
   add_file app.env "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node"
   git commit -q -m "Add app env"
-  add_file app.env "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node" \
-    "MQTT_PASSWORD=$(fake_password)"
-  add_file client.py "connect(user=\"node\", password=\"$(fake_password)\", token=\"$(fake_github_token p)\")"
+  add_file app.env "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node" "MQTT_PASSWORD=$pw"
+  add_file client.py "connect(user=\"node\", password=\"$pw\", token=\"$(fake_github_token p)\")" \
+    "password = \"Pa'ss$pw\"" "{ \"api_secret\": \"ab\\\"cd$pw\" }" \
+    "connect(user_password=\"$pw\", admin_password=\"${pw}2024\")"
+  add_file wifi.h "#define WIFI_PASSWORD \"it's-$pw\"" "#define MQTT_PASSWORD \"'$pw'\""
+  add_file db.env "DB_SECRET=postgres://u:$pw@h/?t=$(fake_github_token p)"
   run_checker --staged
-  assert_blocked password-literal \
-    "check-no-secrets: app.env:4: password-literal: MQTT_PASSWORD=****" \
-    "check-no-secrets: client.py:1: token-prefix: connect(user=\"node\", password=\"****\", token=\"****\")" \
-    "check-no-secrets: 2 possible secret(s)."
-  refute_reported "$(fake_password)" "the raw password"
-  refute_reported "$(fake_github_token p)" "the raw token"
+  assert_status 1
+  assert_line "check-no-secrets: app.env:4: password-literal: MQTT_PASSWORD=****"
+  assert_line "check-no-secrets: client.py:1: token-prefix: connect(user=\"node\", password=\"****\", token=\"****\")"
+  assert_line "check-no-secrets: client.py:2: password-literal: password = \"****\""
+  assert_line "check-no-secrets: client.py:3: password-literal: { \"api_secret\": \"****\" }"
+  assert_line "check-no-secrets: client.py:4: password-literal: connect(user_password=\"****\", admin_password=\"****\")"
+  assert_line "check-no-secrets: wifi.h:1: password-literal: #define WIFI_PASSWORD \"****\""
+  assert_line "check-no-secrets: wifi.h:2: password-literal: #define MQTT_PASSWORD \"****\""
+  assert_line "check-no-secrets: db.env:1: token-prefix: DB_SECRET=****"
+  assert_reported "check-no-secrets: 8 possible secret(s)."
+  refute_reported "$pw" "part of the raw password"
 }
 
 # Bad usage exits 2: no mode, an unknown mode, push without a remote, an extra
@@ -244,20 +253,15 @@ test_crlf_lines_checked_like_lf() {
   refute_reported $'\r' "a carriage return"
 }
 
-# Focus 2: paths with spaces are scanned and reported whole.
+# Focus 2: paths with spaces are scanned and reported whole. A name with glob
+# characters is a plain name too: notes[1].txt must not pull in notes1.txt.
 test_path_with_spaces_reported_whole() {
   add_file "my config/wifi settings.h" "#define WIFI_PASSWORD \"$(fake_password)\""
   add_file "old certs/my server.pem" "# local"
-  expect_blocked password-literal "my config/wifi settings.h:1: password-literal" \
-    ": old certs/my server.pem: forbidden-file"
-}
-
-# A file name with glob characters is read as a plain name: notes[1].txt must
-# not also pull in notes1.txt and get blamed for its hit.
-test_glob_characters_in_path_read_literally() {
   add_file "notes[1].txt" "# clean"
   add_file notes1.txt "MQTT_PASSWORD=$(fake_password)"
-  expect_blocked password-literal "notes1.txt:1: password-literal"
+  expect_blocked password-literal "my config/wifi settings.h:1: password-literal" \
+    ": old certs/my server.pem: forbidden-file" "notes1.txt:1: password-literal"
   refute_reported "notes[1].txt" "a hit blamed on notes[1].txt"
 }
 

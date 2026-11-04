@@ -2,18 +2,14 @@
 # check-no-secrets.sh: the repo's only local secret scanner. The pre-commit and
 # pre-push hooks and CI run it to refuse any change that looks like a key,
 # password, or token before it can reach GitHub.
-#
 # Usage: scripts/check-no-secrets.sh --staged | --push <remote> | --tree
-#   --staged         added lines and new paths in the staged changes (pre-commit)
-#   --push <remote>  every commit not yet on <remote>, read from pre-push stdin
-#   --tree           every line of every tracked file (CI)
-# Exits 0 when clean, 1 when anything looks secret, and 2 on bad usage or when
-# git fails (then nothing can be called clean). Each hit is one stderr line,
-# with the value masked as ****.
-#
-# Runs on macOS bash 3.2 and Git for Windows bash: no mapfile, associative
-# arrays, ${x,,}, grep -P, or GNU-only flags. Paths are read NUL-separated, so
-# names with spaces work and are never word-split.
+#   --staged (pre-commit): added lines and new paths in the staged changes
+#   --push <remote> (pre-push): every commit not yet on <remote>, from stdin
+#   --tree (CI): every line of every tracked file
+# Exits 0 clean, 1 on any hit, 2 on bad usage or when git fails (then nothing
+# can be called clean). Each hit is one stderr line, with values masked as ****.
+# Portable to macOS bash 3.2 and Git for Windows bash: no mapfile, associative
+# arrays, ${x,,}, grep -P, or GNU-only flags. Paths are read NUL-separated.
 
 # Compare plain bytes, so [A-Z] means only A to Z whatever the user's locale.
 export LC_ALL=C
@@ -23,41 +19,42 @@ export LC_ALL=C
 # private-key: the first line of a PEM private key block, with an optional word
 # such as RSA, EC, or OPENSSH before PRIVATE.
 PEM_PATTERN='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
-
 # token-prefix: credentials that start with a fixed prefix. In order: AWS key
 # ids, classic GitHub tokens, fine-grained GitHub tokens, Slack tokens, Google API keys.
 PREFIX_PATTERN='AKIA[0-9A-Z]{16}|gh[pousr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]+|xox[baprs]-[0-9A-Za-z-]+|AIza[0-9A-Za-z_-]{35}'
-
 # long-key: a whole value of 32 or more base64 or hex characters.
 LONG_VALUE_PATTERN='^[A-Za-z0-9+/=_-]{32,}$'
 
-# ---- Literal forms: the places a name is given a value. Each pattern captures
-# the name and the value, for the password-literal and long-key rules. ----
+# ---- Literal forms: where a name is given a value, for password-literal and long-key ----
 
 NAME_PATTERN='[A-Za-z_][A-Za-z0-9_]*'   # a variable name
 QUOTE_PATTERN="[\"']"                   # a single or double quote
+# A quoted value ends only at its matching closing quote, and a backslash-escaped
+# quote does not end it, so "it's" and "a\"b" are each one value: [^"\\] is any
+# character but a quote or backslash, and \\. is a backslash with the next character.
+DOUBLE_QUOTED='"(([^"\\]|\\.)*)"'
+SINGLE_QUOTED=${DOUBLE_QUOTED//'"'/"'"}   # the same pattern with ' in place of "
+# Either kind. After a form's name group (1), group 3 holds a double-quoted
+# value's text and group 5 a single-quoted one's; only one of the two is set.
+QUOTED_VALUE="($DOUBLE_QUOTED|$SINGLE_QUOTED)"
 # env: NAME=value at the very start of a line, optionally after export.
 ENV_FORM="^(export[[:space:]]+)?($NAME_PATTERN)=(.*)$"
 # env as a YAML list item: - NAME=value, maybe quoted, as in a compose
 # environment: list. Used only in .yml and .yaml files.
 LIST_ENV_FORM="^[[:space:]]*-[[:space:]]+$QUOTE_PATTERN?($NAME_PATTERN)=(.*)$"
-# YAML: name: value, also as a list item (- name: value) or with the name
-# quoted. Used only in .yml and .yaml files: in code the same shape is a type
-# annotation or an expression.
+# YAML: name: value, also as a list item or with the name quoted. Only in .yml
+# and .yaml files: in code the same shape is a type annotation or an expression.
 YAML_FORM="^[[:space:]]*(-[[:space:]]+)?$QUOTE_PATTERN?([A-Za-z_][A-Za-z0-9_.-]*)$QUOTE_PATTERN?[[:space:]]*:[[:space:]]*(.*)$"
-# code: name = "value" or name: 'value' anywhere on a line, also with the name
-# quoted (JSON, Python dicts). This covers C's const char* NAME = "value"; too.
-# An unquoted value is a code expression such as cfg.password, not a literal.
-CODE_FORM="($NAME_PATTERN)$QUOTE_PATTERN?[[:space:]]*[:=][[:space:]]*$QUOTE_PATTERN([^\"']*)$QUOTE_PATTERN"
+# code: name = "value" or name: 'value' anywhere, the name maybe quoted (JSON), and C's
+# const char* NAME = "value";. An unquoted value is code (cfg.password), not a literal.
+CODE_FORM="($NAME_PATTERN)$QUOTE_PATTERN?[[:space:]]*[:=][[:space:]]*$QUOTED_VALUE"
 # C: #define NAME "value". A define with no value, like an include guard, is not a literal.
-DEFINE_FORM="^[[:space:]]*#[[:space:]]*define[[:space:]]+($NAME_PATTERN)[[:space:]]+$QUOTE_PATTERN([^\"']*)$QUOTE_PATTERN"
+DEFINE_FORM="^[[:space:]]*#[[:space:]]*define[[:space:]]+($NAME_PATTERN)[[:space:]]+$QUOTED_VALUE"
 # C array: char NAME[] = "value"; const or static before it and a size inside
 # the brackets are fine. [^]]* means anything up to the closing bracket.
-ARRAY_FORM="char[[:space:]]+($NAME_PATTERN)[[:space:]]*\[[^]]*\][[:space:]]*=[[:space:]]*$QUOTE_PATTERN([^\"']*)$QUOTE_PATTERN"
-# A value without the spaces and quotes around it, as group 1.
+ARRAY_FORM="char[[:space:]]+($NAME_PATTERN)[[:space:]]*\[[^]]*\][[:space:]]*=[[:space:]]*$QUOTED_VALUE"
+# A value without the spaces and quotes around it, as group 1, for comparing.
 TRIM_PATTERN="^[[:space:]\"']*(.*[^[:space:]\"'])[[:space:]\"']*$"
-
-# ---- State shared by the functions below ----
 
 hit_count=0      # hits reported so far
 commit_note=""   # " (commit <short sha>)" while push mode scans a commit
@@ -68,8 +65,7 @@ usage() {
   exit 2
 }
 
-# Prints an error with context and exits 2: the scan could not finish, so
-# nothing may be called clean.
+# Prints an error with context and exits 2: an unfinished scan is never called clean.
 fail() {
   echo "check-no-secrets: error: $1" >&2
   exit 2
@@ -82,9 +78,8 @@ report_hit() {
   printf 'check-no-secrets: %s: %s: %s%s\n' "$1" "$2" "$3" "$commit_note" >&2
 }
 
-# Succeeds when a value is an allowed placeholder: empty, anything in <angle
-# brackets>, change-me, or REPLACE_ME. Values arrive with the spaces, quotes,
-# and Windows \r around them already stripped (see add_literal).
+# Succeeds when a value is an allowed placeholder: empty, <anything>, change-me, or
+# REPLACE_ME. literal_rule strips the spaces, quotes, and \r around values first.
 is_placeholder() {
   case $1 in
     "" | "<"*">" | change-me | REPLACE_ME) return 0 ;;
@@ -92,14 +87,11 @@ is_placeholder() {
   esac
 }
 
-# Adds one name and value pair to the lists literal_names and literal_values,
-# with the spaces and quotes around the value stripped ([[:space:]] covers \r),
-# so "change-me", 'change-me', and change-me all compare the same.
+# Adds one name and its value, exactly as written, to the lists literal_names
+# and literal_values. The raw value is what gets masked, so no part of it shows.
 add_literal() {
-  local value=""   # stays empty when the value is only spaces or quotes
-  if [[ $2 =~ $TRIM_PATTERN ]]; then value=${BASH_REMATCH[1]}; fi
   literal_names+=("$1")
-  literal_values+=("$value")
+  literal_values+=("$2")
 }
 
 # Finds every place a line gives a name a literal value, in the forms above,
@@ -115,27 +107,29 @@ find_literals() {
     if [[ $text =~ $YAML_FORM ]]; then add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; fi
     if [[ $text =~ $LIST_ENV_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; fi
   fi
+  # Quoted forms: groups 3 and 5 are a double- or single-quoted value's text (see QUOTED_VALUE).
   if [[ $text =~ $DEFINE_FORM ]]; then
-    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"
   fi
   if [[ $text =~ $ARRAY_FORM ]]; then
-    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"
   fi
-  # One line of code can give several names a literal, so after each match
-  # keep looking in the rest of the line.
+  # One line of code can hold several literals, so keep looking after each match.
   rest=$text
   while [[ $rest =~ $CODE_FORM ]]; do
-    match=${BASH_REMATCH[0]} name=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+    match=${BASH_REMATCH[0]} name=${BASH_REMATCH[1]} value=${BASH_REMATCH[3]}${BASH_REMATCH[5]}
     rest=${rest#*"$match"}   # drop everything up to the end of this match
     add_literal "$name" "$value"
   done
 }
 
 # Prints the rule a name and literal value break, or nothing when they are fine.
-# The name is upper-cased first, so password, Password, and PASSWORD all match.
-# A name with both, like TOKEN_KEY, gets the stricter password-literal rule.
+# The value is compared without the spaces and quotes around it ([[:space:]]
+# covers \r). The name is upper-cased, so password and PASSWORD both match. A
+# name with both words, like TOKEN_KEY, gets the stricter password-literal rule.
 literal_rule() {
-  local upper_name value=$2
+  local upper_name value=""   # value stays empty when it is only spaces or quotes
+  if [[ $2 =~ $TRIM_PATTERN ]]; then value=${BASH_REMATCH[1]}; fi
   if [[ $value == \$* ]]; then return 0; fi   # $X or ${X}: a reference to a value kept elsewhere
   upper_name=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
   case $upper_name in
@@ -146,37 +140,51 @@ literal_rule() {
   esac
 }
 
+# Prints the text with each value in the flagged list masked as ****, longest
+# first, so a value that holds a shorter flagged one is still hidden whole.
+mask_flagged() {
+  local masked=$1 value length
+  for ((length = ${#1}; length > 0; length--)); do   # no value is longer than the line
+    for value in "${flagged[@]}"; do
+      if ((${#value} == length)); then masked=${masked//"$value"/****}; fi
+    done
+  done
+  printf '%s' "$masked"
+}
+
 # Checks one added line against the content rules and reports it once if any
-# fires: the first rule that fires names the hit, and every flagged value on
-# the line is masked as ****. Arguments: path, line number, line text.
+# fires: the first rule that fires names the hit. Every flagged value is found
+# in the original line, then all are masked. Arguments: path, line number, text.
 scan_line() {
   local path=$1 line_number=$2
   local text=${3%$'\r'}   # drop the \r a Windows (CRLF) line ends with
-  local rule="" masked=$text i pair_rule
+  local rule="" rest i pair_rule
+  flagged=()   # the values to mask, for mask_flagged
   if [[ $text =~ $PEM_PATTERN ]]; then
     rule=private-key
-    masked=${masked//"${BASH_REMATCH[0]}"/****}
+    flagged+=("${BASH_REMATCH[0]}")
   fi
-  while [[ $masked =~ $PREFIX_PATTERN ]]; do      # repeat: a line can hold several tokens
-    rule=${rule:-token-prefix}                     # keep the rule that fired first
-    masked=${masked//"${BASH_REMATCH[0]}"/****}    # mask every copy of this token
+  rest=$text
+  while [[ $rest =~ $PREFIX_PATTERN ]]; do   # repeat: a line can hold several tokens
+    rule=${rule:-token-prefix}                # keep the rule that fired first
+    flagged+=("${BASH_REMATCH[0]}")
+    rest=${rest#*"${BASH_REMATCH[0]}"}       # look again after this token
   done
   find_literals "$path" "$text"
   for ((i = 0; i < ${#literal_names[@]}; i++)); do
     pair_rule=$(literal_rule "${literal_names[i]}" "${literal_values[i]}")
     if [ -n "$pair_rule" ]; then
       rule=${rule:-$pair_rule}
-      masked=${masked//"${literal_values[i]}"/****}
+      flagged+=("${literal_values[i]}")
     fi
   done
   if [ -n "$rule" ]; then
-    report_hit "$path:$line_number" "$rule" "$masked"
+    report_hit "$path:$line_number" "$rule" "$(mask_flagged "$text")"
   fi
 }
 
-# Checks a path's file name: real env files, the node's real secrets.h, and key
-# or certificate files must never be committed. .env.example is the committed
-# placeholder template, so it is allowed.
+# Reports a file name that must never be committed: real env files, the node's real
+# secrets.h, and key or certificate files. .env.example, the template, is allowed.
 check_path() {
   local file_name=${1##*/}   # the name without its folders
   case $file_name in
@@ -186,10 +194,9 @@ check_path() {
   esac
 }
 
-# Reads a unified diff on stdin and prints "<line number><TAB><text>" for each
-# added line. A hunk header "@@ -old +start,count @@" gives the new-file line
-# number of the hunk's first line. Added and context lines count up from it;
-# removed lines are not in the new file, so they do not count.
+# Reads a unified diff on stdin and prints "<line number><TAB><text>" for each added
+# line. A hunk header "@@ -old +start,count @@" gives the hunk's first new-file line
+# number; added and context lines count up from it, removed lines do not.
 added_lines() {
   awk '
     /^diff --git / { in_hunk = 0; next }    # a new file header starts
@@ -214,9 +221,8 @@ scan_diff() {
   # d (lower case): every changed path except deletions, so removing a secret never trips the check.
   git diff --name-only -z --diff-filter=d "$@" > "$PATH_LIST" || fail "git diff $* failed"
   while IFS= read -r -d '' path; do
-    # --literal-pathspecs: the path is a plain name, not a glob pattern. -U0: only
-    # the changed lines. The --no-* flags keep the output plain whatever the user's
-    # git config says (colors, external diff tools, text conversion filters).
+    # --literal-pathspecs: the path is a plain name, not a glob. -U0: changed lines only.
+    # The --no-* flags keep the output plain whatever the user's git config says.
     patch=$(git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv -U0 "$@" -- "$path") ||
       fail "git diff $* -- $path failed"
     while IFS= read -r record; do
@@ -239,10 +245,9 @@ commit_lines() {
   scan_diff "$parent" "$1"
 }
 
-# --push: reads pre-push stdin, one "<local ref> <local sha> <remote ref>
-# <remote sha>" line per ref being pushed, and scans every commit the push
-# would add, one commit at a time, so a secret added and then removed in a
-# later commit is still caught.
+# --push: reads pre-push stdin ("<local ref> <local sha> <remote ref> <remote sha>"
+# per ref) and scans every commit the push would add, one at a time, so a secret
+# added and then removed in a later commit is still caught.
 push_lines() {
   local remote=$1 local_ref local_sha commits commit
   while read -r local_ref local_sha _; do   # _ takes the remote ref and sha, not needed here
