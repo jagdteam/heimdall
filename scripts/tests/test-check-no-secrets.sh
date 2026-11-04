@@ -16,10 +16,11 @@ source "$(dirname "$0")/helpers.sh" || exit 1
 
 # ---- Tests: each content rule is blocked in staged and push mode ----
 
-# A PEM private key block is blocked.
+# A PEM private key block is blocked, with or without a word before PRIVATE.
 test_private_key_blocked() {
-  add_file id_rsa "$(fake_pem_begin)" "not-a-real-key-body"
-  expect_blocked private-key "id_rsa:1: private-key"
+  add_file id_rsa "$(fake_pem_begin "RSA ")" "not-a-real-key-body"
+  add_file plain.txt "$(fake_pem_begin "")" "not-a-real-key-body"
+  expect_blocked private-key "id_rsa:1: private-key" "plain.txt:1: private-key"
 }
 
 # An AWS access key id is blocked by its AKIA prefix.
@@ -114,10 +115,14 @@ test_placeholders_allowed() {
 }
 
 # References to values kept elsewhere pass: $VAR and ${VAR}, and unquoted code.
+# In code, name: value is a type or an expression, so the YAML form only
+# applies to .yml and .yaml files.
 test_references_allowed() {
   add_file app.env "MQTT_PASSWORD=\${MQTT_PASSWORD}" "INFLUXDB_TOKEN=\$INFLUX_TOKEN"
   add_file compose.yml "  password: \${MQTT_PASSWORD}" "  token: \"\${INFLUXDB_TOKEN}\""
-  add_file server.py "password = os.environ[\"MQTT_PASSWORD\"]" "token = cfg.password"
+  add_file server.py "password = os.environ[\"MQTT_PASSWORD\"]" "token = cfg.password" \
+    "    mqtt_password: str"
+  add_file app.js "  password: cfg.password,"
   expect_allowed
 }
 
@@ -186,7 +191,8 @@ test_output_masks_value() {
   run_checker --staged
   assert_blocked password-literal \
     "check-no-secrets: app.env:4: password-literal: MQTT_PASSWORD=****" \
-    "check-no-secrets: client.py:1: token-prefix: connect(user=\"node\", password=\"****\", token=\"****\")"
+    "check-no-secrets: client.py:1: token-prefix: connect(user=\"node\", password=\"****\", token=\"****\")" \
+    "check-no-secrets: 2 possible secret(s)."
   refute_reported "$(fake_password)" "the raw password"
   refute_reported "$(fake_github_token p)" "the raw token"
 }
@@ -227,6 +233,15 @@ test_path_with_spaces_reported_whole() {
   add_file "old certs/my server.pem" "# local"
   expect_blocked password-literal "my config/wifi settings.h:1: password-literal" \
     ": old certs/my server.pem: forbidden-file"
+}
+
+# A file name with glob characters is read as a plain name: notes[1].txt must
+# not also pull in notes1.txt and get blamed for its hit.
+test_glob_characters_in_path_read_literally() {
+  add_file "notes[1].txt" "# clean"
+  add_file notes1.txt "MQTT_PASSWORD=$(fake_password)"
+  expect_blocked password-literal "notes1.txt:1: password-literal"
+  refute_reported "notes[1].txt" "a hit blamed on notes[1].txt"
 }
 
 # Focus 3: a staged binary file neither crashes the checker nor is reported,
