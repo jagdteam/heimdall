@@ -5,15 +5,13 @@
 # checker's exit code and rule. The harness is in helpers.sh next to this file.
 # Run from the repo root: bash scripts/tests/test-check-no-secrets.sh
 
-# run_all_tests finds the test_* functions by name at runtime, which shellcheck
-# cannot follow, so it would call every test "never invoked" (SC2329).
+# Tests are found by name at runtime, which shellcheck cannot see (SC2329: "never invoked").
 # shellcheck disable=SC2329
 
 # shellcheck source-path=SCRIPTDIR source=helpers.sh
 source "$(dirname "$0")/helpers.sh" || exit 1
 
 # ---- Tests: each content rule is blocked in staged and push mode ----
-
 # A PEM private key block is blocked, with or without a word before PRIVATE.
 test_private_key_blocked() {
   add_file id_rsa "$(fake_pem_begin "RSA ")" "not-a-real-key-body"
@@ -56,22 +54,31 @@ test_human_password_blocked() {
   expect_blocked password-literal "wifi.h:1: password-literal"
 }
 
-# Passwords are blocked in env files (with or without export) and in YAML.
+# Passwords are blocked in env files (with or without export) and in YAML,
+# including a compose environment: list item (- NAME=value, also quoted).
+# Placeholders match exactly: Change-Me is not change-me, so it is blocked.
 test_env_and_yaml_passwords_blocked() {
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)" "export DB_PASSWD=$(fake_password)"
+  add_file settings.env "MQTT_PASSWORD=$(fake_password)" "export DB_PASSWD=$(fake_password)" \
+    "MQTT_TOKEN=Change-Me"
   add_file config.yml "broker:" "  mqtt_secret: $(fake_password)"
+  add_file docker-compose.yml "services:" "  grafana:" "    environment:" \
+    "      - GF_SECURITY_ADMIN_PASSWORD=$(fake_password)" "      - \"MQTT_PASSWORD=$(fake_password)\""
   expect_blocked password-literal "settings.env:1: password-literal" \
-    "settings.env:2: password-literal" "config.yml:2: password-literal"
+    "settings.env:2: password-literal" "settings.env:3: password-literal" "config.yml:2: password-literal" \
+    "docker-compose.yml:4: password-literal" "docker-compose.yml:5: password-literal"
 }
 
-# Quoted literals in code are blocked: Python, JavaScript, JSON, and C.
+# Quoted literals in code are blocked: Python, JavaScript, JSON, and C pointers
+# and char arrays (with or without const, static, or a size).
 test_code_passwords_blocked() {
   add_file client.py "client.connect(host, password=\"$(fake_password)\")"
   add_file app.js "const opts = { authToken: '$(fake_password)' };"
   add_file conf.json "{ \"api_secret\": \"$(fake_password)\" }"
-  add_file node.cpp "const char* MQTT_PASSWORD = \"$(fake_password)\";"
+  add_file node.cpp "const char* MQTT_PASSWORD = \"$(fake_password)\";" \
+    "char wifi_password[] = \"$(fake_password)\";" "static const char MQTT_PASSWORD[64] = \"$(fake_password)\";"
   expect_blocked password-literal "client.py:1: password-literal" "app.js:1: password-literal" \
-    "conf.json:1: password-literal" "node.cpp:1: password-literal"
+    "conf.json:1: password-literal" "node.cpp:1: password-literal" "node.cpp:2: password-literal" \
+    "node.cpp:3: password-literal"
 }
 
 # A long base64 or hex value given to a KEY name is blocked.
@@ -81,23 +88,7 @@ test_long_key_blocked() {
   expect_blocked long-key "signing.env:1: long-key" "hmac.h:1: long-key"
 }
 
-# A compose environment: list item (- NAME=value, also quoted) in YAML is the env form.
-test_compose_list_password_blocked() {
-  add_file docker-compose.yml "services:" "  grafana:" "    environment:" \
-    "      - GF_SECURITY_ADMIN_PASSWORD=$(fake_password)" "      - \"MQTT_PASSWORD=$(fake_password)\""
-  expect_blocked password-literal "docker-compose.yml:4: password-literal" \
-    "docker-compose.yml:5: password-literal"
-}
-
-# A C char array given a password is the C form, with or without const, static, or a size.
-test_c_array_password_blocked() {
-  add_file wifi.cpp "char wifi_password[] = \"$(fake_password)\";" \
-    "static const char MQTT_PASSWORD[64] = \"$(fake_password)\";"
-  expect_blocked password-literal "wifi.cpp:1: password-literal" "wifi.cpp:2: password-literal"
-}
-
-# Files that must never be committed are blocked by name alone, including a
-# file renamed to a forbidden name.
+# Files that must never be committed are blocked by name, even when renamed into one.
 test_forbidden_files_blocked() {
   add_file notes.txt "# notes"
   git commit -q -m "Add notes"
@@ -115,7 +106,6 @@ test_forbidden_files_blocked() {
 }
 
 # ---- Tests: what must pass, in staged and push mode ----
-
 # The allowed placeholders pass in every literal form, with quotes or spaces around them.
 test_placeholders_allowed() {
   add_file app.env "MQTT_PASSWORD=change-me" "INFLUXDB_TOKEN=REPLACE_ME" \
@@ -146,8 +136,7 @@ test_key_pin_allowed() {
   expect_allowed
 }
 
-# An include guard named for secrets.h (a SECRET name with no value) passes,
-# as in node/include/secrets.example.h.
+# The secrets.h include guard (a SECRET name with no value) in secrets.example.h passes.
 test_include_guard_allowed() {
   add_file guard.h "#ifndef SECRETS_H" "#define SECRETS_H" "#endif  // SECRETS_H"
   expect_allowed
@@ -167,9 +156,7 @@ test_env_example_allowed() {
 }
 
 # ---- Tests: push mode, tree mode, output, and usage ----
-
-# A secret added in one commit and removed in the next is still blocked on
-# push, and the masked report names the commit that added it.
+# A secret added then removed is still blocked on push, naming the commit that added it.
 test_added_then_removed_blocked_on_push() {
   local added
   add_file settings.env "MQTT_PASSWORD=$(fake_password)"
@@ -182,8 +169,7 @@ test_added_then_removed_blocked_on_push() {
     "check-no-secrets: settings.env:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
 }
 
-# Tree mode scans every line of every tracked file, not only new changes, and
-# leaves untracked files alone.
+# Tree mode scans every line of every tracked file, not only changes, and skips untracked ones.
 test_tree_mode_scans_tracked_files() {
   add_file notes.txt "line one" "line two" "MQTT_PASSWORD=$(fake_password)"
   add_file .env "# local"
@@ -237,10 +223,24 @@ test_bad_usage_exits_2() {
   mkdir "$TEST_ROOT/not-a-repo" && cd "$TEST_ROOT/not-a-repo" || exit 1
   GIT_CEILING_DIRECTORIES=$TEST_ROOT run_checker --tree   # keep git from finding a repo above
   assert_status 2
+  assert_reported "not inside a git repository"
+}
+
+# A failing tool exits 2, never 0: a broken awk, or a pushed sha git cannot find.
+# A broken tr cannot let a password through either, since the checker needs no tr.
+test_tool_failure_exits_2() {
+  add_file wifi.h "#define WIFI_PASSWORD \"$(fake_password)\""
+  PATH="$(broken_tool_dir awk):$PATH" run_checker --staged
+  assert_status 2
+  assert_reported "error: awk"
+  PATH="$(broken_tool_dir tr):$PATH" run_checker --staged
+  assert_blocked password-literal
+  run_checker --push origin <<< "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main $ZERO_SHA"
+  assert_status 2
+  assert_reported "error: git rev-list"
 }
 
 # ---- Tests: review focus cases ----
-
 # Focus 1, CRLF from Windows: change-me followed by \r is still a placeholder,
 # and a real password followed by \r is still blocked, with no \r in the report.
 test_crlf_lines_checked_like_lf() {

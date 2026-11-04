@@ -6,8 +6,8 @@
 #   --staged (pre-commit): added lines and new paths in the staged changes
 #   --push <remote> (pre-push): every commit not yet on <remote>, from stdin
 #   --tree (CI): every line of every tracked file
-# Exits 0 clean, 1 on any hit, 2 on bad usage or when git fails (then nothing
-# can be called clean). Each hit is one stderr line, with values masked as ****.
+# Exits 0 clean, 1 on any hit, 2 on bad usage or any tool failure (git, awk), so a
+# broken tool never passes as clean. Each hit is one stderr line, with values masked as ****.
 # Portable to macOS bash 3.2 and Git for Windows bash: no mapfile, associative
 # arrays, ${x,,}, grep -P, or GNU-only flags. Paths are read NUL-separated.
 
@@ -100,20 +100,14 @@ find_literals() {
   local path=$1 text=$2 rest match name value
   literal_names=()
   literal_values=()
-  if [[ $text =~ $ENV_FORM ]]; then
-    add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
-  fi
+  if [[ $text =~ $ENV_FORM ]]; then add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; fi
   if [[ $path == *.yml || $path == *.yaml ]]; then
     if [[ $text =~ $YAML_FORM ]]; then add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; fi
     if [[ $text =~ $LIST_ENV_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; fi
   fi
   # Quoted forms: groups 3 and 5 are a double- or single-quoted value's text (see QUOTED_VALUE).
-  if [[ $text =~ $DEFINE_FORM ]]; then
-    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"
-  fi
-  if [[ $text =~ $ARRAY_FORM ]]; then
-    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"
-  fi
+  if [[ $text =~ $DEFINE_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"; fi
+  if [[ $text =~ $ARRAY_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"; fi
   # One line of code can hold several literals, so keep looking after each match.
   rest=$text
   while [[ $rest =~ $CODE_FORM ]]; do
@@ -125,19 +119,20 @@ find_literals() {
 
 # Prints the rule a name and literal value break, or nothing when they are fine.
 # The value is compared without the spaces and quotes around it ([[:space:]]
-# covers \r). The name is upper-cased, so password and PASSWORD both match. A
-# name with both words, like TOKEN_KEY, gets the stricter password-literal rule.
+# covers \r). The name matches in any case, and a name with both words, like
+# TOKEN_KEY, gets the stricter password-literal rule.
 literal_rule() {
-  local upper_name value=""   # value stays empty when it is only spaces or quotes
+  local kind="" value=""   # value stays empty when it is only spaces or quotes
   if [[ $2 =~ $TRIM_PATTERN ]]; then value=${BASH_REMATCH[1]}; fi
   if [[ $value == \$* ]]; then return 0; fi   # $X or ${X}: a reference to a value kept elsewhere
-  upper_name=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
-  case $upper_name in
-    *PASSWORD* | *PASSWD* | *SECRET* | *TOKEN*)
-      if ! is_placeholder "$value"; then echo password-literal; fi ;;
-    *KEY*)
-      if [[ $value =~ $LONG_VALUE_PATTERN ]]; then echo long-key; fi ;;
+  shopt -s nocasematch   # only for this case: password, Password, and PASSWORD all match
+  case $1 in
+    *PASSWORD* | *PASSWD* | *SECRET* | *TOKEN*) kind=password-literal ;;
+    *KEY*) kind=long-key ;;
   esac
+  shopt -u nocasematch   # back to exact matching: placeholders and patterns are case-sensitive
+  if [ "$kind" = password-literal ] && ! is_placeholder "$value"; then echo password-literal; fi
+  if [ "$kind" = long-key ] && [[ $value =~ $LONG_VALUE_PATTERN ]]; then echo long-key; fi
 }
 
 # Prints the text with each value in the flagged list masked as ****, longest
@@ -212,8 +207,8 @@ added_lines() {
 # git diff takes them: --cached for staged changes, or two commits or trees.
 scan_diff() {
   local path patch record
-  # Each path list goes to a file first, so a git failure stops the scan
-  # instead of passing as an empty, clean diff.
+  # Each path list (and later each file's added lines) goes to a file first, so
+  # a git or awk failure stops the scan instead of passing as an empty, clean diff.
   git diff --name-only -z --diff-filter=ACR "$@" > "$PATH_LIST" || fail "git diff $* failed"
   while IFS= read -r -d '' path; do
     check_path "$path"
@@ -225,9 +220,10 @@ scan_diff() {
     # The --no-* flags keep the output plain whatever the user's git config says.
     patch=$(git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv -U0 "$@" -- "$path") ||
       fail "git diff $* -- $path failed"
+    printf '%s\n' "$patch" | added_lines > "$LINE_LIST" || fail "awk could not read the diff of $path"
     while IFS= read -r record; do
       scan_line "$path" "${record%%$'\t'*}" "${record#*$'\t'}"   # split "<line><TAB><text>"
-    done < <(printf '%s\n' "$patch" | added_lines)
+    done < "$LINE_LIST"
   done < "$PATH_LIST"
 }
 
@@ -239,9 +235,10 @@ staged_lines() {
 # Scans the changes one commit made, against its first parent (or against the
 # empty tree for a first commit), and tags each hit with the commit's short sha.
 commit_lines() {
-  local parent
+  local parent short
   parent=$(git rev-parse --verify --quiet "$1^") || parent=$EMPTY_TREE
-  commit_note=" (commit $(git rev-parse --short "$1"))"
+  short=$(git rev-parse --short "$1") || fail "git rev-parse $1 failed"
+  commit_note=" (commit $short)"
   scan_diff "$parent" "$1"
 }
 
@@ -280,8 +277,9 @@ main() {
   cd "$top" || fail "cannot enter $top"
   # The empty tree's id; the redirect (not a /dev/null argument) also works on Git for Windows.
   EMPTY_TREE=$(git hash-object -t tree --stdin < /dev/null) || fail "cannot hash the empty tree"
-  PATH_LIST=$(mktemp) || fail "cannot make a temporary file"
-  trap 'rm -f "$PATH_LIST"' EXIT
+  WORK_DIR=$(mktemp -d) || fail "cannot make a temporary folder"
+  trap 'rm -rf "$WORK_DIR"' EXIT
+  PATH_LIST=$WORK_DIR/paths LINE_LIST=$WORK_DIR/lines   # scan_diff's work files
   case $1 in
     --staged) staged_lines ;;
     --push) push_lines "$2" ;;

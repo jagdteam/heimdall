@@ -55,6 +55,14 @@ run_checker() {
   status=$?
 }
 
+# Makes a folder with a fake command of the given name that always fails, and
+# prints the folder, to put first on PATH and show the checker fails closed.
+broken_tool_dir() {
+  local dir="$TEST_ROOT/broken-$1"
+  mkdir -p "$dir" && printf '#!/bin/sh\nexit 1\n' > "$dir/$1" && chmod +x "$dir/$1"
+  printf '%s' "$dir"
+}
+
 # Runs push mode with the stdin pre-push gets when HEAD goes to a new branch on origin.
 run_push() {
   run_checker --push origin <<< "refs/heads/main $(git rev-parse HEAD) refs/heads/main $ZERO_SHA"
