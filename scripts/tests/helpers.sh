@@ -17,6 +17,10 @@ ZERO_SHA=0000000000000000000000000000000000000000
 TEST_ROOT=$(mktemp -d) || exit 1
 trap 'rm -rf "$TEST_ROOT"' EXIT
 
+# GIT_CONFIG_GLOBAL does not cover the per-user ignore and attributes files
+# (~/.config/git/ignore and attributes), so point them at an empty folder too.
+export XDG_CONFIG_HOME="$TEST_ROOT/xdg"
+
 # ---- Fake secrets, each glued from pieces at runtime so no line here matches a rule ----
 
 # A human-style Wi-Fi password, the kind people pick themselves.
@@ -38,12 +42,16 @@ fake_pem_begin() { printf '%s' "-----BEGIN ${1}PRIV" "ATE KEY-----"; }
 # ---- Running the checker ----
 
 # Writes the given lines to a file, making its folders as needed, and stages it.
+# A failed git add stops the test with that cause, not a misleading checker result.
 add_file() {
   local path=$1
   shift
   mkdir -p "$(dirname "$path")"
   printf '%s\n' "$@" > "$path"
-  git add -- "$path"
+  if ! git add -- "$path"; then
+    echo "  add_file: git add $path failed"
+    exit 1
+  fi
 }
 
 # Runs the checker with the given arguments. Its exit code goes in $status and
