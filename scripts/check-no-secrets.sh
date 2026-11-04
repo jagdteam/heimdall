@@ -38,6 +38,9 @@ NAME_PATTERN='[A-Za-z_][A-Za-z0-9_]*'   # a variable name
 QUOTE_PATTERN="[\"']"                   # a single or double quote
 # env: NAME=value at the very start of a line, optionally after export.
 ENV_FORM="^(export[[:space:]]+)?($NAME_PATTERN)=(.*)$"
+# env as a YAML list item: - NAME=value, maybe quoted, as in a compose
+# environment: list. Used only in .yml and .yaml files.
+LIST_ENV_FORM="^[[:space:]]*-[[:space:]]+$QUOTE_PATTERN?($NAME_PATTERN)=(.*)$"
 # YAML: name: value, also as a list item (- name: value) or with the name
 # quoted. Used only in .yml and .yaml files: in code the same shape is a type
 # annotation or an expression.
@@ -48,6 +51,9 @@ YAML_FORM="^[[:space:]]*(-[[:space:]]+)?$QUOTE_PATTERN?([A-Za-z_][A-Za-z0-9_.-]*
 CODE_FORM="($NAME_PATTERN)$QUOTE_PATTERN?[[:space:]]*[:=][[:space:]]*$QUOTE_PATTERN([^\"']*)$QUOTE_PATTERN"
 # C: #define NAME "value". A define with no value, like an include guard, is not a literal.
 DEFINE_FORM="^[[:space:]]*#[[:space:]]*define[[:space:]]+($NAME_PATTERN)[[:space:]]+$QUOTE_PATTERN([^\"']*)$QUOTE_PATTERN"
+# C array: char NAME[] = "value"; const or static before it and a size inside
+# the brackets are fine. [^]]* means anything up to the closing bracket.
+ARRAY_FORM="char[[:space:]]+($NAME_PATTERN)[[:space:]]*\[[^]]*\][[:space:]]*=[[:space:]]*$QUOTE_PATTERN([^\"']*)$QUOTE_PATTERN"
 # A value without the spaces and quotes around it, as group 1.
 TRIM_PATTERN="^[[:space:]\"']*(.*[^[:space:]\"'])[[:space:]\"']*$"
 
@@ -97,7 +103,7 @@ add_literal() {
 }
 
 # Finds every place a line gives a name a literal value, in the forms above,
-# and collects each with add_literal. The path decides whether YAML applies.
+# and collects each with add_literal. The path decides whether the two YAML-only forms apply.
 find_literals() {
   local path=$1 text=$2 rest match name value
   literal_names=()
@@ -105,10 +111,14 @@ find_literals() {
   if [[ $text =~ $ENV_FORM ]]; then
     add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
   fi
-  if [[ $path == *.yml || $path == *.yaml ]] && [[ $text =~ $YAML_FORM ]]; then
-    add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+  if [[ $path == *.yml || $path == *.yaml ]]; then
+    if [[ $text =~ $YAML_FORM ]]; then add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; fi
+    if [[ $text =~ $LIST_ENV_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; fi
   fi
   if [[ $text =~ $DEFINE_FORM ]]; then
+    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  fi
+  if [[ $text =~ $ARRAY_FORM ]]; then
     add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
   fi
   # One line of code can give several names a literal, so after each match

@@ -84,6 +84,21 @@ test_long_key_blocked() {
   expect_blocked long-key "signing.env:1: long-key" "hmac.h:1: long-key"
 }
 
+# A compose environment: list item (- NAME=value, also quoted) in YAML is the env form.
+test_compose_list_password_blocked() {
+  add_file docker-compose.yml "services:" "  grafana:" "    environment:" \
+    "      - GF_SECURITY_ADMIN_PASSWORD=$(fake_password)" "      - \"MQTT_PASSWORD=$(fake_password)\""
+  expect_blocked password-literal "docker-compose.yml:4: password-literal" \
+    "docker-compose.yml:5: password-literal"
+}
+
+# A C char array given a password is the C form, with or without const, static, or a size.
+test_c_array_password_blocked() {
+  add_file wifi.cpp "char wifi_password[] = \"$(fake_password)\";" \
+    "static const char MQTT_PASSWORD[64] = \"$(fake_password)\";"
+  expect_blocked password-literal "wifi.cpp:1: password-literal" "wifi.cpp:2: password-literal"
+}
+
 # Files that must never be committed are blocked by name alone, including a
 # file renamed to a forbidden name.
 test_forbidden_files_blocked() {
@@ -108,9 +123,10 @@ test_forbidden_files_blocked() {
 test_placeholders_allowed() {
   add_file app.env "MQTT_PASSWORD=change-me" "INFLUXDB_TOKEN=REPLACE_ME" \
     "GRAFANA_ADMIN_PASSWORD=" "export MQTT_SECRET=\"<your-secret>\""
-  add_file config.yml "password: change-me" "token: \"<your-token>\"" "secret:"
+  add_file config.yml "password: change-me" "token: \"<your-token>\"" "secret:" \
+    "  - MQTT_PASSWORD=change-me"
   add_file wifi.h "#define WIFI_PASSWORD \"change-me\"" \
-    "const char* MQTT_PASSWORD = \" REPLACE_ME \";"
+    "const char* MQTT_PASSWORD = \" REPLACE_ME \";" "char wifi_password[] = \"change-me\";"
   expect_allowed
 }
 
@@ -119,7 +135,8 @@ test_placeholders_allowed() {
 # applies to .yml and .yaml files.
 test_references_allowed() {
   add_file app.env "MQTT_PASSWORD=\${MQTT_PASSWORD}" "INFLUXDB_TOKEN=\$INFLUX_TOKEN"
-  add_file compose.yml "  password: \${MQTT_PASSWORD}" "  token: \"\${INFLUXDB_TOKEN}\""
+  add_file compose.yml "  password: \${MQTT_PASSWORD}" "  token: \"\${INFLUXDB_TOKEN}\"" \
+    "      - GF_SECURITY_ADMIN_PASSWORD=\${GRAFANA_ADMIN_PASSWORD}"
   add_file server.py "password = os.environ[\"MQTT_PASSWORD\"]" "token = cfg.password" \
     "    mqtt_password: str"
   add_file app.js "  password: cfg.password,"
