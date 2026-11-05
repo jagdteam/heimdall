@@ -12,11 +12,12 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   log: [],
   droneIp: "192.168.10.1",
   mode: "real",
-  wifi: { supported: false, connected: false, ssid: null, onTello: false },
+  wifi: { supported: false, connected: false, ssid: null, onTello: false, signalPct: null },
   hint: null,
   stale: false,
   nonStandardIp: false,
   alert: null,
+  logPath: null,
   ...o,
 });
 
@@ -151,14 +152,14 @@ describe("viewModel", () => {
 
   it("describes the Wi-Fi", () => {
     const wifi = (mode: Snapshot["mode"], w: Partial<Snapshot["wifi"]>) =>
-      viewModel(snap({ mode, wifi: { supported: true, connected: false, ssid: null, onTello: false, ...w } }));
+      viewModel(snap({ mode, wifi: { supported: true, connected: false, ssid: null, onTello: false, signalPct: null, ...w } }));
     const pretend = wifi("pretend", {});
     expect(pretend.wifiText).toBe("Wi-Fi: not needed (pretend drone)");
     expect(pretend.wifiTone).toBe("neutral");
     const unsupported = wifi("real", { supported: false });
     expect(unsupported.wifiText).toBe("Wi-Fi: unknown on this system");
     expect(unsupported.wifiTone).toBe("neutral");
-    const tello = wifi("real", { connected: true, ssid: "TELLO-5A2B1C", onTello: true });
+    const tello = wifi("real", { connected: true, ssid: "TELLO-5A2B1C", onTello: true, signalPct: null });
     expect(tello.wifiText).toBe("Wi-Fi: TELLO-5A2B1C ✓");
     expect(tello.wifiTone).toBe("good");
     const other = wifi("real", { connected: true, ssid: "HomeNet" });
@@ -170,11 +171,11 @@ describe("viewModel", () => {
   });
 
   it("shows the join button only for real, supported, off-Tello, idle", () => {
-    const w = { supported: true, connected: false, ssid: null, onTello: false };
+    const w = { supported: true, connected: false, ssid: null, onTello: false, signalPct: null };
     expect(viewModel(snap({ mode: "real", wifi: w })).showJoinWifi).toBe(true);
     expect(viewModel(snap({ mode: "pretend", wifi: w })).showJoinWifi).toBe(false);
     expect(viewModel(snap({ mode: "real", wifi: { ...w, supported: false } })).showJoinWifi).toBe(false);
-    expect(viewModel(snap({ mode: "real", wifi: { ...w, onTello: true } })).showJoinWifi).toBe(false);
+    expect(viewModel(snap({ mode: "real", wifi: { ...w, onTello: true, signalPct: null } })).showJoinWifi).toBe(false);
     expect(viewModel(snap({ mode: "real", wifi: w, phase: "sdk", basePhase: "sdk" })).showJoinWifi).toBe(false);
   });
 

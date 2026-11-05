@@ -1,5 +1,6 @@
 import type { CommandResult } from "@gjallarhorn/tello-core";
 import type { ActionResult, DroneMode, Snapshot } from "../main/controller";
+import type { UiAction, UiSource } from "../main/flight-types";
 import type { JoinResult, ScanResult } from "../main/wifi-types";
 
 export interface GjallarhornApi {
@@ -10,6 +11,7 @@ export interface GjallarhornApi {
   setMode(mode: DroneMode): Promise<ActionResult>;
   disconnect(): Promise<ActionResult>;
   dismissAlert(): Promise<void>;
+  uiEvent(action: UiAction, source: UiSource): Promise<void>;
   scanWifi(): Promise<ScanResult>;
   joinWifi(ssid: string): Promise<JoinResult>;
   getSnapshot(): Promise<Snapshot>;

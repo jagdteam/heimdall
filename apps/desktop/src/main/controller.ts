@@ -6,8 +6,12 @@ import {
   type SessionOptions,
   type TelloState,
   type UdpTransport,
+  decodeReply,
+  parseState,
 } from "@gjallarhorn/tello-core";
 import type { WifiStatus } from "./wifi-types";
+import { isUiAction, isUiSource, type Recorder } from "./flight-types";
+import { wrapTransport } from "./recording-transport";
 
 export type DroneMode = "pretend" | "real";
 
@@ -42,6 +46,8 @@ export interface Snapshot {
   nonStandardIp: boolean;
   /** Loud, persistent failure message for land or emergency; null when clear. */
   alert: string | null;
+  /** Path of the newest flight log file (kept after the session ends); null before the first session. */
+  logPath: string | null;
 }
 
 export interface ControllerOptions {
@@ -52,6 +58,12 @@ export interface ControllerOptions {
   session?: Omit<SessionOptions, "commandPort" | "statePort">;
   /** How long to wait for the first status message after connecting. Default 3000. */
   noStateHintMs?: number;
+  /** Flight recorder; one file per connect-to-disconnect session. */
+  recorder?: Recorder;
+  /** Written into each session line. Default "dev". */
+  appVersion?: string;
+  /** Called with the log path after a session's recorder has stopped. */
+  onSessionEnd?: (logPath: string) => void;
 }
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
@@ -84,7 +96,7 @@ export class FlightController {
   private connecting: Promise<CommandResult> | undefined;
   private log: LogEntry[] = [];
   private mode: DroneMode;
-  private wifi: WifiStatus = { supported: false, connected: false, ssid: null, onTello: false };
+  private wifi: WifiStatus = { supported: false, connected: false, ssid: null, onTello: false, signalPct: null };
   private hint: string | null = null;
   /** Set by transport errors; kept apart so a successful command does not wipe it. */
   private netHint: string | null = null;
@@ -94,6 +106,9 @@ export class FlightController {
   private latest: TelloState | null = null;
   private unsubs: Array<() => void> = [];
   private closed = false;
+  private recording = false;
+  private lastHint: string | null = null;
+  private lastAlert: string | null = null;
 
   constructor(
     private readonly opts: ControllerOptions,
@@ -119,7 +134,19 @@ export class FlightController {
       stale: this.latest !== null && link === "lost",
       nonStandardIp: this.opts.targets.real.droneIp !== STANDARD_IP,
       alert: this.alert,
+      logPath: this.opts.recorder?.path ?? null,
     };
+  }
+
+  /** True while a session (and so a flight log) is open. */
+  hasSession(): boolean {
+    return this.session !== undefined;
+  }
+
+  /** Records a UI action in the flight log. Unknown actions or sources are ignored. */
+  uiEvent(action: unknown, source: unknown): void {
+    if (!isUiAction(action) || !isUiSource(source)) return;
+    this.opts.recorder?.record({ type: "ui", action, source });
   }
 
   connect(): Promise<CommandResult> {
@@ -140,6 +167,7 @@ export class FlightController {
   setWifi(status: WifiStatus): void {
     if (JSON.stringify(status) === JSON.stringify(this.wifi)) return;
     this.wifi = { ...status };
+    this.recordWifi();
     this.emit();
   }
 
@@ -217,6 +245,27 @@ export class FlightController {
     for (const u of this.unsubs) u();
     this.unsubs = [];
     await this.session?.close();
+    this.stopRecording();
+  }
+
+  private recordWifi(): void {
+    const w = this.wifi;
+    this.opts.recorder?.record({ type: "wifi", connected: w.connected, ssid: w.ssid, signalPct: w.signalPct });
+  }
+
+  private stopRecording(): void {
+    const rec = this.opts.recorder;
+    if (!rec || !this.recording) return;
+    this.recording = false;
+    rec.stop();
+    const path = rec.path;
+    if (path) {
+      try {
+        this.opts.onSessionEnd?.(path);
+      } catch (err) {
+        console.error("onSessionEnd failed", err);
+      }
+    }
   }
 
   private clearStateTimer(): void {
@@ -232,6 +281,7 @@ export class FlightController {
     this.session = undefined;
     this.latest = null;
     await session?.close();
+    this.stopRecording();
   }
 
   private async doConnect(): Promise<CommandResult> {
@@ -249,6 +299,27 @@ export class FlightController {
         await transport.close().catch(() => {});
         return { ok: false, reason: "cancelled" };
       }
+      const rec = this.opts.recorder;
+      if (rec) {
+        rec.start({
+          mode: this.mode,
+          droneIp: target.droneIp,
+          commandPort: target.commandPort,
+          statePort: target.statePort,
+          appVersion: this.opts.appVersion ?? "dev",
+        });
+        this.recording = true;
+        this.lastHint = this.netHint ?? this.hint;
+        this.lastAlert = this.alert;
+        if (this.wifi.supported) this.recordWifi();
+        transport = wrapTransport(transport, rec, target.commandPort);
+        this.unsubs.push(
+          transport.onMessage(target.statePort, (data) => {
+            const { extra: _extra, ...fields } = parseState(data);
+            rec.record({ type: "state", raw: decodeReply(data), ...fields });
+          }),
+        );
+      }
       if ("onError" in transport && typeof transport.onError === "function") {
         const onError = transport.onError as (h: (e: Error) => void) => () => void;
         this.unsubs.push(onError.call(transport, (err) => this.transportError(err)));
@@ -260,8 +331,14 @@ export class FlightController {
       });
       this.session = session;
       this.unsubs.push(
-        session.on("phase", () => this.emit()),
-        session.on("link", () => this.emit()),
+        session.on("phase", () => {
+          this.opts.recorder?.record({ type: "phase", phase: session.phase, basePhase: session.basePhase });
+          this.emit();
+        }),
+        session.on("link", (status) => {
+          this.opts.recorder?.record({ type: "link", status });
+          this.emit();
+        }),
         session.on("state", (st) => {
           this.latest = st;
           if (this.hint === NO_STATE_HINT_REAL || this.hint === NO_STATE_HINT_PRETEND) this.hint = null;
@@ -287,6 +364,7 @@ export class FlightController {
 
   private transportError(err: Error): void {
     const code = (err as { code?: string }).code;
+    this.opts.recorder?.record({ type: "error", message: err.message });
     this.netHint =
       code === "EADDRINUSE"
         ? `Could not open the drone status port (${err.message}). Is another Gjallarhorn or fake-tello running?`
@@ -298,7 +376,17 @@ export class FlightController {
     const s = this.session;
     if (!s) return { ok: false, reason: "error", reply: "not connected" };
     this.addLog(COMMAND_NAMES[text] ?? text);
+    const startedAt = Date.now();
     const r = await run(s);
+    const result: { type: "result"; command: string; ok: boolean; reason?: string; reply?: string; latencyMs: number } = {
+      type: "result",
+      command: text,
+      ok: r.ok,
+      latencyMs: Date.now() - startedAt,
+    };
+    if (!r.ok) result.reason = r.reason;
+    if (r.reply !== undefined) result.reply = r.reply;
+    this.opts.recorder?.record(result);
     if (text === "land" || text === "emergency") {
       if (r.ok) this.alert = null;
       else if (r.reason !== "cancelled") {
@@ -331,6 +419,17 @@ export class FlightController {
   }
 
   private emit(): void {
+    if (this.recording) {
+      const hint = this.netHint ?? this.hint;
+      if (hint !== this.lastHint) {
+        this.lastHint = hint;
+        this.opts.recorder?.record({ type: "hint", text: hint });
+      }
+      if (this.alert !== this.lastAlert) {
+        this.lastAlert = this.alert;
+        this.opts.recorder?.record({ type: "alert", text: this.alert });
+      }
+    }
     if (this.closed) return;
     this.onSnapshot(this.snapshot());
   }

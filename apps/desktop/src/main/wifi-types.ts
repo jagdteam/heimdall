@@ -4,6 +4,8 @@ export interface WifiStatus {
   connected: boolean;
   ssid: string | null;
   onTello: boolean;
+  /** Signal strength 0-100, null when unknown. */
+  signalPct: number | null;
 }
 
 export type ScanResult =

@@ -56,19 +56,19 @@ SSID 5 : TELLO-bad name
 
 describe("parseCurrentWifi", () => {
   it("reads the SSID, not the BSSID", () => {
-    expect(parseCurrentWifi(CONNECTED)).toEqual({ connected: true, ssid: "TELLO-5A2B1C" });
+    expect(parseCurrentWifi(CONNECTED)).toEqual({ connected: true, ssid: "TELLO-5A2B1C", signalPct: 88 });
   });
   it("handles BSSID before SSID", () => {
-    expect(parseCurrentWifi(BSSID_FIRST)).toEqual({ connected: true, ssid: "HomeNet" });
+    expect(parseCurrentWifi(BSSID_FIRST)).toEqual({ connected: true, ssid: "HomeNet", signalPct: null });
   });
   it("reports disconnected", () => {
-    expect(parseCurrentWifi(DISCONNECTED)).toEqual({ connected: false, ssid: null });
+    expect(parseCurrentWifi(DISCONNECTED)).toEqual({ connected: false, ssid: null, signalPct: null });
   });
   it("treats connected without an SSID as not connected", () => {
-    expect(parseCurrentWifi("    State                  : connected\n")).toEqual({ connected: false, ssid: null });
+    expect(parseCurrentWifi("    State                  : connected\n")).toEqual({ connected: false, ssid: null, signalPct: null });
   });
   it("handles empty output", () => {
-    expect(parseCurrentWifi("")).toEqual({ connected: false, ssid: null });
+    expect(parseCurrentWifi("")).toEqual({ connected: false, ssid: null, signalPct: null });
   });
 });
 

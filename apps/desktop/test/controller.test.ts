@@ -119,13 +119,13 @@ describe("FlightController against fake-tello", () => {
     const s = ctl.snapshot();
     expect(s.mode).toBe("real");
     expect(s.droneIp).toBe("10.9.8.7");
-    expect(s.wifi).toEqual({ supported: false, connected: false, ssid: null, onTello: false });
+    expect(s.wifi).toEqual({ supported: false, connected: false, ssid: null, onTello: false, signalPct: null });
     expect(s.hint).toBeNull();
   });
 
   it("setWifi updates the snapshot", async () => {
     await setup();
-    const w = { supported: true, connected: true, ssid: "TELLO-ABC", onTello: true };
+    const w = { supported: true, connected: true, ssid: "TELLO-ABC", onTello: true, signalPct: null };
     ctl.setWifi(w);
     expect(ctl.snapshot().wifi).toEqual(w);
     expect(last?.wifi).toEqual(w);

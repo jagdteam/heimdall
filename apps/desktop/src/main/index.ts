@@ -3,6 +3,8 @@ import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import { FlightController, type DroneMode, type DroneTarget, type Snapshot } from "./controller";
 import { isTrustedUrl, parsePort } from "./config";
+import { FlightRecorder } from "./flight-recorder";
+import { isUiAction, isUiSource } from "./flight-types";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
 const env = process.env;
@@ -26,9 +28,15 @@ let win: BrowserWindow | undefined;
 let landedForClose = false;
 let landingForClose = false;
 
+const recorder = new FlightRecorder({
+  dir: env.GJALLARHORN_LOG_DIR ?? join(app.getPath("userData"), "flight-logs"),
+});
+
 const controller = new FlightController(
   {
     targets,
+    recorder,
+    appVersion: app.getVersion(),
     initialMode: env.GJALLARHORN_MODE === "pretend" ? "pretend" : "real",
     createTransport: (t) =>
       createNodeUdpTransport({
@@ -71,6 +79,7 @@ function createWindow(): void {
   });
   win.on("close", (event) => {
     if (landedForClose) return;
+    controller.uiEvent("close-window", "window");
     if (!controller.isAirborne()) {
       void controller.close();
       return;
@@ -95,6 +104,9 @@ handle("gj:setMode", (_e, mode) =>
 );
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:dismissAlert", () => controller.dismissAlert());
+handle("gj:uiEvent", (_e, action, source) => {
+  if (isUiAction(action) && isUiSource(source)) controller.uiEvent(action, source);
+});
 handle("gj:scanWifi", () => scanTelloNetworks());
 handle("gj:joinWifi", (_e, ssid) =>
   typeof ssid === "string" && isTelloSsid(ssid)
@@ -105,7 +117,14 @@ handle("gj:joinWifi", (_e, ssid) =>
 const pollWifi = (): void => {
   void getCurrentWifi().then((w) => controller.setWifi(w));
 };
-setInterval(pollWifi, 3000);
+/** Every 1 s while a session exists (the flight log wants the signal), every 3 s otherwise. */
+const schedulePoll = (): void => {
+  setTimeout(() => {
+    pollWifi();
+    schedulePoll();
+  }, controller.hasSession() ? 1000 : 3000);
+};
+schedulePoll();
 pollWifi();
 
 /** Land (up to 25 s), then run `then`. Only one landing runs at a time. */

@@ -11,6 +11,7 @@ import {
   shouldFire,
   type InputDeps,
 } from "./flight-input";
+import type { UiAction, UiSource } from "../main/flight-types";
 import type { ScanResult } from "../main/wifi-types";
 import { viewModel } from "./view-model";
 
@@ -23,16 +24,22 @@ const INITIAL: Snapshot = {
   log: [],
   droneIp: "",
   mode: "real",
-  wifi: { supported: false, connected: false, ssid: null, onTello: false },
+  wifi: { supported: false, connected: false, ssid: null, onTello: false, signalPct: null },
   hint: null,
   stale: false,
   nonStandardIp: false,
   alert: null,
+  logPath: null,
 };
 
 /** Run an IPC call; log a failure instead of dropping it silently. */
 function report(what: string, p: Promise<unknown>): void {
   p.catch((err: unknown) => console.error(`${what} failed`, err));
+}
+
+/** Tell the flight log what the pilot just did (before the action itself, so the order reads right). */
+function ui(action: UiAction, source: UiSource): void {
+  report("uiEvent", window.gjallarhorn.uiEvent(action, source));
 }
 
 export function App() {
@@ -45,6 +52,8 @@ export function App() {
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
   vmRef.current = vm;
+  /** How the current emergency hold was started, for the flight log. */
+  const holdSource = useRef<UiSource>("key");
 
   useEffect(() => {
     let alive = true;
@@ -65,14 +74,19 @@ export function App() {
     () =>
       new HoldToFire({
         onFire: () => {
-          if (shouldFire(vmRef.current)) report("emergency", window.gjallarhorn.emergency());
+          if (shouldFire(vmRef.current)) {
+            ui("emergency", holdSource.current);
+            report("emergency", window.gjallarhorn.emergency());
+          }
         },
+        onCancel: () => ui("emergency-hold-cancel", holdSource.current),
         onProgress: setProgress,
       }),
     [],
   );
 
   const findWifi = () => {
+    ui("find-wifi", "button");
     setScan("scanning");
     setJoinMsg(null);
     window.gjallarhorn
@@ -85,6 +99,7 @@ export function App() {
   };
 
   const joinWifi = (ssid: string) => {
+    ui("join-wifi", "button");
     setJoinMsg(`Joining ${ssid}…`);
     window.gjallarhorn
       .joinWifi(ssid)
@@ -98,7 +113,10 @@ export function App() {
   const deps = useMemo<InputDeps>(
     () => ({
       getVm: () => vmRef.current,
-      land: () => report("land", window.gjallarhorn.land()),
+      land: () => {
+        ui("land", "key");
+        report("land", window.gjallarhorn.land());
+      },
       hold,
     }),
     [hold],
@@ -109,7 +127,13 @@ export function App() {
   }, [vm, deps]);
 
   useEffect(() => {
-    const kd = (e: KeyboardEvent) => onKeyDown(e, deps);
+    const kd = (e: KeyboardEvent) => {
+      if (e.code === "Escape" && !e.repeat && vmRef.current.emergencyEnabled && !hold.holding) {
+        holdSource.current = "key";
+        ui("emergency-hold-start", "key");
+      }
+      onKeyDown(e, deps);
+    };
     const ku = (e: KeyboardEvent) => onKeyUp(e, deps);
     const bl = () => onBlur(deps);
     window.addEventListener("keydown", kd);
@@ -120,14 +144,17 @@ export function App() {
       window.removeEventListener("keyup", ku);
       window.removeEventListener("blur", bl);
     };
-  }, [deps]);
+  }, [deps, hold]);
 
   return (
     <div className="app">
       {snap.alert && (
         <div className="banner alert" role="alert">
           <span>{snap.alert}</span>
-          <button className="small" onClick={() => report("dismissAlert", window.gjallarhorn.dismissAlert())}>
+          <button className="small" onClick={() => {
+              ui("dismiss-alert", "button");
+              report("dismissAlert", window.gjallarhorn.dismissAlert());
+            }}>
             Dismiss
           </button>
         </div>
@@ -145,14 +172,20 @@ export function App() {
           <button
             className={snap.mode === "pretend" ? "on" : ""}
             disabled={!vm.modeEnabled}
-            onClick={() => report("setMode pretend", window.gjallarhorn.setMode("pretend"))}
+            onClick={() => {
+              ui("set-mode", "button");
+              report("setMode pretend", window.gjallarhorn.setMode("pretend"));
+            }}
           >
             Pretend
           </button>
           <button
             className={snap.mode === "real" ? "on" : ""}
             disabled={!vm.modeEnabled}
-            onClick={() => report("setMode real", window.gjallarhorn.setMode("real"))}
+            onClick={() => {
+              ui("set-mode", "button");
+              report("setMode real", window.gjallarhorn.setMode("real"));
+            }}
           >
             Real
           </button>
@@ -248,27 +281,48 @@ export function App() {
             <button
               className={`btn${vm.connectedTone ? " connected" : ""}`}
               disabled={!vm.connectEnabled}
-              onClick={() => report("connect", window.gjallarhorn.connect())}
+              onClick={() => {
+                ui("connect", "button");
+                report("connect", window.gjallarhorn.connect());
+              }}
             >
               {vm.connectLabel}
             </button>
             {vm.disconnectEnabled && (
-              <button className="link" onClick={() => report("disconnect", window.gjallarhorn.disconnect())}>
+              <button
+                className="link"
+                onClick={() => {
+                  ui("disconnect", "button");
+                  report("disconnect", window.gjallarhorn.disconnect());
+                }}
+              >
                 Disconnect
               </button>
             )}
           </div>
-          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => report("takeoff", window.gjallarhorn.takeoff())}>
+          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => {
+              ui("takeoff", "button");
+              report("takeoff", window.gjallarhorn.takeoff());
+            }}>
             Take off
           </button>
-          <button className="btn accent" disabled={!vm.landEnabled} onClick={() => report("land", window.gjallarhorn.land())}>
+          <button className="btn accent" disabled={!vm.landEnabled} onClick={() => {
+              ui("land", "button");
+              report("land", window.gjallarhorn.land());
+            }}>
             Land
             <span className="hint">Space</span>
           </button>
           <button
             className="btn danger"
             disabled={!vm.emergencyEnabled}
-            onPointerDown={(e) => onPointerDown(e, deps)}
+            onPointerDown={(e) => {
+              if (e.button === 0 && vm.emergencyEnabled && !hold.holding) {
+                holdSource.current = "pointer";
+                ui("emergency-hold-start", "pointer");
+              }
+              onPointerDown(e, deps);
+            }}
             onPointerUp={() => onPointerEnd(deps)}
             onPointerLeave={() => onPointerEnd(deps)}
             onPointerCancel={() => onPointerEnd(deps)}

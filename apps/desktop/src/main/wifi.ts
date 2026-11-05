@@ -23,16 +23,25 @@ function keyValues(output: string): Array<[string, string]> {
   return out;
 }
 
-export function parseCurrentWifi(output: string): { connected: boolean; ssid: string | null } {
+export function parseCurrentWifi(output: string): {
+  connected: boolean;
+  ssid: string | null;
+  signalPct: number | null;
+} {
   let state = "";
   let ssid = "";
+  let signalPct: number | null = null;
   for (const [key, value] of keyValues(output)) {
     const k = key.toLowerCase();
     if (k === "state" && !state) state = value.toLowerCase();
     else if (k === "ssid" && !ssid) ssid = value;
+    else if (k === "signal" && signalPct === null) {
+      const m = /^(\d{1,3})\s*%/.exec(value);
+      if (m) signalPct = Math.min(100, Number(m[1]));
+    }
   }
-  if (state !== "connected" || !ssid) return { connected: false, ssid: null };
-  return { connected: true, ssid };
+  if (state !== "connected" || !ssid) return { connected: false, ssid: null, signalPct: null };
+  return { connected: true, ssid, signalPct };
 }
 
 export function parseTelloNetworks(output: string): string[] {
@@ -92,7 +101,7 @@ function netsh(args: string[]): Promise<Run> {
 }
 
 export async function getCurrentWifi(): Promise<WifiStatus> {
-  if (!isWindows) return { supported: false, connected: false, ssid: null, onTello: false };
+  if (!isWindows) return { supported: false, connected: false, ssid: null, onTello: false, signalPct: null };
   const r = await netsh(["wlan", "show", "interfaces"]);
   const cur = parseCurrentWifi(r.out);
   return { supported: true, ...cur, onTello: cur.ssid !== null && isTelloSsid(cur.ssid) };
