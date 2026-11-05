@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# pre-push hook: runs scripts/check-no-secrets.sh --push before every push, so a
+# commit holding a key, password, token, or forbidden file never reaches the
+# remote, even if it was made with git commit --no-verify or a later commit
+# removed the secret again.
+# Turn hooks on once per clone, from the repo root: git config core.hooksPath .githooks
+# git calls this as: pre-push <remote name> <remote url>, and writes one line
+# per ref being pushed on stdin, which the checker reads.
+
+# Find the checker from the top of the repo, not the current folder, so the
+# path is the same however git was started.
+top=$(git rev-parse --show-toplevel) || {
+  echo "pre-push: cannot find the top of the repo; refusing to push unchecked." >&2
+  exit 1
+}
+checker="$top/scripts/check-no-secrets.sh"
+
+# Fail closed: a missing checker must stop the push, not let it through unchecked.
+if [ ! -f "$checker" ]; then
+  echo "pre-push: secret check not found at $checker; refusing to push unchecked." >&2
+  exit 1
+fi
+
+# Run it with bash, so a lost executable bit cannot skip it. exec hands over
+# this process, so the checker gets this hook's stdin (the refs) and its exit
+# code becomes the hook's: non-zero stops the push.
+exec bash "$checker" --push "$1"

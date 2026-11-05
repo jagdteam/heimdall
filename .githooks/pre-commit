@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# pre-commit hook: runs scripts/check-no-secrets.sh --staged before every commit,
+# so a staged key, password, token, or forbidden file never enters local history.
+# Turn hooks on once per clone, from the repo root: git config core.hooksPath .githooks
+# git commit --no-verify skips this hook; the pre-push hook and CI still check.
+
+# Find the checker from the top of the repo, not the current folder, so the
+# path is the same however git was started.
+top=$(git rev-parse --show-toplevel) || {
+  echo "pre-commit: cannot find the top of the repo; refusing to commit unchecked." >&2
+  exit 1
+}
+checker="$top/scripts/check-no-secrets.sh"
+
+# Fail closed: a missing checker must stop the commit, not let it through unchecked.
+if [ ! -f "$checker" ]; then
+  echo "pre-commit: secret check not found at $checker; refusing to commit unchecked." >&2
+  exit 1
+fi
+
+# Run it with bash, so a lost executable bit cannot skip it. exec hands over
+# this process, so the checker's exit code is the hook's: non-zero stops the commit.
+exec bash "$checker" --staged
