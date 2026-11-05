@@ -8,3 +8,5 @@ export {
 } from "./commands";
 export type { TelloState } from "./state";
 export { parseState } from "./state";
+export type { LinkStatus, LinkMonitorOptions } from "./link";
+export { LinkMonitor } from "./link";
