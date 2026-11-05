@@ -1,0 +1,59 @@
+// Types only (no Node imports), so the renderer type-check can reach the controller.
+
+export const UI_ACTIONS = [
+  "connect",
+  "takeoff",
+  "land",
+  "emergency",
+  "emergency-hold-start",
+  "emergency-hold-cancel",
+  "disconnect",
+  "set-mode",
+  "find-wifi",
+  "join-wifi",
+  "dismiss-alert",
+  "close-window",
+] as const;
+export type UiAction = (typeof UI_ACTIONS)[number];
+
+export const UI_SOURCES = ["button", "key", "pointer", "window", "app"] as const;
+export type UiSource = (typeof UI_SOURCES)[number];
+
+export function isUiAction(v: unknown): v is UiAction {
+  return typeof v === "string" && (UI_ACTIONS as readonly string[]).includes(v);
+}
+export function isUiSource(v: unknown): v is UiSource {
+  return typeof v === "string" && (UI_SOURCES as readonly string[]).includes(v);
+}
+
+export type FlightEvent = {
+  /** ISO time with milliseconds. */
+  t: string;
+  /** Milliseconds since the recorder started. */
+  ms: number;
+} & (
+  | { type: "session"; mode: string; droneIp: string; commandPort: number; statePort: number; appVersion: string }
+  | { type: "ui"; action: UiAction; source: UiSource }
+  | { type: "send"; port: number; text: string }
+  | { type: "recv"; port: number; text: string; hex?: string }
+  | { type: "rc"; count: number; last: string }
+  | { type: "result"; command: string; ok: boolean; reason?: string; reply?: string; latencyMs: number }
+  | { type: "state"; raw: string; [k: string]: unknown }
+  | { type: "phase"; phase: string; basePhase: string }
+  | { type: "link"; status: string }
+  | { type: "wifi"; connected: boolean; ssid: string | null; signalPct: number | null }
+  | { type: "hint" | "alert"; text: string | null }
+  | { type: "error"; message: string }
+);
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+export type FlightEventInput = DistributiveOmit<FlightEvent, "t" | "ms">;
+export type SessionInfo = Omit<Extract<FlightEvent, { type: "session" }>, "t" | "ms" | "type">;
+
+/** What the controller and the transport wrapper need from a recorder. */
+export interface Recorder {
+  start(session: SessionInfo): string;
+  record(e: FlightEventInput): void;
+  stop(): void;
+  readonly path: string | null;
+}
