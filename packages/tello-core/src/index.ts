@@ -12,3 +12,7 @@ export type { LinkStatus, LinkMonitorOptions } from "./link";
 export { LinkMonitor } from "./link";
 export type { CommandResult, CommandQueueOptions } from "./queue";
 export { CommandQueue } from "./queue";
+export type { Sticks, RcLoopOptions } from "./rc-loop";
+export { RcLoop } from "./rc-loop";
+export type { Phase, SessionOptions, SessionEvents } from "./session";
+export { TelloSession } from "./session";

@@ -1,0 +1,261 @@
+import { command, emergency, land, read, streamoff, streamon, takeoff, type TelloCommand } from "./commands";
+import { TELLO_DEFAULTS } from "./defaults";
+import { LinkMonitor, type LinkMonitorOptions, type LinkStatus } from "./link";
+import { CommandQueue, type CommandResult } from "./queue";
+import { RcLoop, type RcLoopOptions, type Sticks } from "./rc-loop";
+import { parseState, type TelloState } from "./state";
+import type { UdpTransport } from "./transport";
+
+export type Phase = "idle" | "connecting" | "sdk" | "takingoff" | "flying" | "landing" | "lost";
+
+export interface SessionOptions {
+  commandPort?: number;
+  statePort?: number;
+  keepaliveMs?: number;
+  link?: LinkMonitorOptions;
+  rc?: Omit<RcLoopOptions, "port">;
+  minGapMs?: number;
+}
+
+export interface SessionEvents {
+  phase: Phase;
+  state: TelloState;
+  link: LinkStatus;
+}
+
+type Listeners = { [K in keyof SessionEvents]: Set<(v: SessionEvents[K]) => void> };
+
+const invalid = (reply: string): CommandResult => ({ ok: false, reason: "error", reply });
+
+/** Flight session: owns the queue, rc loop and link monitor, and the phase state machine. */
+export class TelloSession {
+  private readonly queue: CommandQueue;
+  private readonly linkMonitor: LinkMonitor;
+  private readonly rcLoop: RcLoop;
+  private readonly keepaliveMs: number;
+  private readonly unsubState: () => void;
+  private readonly listeners: Listeners = { phase: new Set(), state: new Set(), link: new Set() };
+  private base: Phase = "idle";
+  private shown: Phase = "idle";
+  private video = false;
+  private lastState: TelloState | null = null;
+  private lastEnqueueAt = 0;
+  private keepaliveTimer: ReturnType<typeof setInterval> | undefined;
+  /** Bumped by close() so commands still in flight do not touch the phase afterwards. */
+  private epoch = 0;
+
+  constructor(
+    private readonly transport: UdpTransport,
+    opts: SessionOptions = {},
+  ) {
+    const commandPort = opts.commandPort ?? TELLO_DEFAULTS.commandPort;
+    const statePort = opts.statePort ?? TELLO_DEFAULTS.statePort;
+    this.keepaliveMs = opts.keepaliveMs ?? TELLO_DEFAULTS.keepaliveMs;
+    this.queue = new CommandQueue(transport, { port: commandPort, minGapMs: opts.minGapMs });
+    this.linkMonitor = new LinkMonitor(opts.link);
+    this.rcLoop = new RcLoop(transport, { port: commandPort, ...opts.rc });
+    this.unsubState = transport.onMessage(statePort, (data) => {
+      const st = parseState(data);
+      this.lastState = st;
+      this.emit("state", st);
+      this.linkMonitor.heartbeat();
+    });
+    this.linkMonitor.onChange((status) => {
+      this.emit("link", status);
+      this.rcLoop.setLinkLost(status === "lost");
+      this.recompute();
+    });
+  }
+
+  /** Shown phase: "lost" while the link is lost (except idle/connecting). */
+  get phase(): Phase {
+    return this.shown;
+  }
+
+  /** Logical phase, never "lost". */
+  get basePhase(): Phase {
+    return this.base;
+  }
+
+  get videoOn(): boolean {
+    return this.video;
+  }
+
+  get state(): TelloState | null {
+    return this.lastState;
+  }
+
+  get link(): LinkStatus {
+    return this.linkMonitor.status;
+  }
+
+  on<K extends keyof SessionEvents>(event: K, cb: (v: SessionEvents[K]) => void): () => void {
+    const set = this.listeners[event] as Set<(v: SessionEvents[K]) => void>;
+    set.add(cb);
+    return () => {
+      set.delete(cb);
+    };
+  }
+
+  async connect(): Promise<CommandResult> {
+    if (this.base !== "idle") return this.invalidPhase();
+    const epoch = this.epoch;
+    this.setBase("connecting");
+    this.linkMonitor.start();
+    const r = await this.enqueue(command());
+    if (epoch !== this.epoch) return r;
+    if (r.ok) {
+      this.setBase("sdk");
+      this.startKeepalive();
+    } else {
+      this.setBase("idle");
+      this.linkMonitor.stop();
+    }
+    return r;
+  }
+
+  async startVideo(): Promise<CommandResult> {
+    if (!this.videoPhase()) return this.invalidPhase();
+    const epoch = this.epoch;
+    const r = await this.enqueue(streamon());
+    if (r.ok && epoch === this.epoch) this.video = true;
+    return r;
+  }
+
+  async stopVideo(): Promise<CommandResult> {
+    if (!this.videoPhase()) return this.invalidPhase();
+    const epoch = this.epoch;
+    const r = await this.enqueue(streamoff());
+    if (r.ok && epoch === this.epoch) this.video = false;
+    return r;
+  }
+
+  async takeoff(): Promise<CommandResult> {
+    if (this.base !== "sdk") return this.invalidPhase();
+    const epoch = this.epoch;
+    this.setBase("takingoff");
+    const r = await this.enqueue(takeoff());
+    if (epoch !== this.epoch) return r;
+    if (r.ok) {
+      this.setBase("flying");
+      this.rcLoop.start();
+    } else if (r.reason === "cancelled") {
+      // an emergency pre-empted it; emergency() owns the phase
+    } else if (r.reason === "timeout" && this.height() > 0) {
+      this.setBase("flying");
+      this.rcLoop.start();
+    } else {
+      this.setBase("sdk");
+    }
+    return r;
+  }
+
+  async land(): Promise<CommandResult> {
+    if (this.base !== "takingoff" && this.base !== "flying") return this.invalidPhase();
+    const epoch = this.epoch;
+    this.setBase("landing");
+    const r = await this.enqueue(land());
+    if (epoch !== this.epoch) return r;
+    if (r.ok) {
+      this.setBase("sdk");
+      this.rcLoop.stop();
+    } else if (r.reason === "cancelled") {
+      // an emergency pre-empted it; emergency() owns the phase
+    } else if (this.height() <= 0) {
+      this.setBase("sdk");
+      this.rcLoop.stop();
+    } else {
+      this.setBase("flying");
+    }
+    return r;
+  }
+
+  async emergency(): Promise<CommandResult> {
+    if (this.base === "idle" || this.base === "connecting") return this.invalidPhase();
+    const epoch = this.epoch;
+    const r = await this.enqueue(emergency());
+    if (epoch !== this.epoch) return r;
+    this.rcLoop.stop();
+    this.setBase("sdk");
+    return r;
+  }
+
+  async run(cmd: TelloCommand): Promise<CommandResult> {
+    if (!cmd.expectsReply) return invalid("use setSticks for rc");
+    if (cmd.priority) return invalid("use land() or emergency()");
+    if (cmd.kind === "flight") {
+      if (this.base !== "flying") return this.invalidPhase();
+    } else if (!this.videoPhase()) {
+      return this.invalidPhase();
+    }
+    return this.enqueue(cmd);
+  }
+
+  setSticks(s: Sticks): void {
+    this.rcLoop.setSticks(s);
+  }
+
+  async close(): Promise<void> {
+    this.epoch++;
+    this.stopKeepalive();
+    this.rcLoop.stop();
+    this.linkMonitor.stop();
+    this.queue.dispose();
+    this.unsubState();
+    await this.transport.close();
+    this.setBase("idle");
+  }
+
+  /** sdk, takingoff, flying, landing: where control and read commands are allowed. */
+  private videoPhase(): boolean {
+    return this.base === "sdk" || this.base === "takingoff" || this.base === "flying" || this.base === "landing";
+  }
+
+  private invalidPhase(): CommandResult {
+    return invalid(`invalid phase: ${this.base}`);
+  }
+
+  private height(): number {
+    const h = this.lastState?.h;
+    return typeof h === "number" ? h : Number.NaN;
+  }
+
+  private enqueue(cmd: TelloCommand): Promise<CommandResult> {
+    this.lastEnqueueAt = Date.now();
+    return this.queue.enqueue(cmd);
+  }
+
+  private startKeepalive(): void {
+    if (this.keepaliveTimer !== undefined) return;
+    this.keepaliveTimer = setInterval(() => {
+      if (this.queue.inFlight !== null || this.queue.waiting > 0) return;
+      if (Date.now() - this.lastEnqueueAt < this.keepaliveMs) return;
+      void this.enqueue(read("battery?"));
+    }, this.keepaliveMs);
+  }
+
+  private stopKeepalive(): void {
+    if (this.keepaliveTimer !== undefined) {
+      clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = undefined;
+    }
+  }
+
+  private setBase(p: Phase): void {
+    this.base = p;
+    this.recompute();
+  }
+
+  private recompute(): void {
+    const lost = this.linkMonitor.status === "lost" && this.base !== "idle" && this.base !== "connecting";
+    const next: Phase = lost ? "lost" : this.base;
+    if (next === this.shown) return;
+    this.shown = next;
+    this.emit("phase", next);
+  }
+
+  private emit<K extends keyof SessionEvents>(event: K, value: SessionEvents[K]): void {
+    const set = this.listeners[event] as Set<(v: SessionEvents[K]) => void>;
+    for (const cb of [...set]) cb(value);
+  }
+}

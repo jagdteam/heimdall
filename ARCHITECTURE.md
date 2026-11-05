@@ -11,7 +11,7 @@ Monorepo using npm workspaces, TypeScript strict.
     rc-loop.ts           50 ms rc sender, stale-input neutral, keepalive
     state.ts             tolerant key:val parser -> TelloState
     link.ts              degraded at 500 ms / lost at 2 s without state
-    session.ts           state machine: idle > connecting > sdk > streaming > flying > landing, + lost
+    session.ts           state machine: idle > connecting > sdk > takingoff > flying > landing; shows "lost" while the link is lost; video on/off is a separate flag
     script.ts            scripted moves: list of commands, await each "ok", abort = land
     h264/                Annex-B NAL splitter, access-unit assembler, keyframe gate
   apps/desktop/          Electron 45: main = dgram transport; renderer = React UI, WebCodecs VideoDecoder -> canvas,
