@@ -11,6 +11,9 @@ const INITIAL: Snapshot = {
   heightCm: null,
   log: [],
   droneIp: "",
+  mode: "real",
+  wifi: { supported: false, connected: false, ssid: null, onTello: false },
+  hint: null,
 };
 
 export function App() {
@@ -107,8 +110,8 @@ export function App() {
           </dl>
           <div className="label">LOG</div>
           <ul className="log">
-            {snap.log.map((line, i) => (
-              <li key={`${snap.log.length - i}:${line}`}>{line}</li>
+            {snap.log.map((entry, i) => (
+              <li key={`${snap.log.length - i}:${entry.text}`}>{entry.text}</li>
             ))}
           </ul>
         </section>

@@ -5,21 +5,8 @@ import { join } from "node:path";
 
 const TELLO_RE = /^TELLO-[A-Za-z0-9]+$/;
 
-export interface WifiStatus {
-  supported: boolean;
-  connected: boolean;
-  ssid: string | null;
-  onTello: boolean;
-}
-
-export type ScanResult =
-  | { ok: true; networks: string[] }
-  | { ok: false; reason: "unsupported" | "location-off" | "error"; message?: string };
-
-export interface JoinResult {
-  ok: boolean;
-  message: string;
-}
+export type { JoinResult, ScanResult, WifiStatus } from "./wifi-types";
+import type { JoinResult, ScanResult, WifiStatus } from "./wifi-types";
 
 export function isTelloSsid(s: string): boolean {
   return TELLO_RE.test(s);

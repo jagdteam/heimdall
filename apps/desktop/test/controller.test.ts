@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFakeTello, type FakeTello } from "@gjallarhorn/fake-tello";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
-import { FlightController, type Snapshot } from "../src/main/controller";
+import type { UdpTransport } from "@gjallarhorn/tello-core";
+import { FlightController, type DroneTarget, type Snapshot } from "../src/main/controller";
 
 const STATE_PORT = 18991;
 
@@ -10,15 +11,18 @@ describe("FlightController against fake-tello", () => {
   let ctl: FlightController;
   let last: Snapshot | undefined;
 
-  const realTransport = () =>
+  const realTransport = (t?: DroneTarget) =>
     createNodeUdpTransport({
       droneIp: "127.0.0.1",
-      commandPort: fake.port,
+      commandPort: t?.commandPort ?? fake.port,
       statePort: STATE_PORT,
       bindAddress: "127.0.0.1",
     });
 
-  async function setup(createTransport: () => ReturnType<typeof createNodeUdpTransport> = realTransport) {
+  async function setup(
+    createTransport: (t: DroneTarget) => Promise<UdpTransport> = realTransport,
+    initialMode: "pretend" | "real" = "pretend",
+  ) {
     fake = await startFakeTello({
       host: "127.0.0.1",
       commandPort: 0,
@@ -29,9 +33,13 @@ describe("FlightController against fake-tello", () => {
     });
     ctl = new FlightController(
       {
-        droneIp: "127.0.0.1",
+        targets: {
+          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, statePort: STATE_PORT },
+          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, statePort: STATE_PORT },
+        },
+        initialMode,
         createTransport,
-        session: { commandPort: fake.port, statePort: STATE_PORT, link: { degradedMs: 150, lostMs: 300 } },
+        session: { link: { degradedMs: 150, lostMs: 300 } },
       },
       (s) => {
         last = s;
@@ -85,21 +93,150 @@ describe("FlightController against fake-tello", () => {
     });
     const r = await ctl.connect();
     expect(r).toEqual({ ok: false, reason: "send-failed", reply: "port busy" });
-    expect(ctl.snapshot().log[0]).toBe("Connection failed: port busy");
+    expect(ctl.snapshot().log[0]).toEqual(expect.objectContaining({ text: "Connection failed: port busy" }));
     expect(ctl.snapshot().basePhase).toBe("idle");
     expect((await ctl.connect()).ok).toBe(true);
     expect(ctl.snapshot().basePhase).toBe("sdk");
   });
 
-  it("logs Sent/Drone lines, newest first, capped at 5", async () => {
+  it("logs plain-word lines with a time, newest first, capped at 8", async () => {
     await setup();
     await connected();
-    expect(ctl.snapshot().log.slice(0, 2)).toEqual(["Drone: ok", "Sent: command"]);
+    const first = ctl.snapshot().log.slice(0, 2);
+    expect(first.map((e) => e.text)).toEqual(["Drone said ok", "Connect"]);
+    expect(first[0]?.time).toMatch(/^\d\d:\d\d:\d\d$/);
     await ctl.takeoff();
     await ctl.land();
     await ctl.takeoff();
-    const log = ctl.snapshot().log;
-    expect(log).toHaveLength(5);
-    expect(log.slice(0, 4)).toEqual(["Drone: ok", "Sent: takeoff", "Drone: ok", "Sent: land"]);
+    await ctl.land();
+    const log2 = ctl.snapshot().log;
+    expect(log2).toHaveLength(8);
+    expect(log2.slice(0, 4).map((e) => e.text)).toEqual(["Drone said ok", "Land", "Drone said ok", "Take off"]);
+  });
+
+  it("starts in the initial mode with its drone IP and a default wifi status", async () => {
+    await setup(realTransport, "real");
+    const s = ctl.snapshot();
+    expect(s.mode).toBe("real");
+    expect(s.droneIp).toBe("10.9.8.7");
+    expect(s.wifi).toEqual({ supported: false, connected: false, ssid: null, onTello: false });
+    expect(s.hint).toBeNull();
+  });
+
+  it("setWifi updates the snapshot", async () => {
+    await setup();
+    const w = { supported: true, connected: true, ssid: "TELLO-ABC", onTello: true };
+    ctl.setWifi(w);
+    expect(ctl.snapshot().wifi).toEqual(w);
+    expect(last?.wifi).toEqual(w);
+  });
+
+  it("switches mode while idle and logs it", async () => {
+    await setup();
+    expect(await ctl.setMode("real")).toEqual({ ok: true });
+    expect(ctl.snapshot().mode).toBe("real");
+    expect(ctl.snapshot().droneIp).toBe("10.9.8.7");
+    expect(ctl.snapshot().log[0]?.text).toBe("Switched to real drone");
+    await ctl.setMode("pretend");
+    expect(ctl.snapshot().log[0]?.text).toBe("Switched to pretend drone");
+  });
+
+  it("refuses a mode switch while connected, allows it after disconnect", async () => {
+    await setup();
+    await connected();
+    expect(await ctl.setMode("real")).toEqual({ ok: false, message: "Land and disconnect first" });
+    expect(ctl.snapshot().mode).toBe("pretend");
+    expect(await ctl.disconnect()).toEqual({ ok: true });
+    expect(ctl.snapshot().basePhase).toBe("idle");
+    expect(ctl.snapshot().log[0]?.text).toBe("Disconnected");
+    expect((await ctl.setMode("real")).ok).toBe(true);
+  });
+
+  it("disconnect only works on the ground, and a fresh connect works after it", async () => {
+    await setup();
+    expect(await ctl.disconnect()).toEqual({ ok: false, message: "Only on the ground" });
+    await connected();
+    await ctl.takeoff();
+    expect(await ctl.disconnect()).toEqual({ ok: false, message: "Only on the ground" });
+    await ctl.land();
+    expect((await ctl.disconnect()).ok).toBe(true);
+    await connected();
+    expect(ctl.snapshot().basePhase).toBe("sdk");
+  });
+
+  it("uses the target of the new mode for the next connect", async () => {
+    const seen: string[] = [];
+    await setup((t) => {
+      seen.push(`${t.mode}@${t.droneIp}`);
+      return realTransport(t);
+    });
+    await ctl.setMode("real");
+    await ctl.connect();
+    expect(seen).toEqual(["real@10.9.8.7"]);
+  });
+
+  it("reports a rejected command as a failed result", async () => {
+    await setup();
+    await connected();
+    const r = await ctl.takeoff();
+    expect(r.ok).toBe(true);
+    const r2 = await ctl.takeoff(); // not valid while flying
+    expect(r2.ok).toBe(false);
+  });
+});
+
+describe("FlightController timeout hint", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const silent: UdpTransport = {
+    send: async () => {},
+    onMessage: () => () => {},
+    close: async () => {},
+  };
+  const HINT =
+    "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
+
+  function make(initialMode: "pretend" | "real") {
+    const target = (mode: "pretend" | "real"): DroneTarget => ({
+      mode,
+      droneIp: "1.2.3.4",
+      commandPort: 9,
+      statePort: 10,
+    });
+    return new FlightController(
+      {
+        targets: { pretend: target("pretend"), real: target("real") },
+        initialMode,
+        createTransport: async () => silent,
+      },
+      () => {},
+    );
+  }
+
+  it("sets the hint after a real-mode connect timeout, clears it on mode switch", async () => {
+    vi.useFakeTimers();
+    const ctl = make("real");
+    const p = ctl.connect();
+    await vi.advanceTimersByTimeAsync(8000);
+    const r = await p;
+    expect(r).toEqual({ ok: false, reason: "timeout" });
+    const s = ctl.snapshot();
+    expect(s.hint).toBe(HINT);
+    expect(s.log[0]?.text).toBe("No answer from the drone");
+    await ctl.setMode("pretend");
+    expect(ctl.snapshot().hint).toBeNull();
+    await ctl.close();
+  });
+
+  it("does not set the hint in pretend mode", async () => {
+    vi.useFakeTimers();
+    const ctl = make("pretend");
+    const p = ctl.connect();
+    await vi.advanceTimersByTimeAsync(8000);
+    await p;
+    expect(ctl.snapshot().hint).toBeNull();
+    await ctl.close();
   });
 });

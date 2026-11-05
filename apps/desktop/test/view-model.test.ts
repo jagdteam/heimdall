@@ -11,6 +11,9 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   heightCm: null,
   log: [],
   droneIp: "192.168.10.1",
+  mode: "real",
+  wifi: { supported: false, connected: false, ssid: null, onTello: false },
+  hint: null,
   ...o,
 });
 

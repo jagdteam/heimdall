@@ -7,6 +7,22 @@ import {
   type TelloState,
   type UdpTransport,
 } from "@gjallarhorn/tello-core";
+import type { WifiStatus } from "./wifi-types";
+
+export type DroneMode = "pretend" | "real";
+
+export interface DroneTarget {
+  mode: DroneMode;
+  droneIp: string;
+  commandPort: number;
+  statePort: number;
+}
+
+export interface LogEntry {
+  /** HH:MM:SS, local time. */
+  time: string;
+  text: string;
+}
 
 export interface Snapshot {
   phase: Phase;
@@ -14,24 +30,49 @@ export interface Snapshot {
   link: LinkStatus;
   battery: number | null;
   heightCm: number | null;
-  /** Newest first, max 5 lines. */
-  log: string[];
+  /** Newest first, max 8 lines. */
+  log: LogEntry[];
   droneIp: string;
+  mode: DroneMode;
+  wifi: WifiStatus;
+  hint: string | null;
 }
 
 export interface ControllerOptions {
-  droneIp: string;
-  createTransport: () => Promise<UdpTransport>;
-  session?: SessionOptions;
+  targets: Record<DroneMode, DroneTarget>;
+  initialMode: DroneMode;
+  createTransport: (t: DroneTarget) => Promise<UdpTransport>;
+  /** Ports come from the target. */
+  session?: Omit<SessionOptions, "commandPort" | "statePort">;
 }
 
-const MAX_LOG = 5;
+export type ActionResult = { ok: true } | { ok: false; message: string };
+
+const MAX_LOG = 8;
+const TIMEOUT_HINT =
+  "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
+
+const COMMAND_NAMES: Record<string, string> = {
+  command: "Connect",
+  takeoff: "Take off",
+  land: "Land",
+  emergency: "Emergency stop",
+};
+
+function clock(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
 
 /** Owns one TelloSession for the desktop UI and turns its events into snapshots. */
 export class FlightController {
   private session: TelloSession | undefined;
   private connecting: Promise<CommandResult> | undefined;
-  private log: string[] = [];
+  private log: LogEntry[] = [];
+  private mode: DroneMode;
+  private wifi: WifiStatus = { supported: false, connected: false, ssid: null, onTello: false };
+  private hint: string | null = null;
   private latest: TelloState | null = null;
   private unsubs: Array<() => void> = [];
   private closed = false;
@@ -39,7 +80,9 @@ export class FlightController {
   constructor(
     private readonly opts: ControllerOptions,
     private readonly onSnapshot: (s: Snapshot) => void,
-  ) {}
+  ) {
+    this.mode = opts.initialMode;
+  }
 
   snapshot(): Snapshot {
     const s = this.session;
@@ -50,7 +93,10 @@ export class FlightController {
       battery: this.latest?.bat ?? null,
       heightCm: this.latest?.h ?? null,
       log: [...this.log],
-      droneIp: this.opts.droneIp,
+      droneIp: this.opts.targets[this.mode].droneIp,
+      mode: this.mode,
+      wifi: { ...this.wifi },
+      hint: this.hint,
     };
   }
 
@@ -61,6 +107,32 @@ export class FlightController {
     });
     this.connecting = p;
     return p;
+  }
+
+  setWifi(status: WifiStatus): void {
+    if (JSON.stringify(status) === JSON.stringify(this.wifi)) return;
+    this.wifi = { ...status };
+    this.emit();
+  }
+
+  async setMode(mode: DroneMode): Promise<ActionResult> {
+    if (this.session && this.session.basePhase !== "idle") {
+      return { ok: false, message: "Land and disconnect first" };
+    }
+    await this.discardSession();
+    this.mode = mode;
+    this.hint = null;
+    this.addLog(mode === "pretend" ? "Switched to pretend drone" : "Switched to real drone");
+    return { ok: true };
+  }
+
+  async disconnect(): Promise<ActionResult> {
+    if (!this.session || this.session.basePhase !== "sdk") {
+      return { ok: false, message: "Only on the ground" };
+    }
+    await this.discardSession();
+    this.addLog("Disconnected");
+    return { ok: true };
   }
 
   takeoff(): Promise<CommandResult> {
@@ -83,17 +155,31 @@ export class FlightController {
     await this.session?.close();
   }
 
+  private async discardSession(): Promise<void> {
+    const session = this.session;
+    for (const u of this.unsubs) u();
+    this.unsubs = [];
+    this.session = undefined;
+    this.latest = null;
+    await session?.close();
+  }
+
   private async doConnect(): Promise<CommandResult> {
     if (!this.session) {
+      const target = this.opts.targets[this.mode];
       let transport: UdpTransport;
       try {
-        transport = await this.opts.createTransport();
+        transport = await this.opts.createTransport(target);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.addLog(`Connection failed: ${message}`);
         return { ok: false, reason: "send-failed", reply: message };
       }
-      const session = new TelloSession(transport, this.opts.session);
+      const session = new TelloSession(transport, {
+        ...this.opts.session,
+        commandPort: target.commandPort,
+        statePort: target.statePort,
+      });
       this.session = session;
       this.unsubs.push(
         session.on("phase", () => this.emit()),
@@ -111,14 +197,26 @@ export class FlightController {
   private async act(text: string, run: (s: TelloSession) => Promise<CommandResult>): Promise<CommandResult> {
     const s = this.session;
     if (!s) return { ok: false, reason: "error", reply: "not connected" };
-    this.addLog(`Sent: ${text}`);
+    this.addLog(COMMAND_NAMES[text] ?? text);
     const r = await run(s);
-    this.addLog(`Drone: ${r.reply ?? (r.ok ? "ok" : r.reason)}`);
+    if (r.ok) {
+      this.hint = null;
+      this.addLog("Drone said ok");
+    } else if (r.reason === "timeout") {
+      if (text === "command" && this.mode === "real") this.hint = TIMEOUT_HINT;
+      this.addLog("No answer from the drone");
+    } else if (r.reason === "error") {
+      this.addLog(`Drone said: ${r.reply ?? "error"}`);
+    } else if (r.reason === "send-failed") {
+      this.addLog(`Could not send: ${r.reply ?? "unknown error"}`);
+    } else {
+      this.addLog("Cancelled");
+    }
     return r;
   }
 
   private addLog(line: string): void {
-    this.log = [line, ...this.log].slice(0, MAX_LOG);
+    this.log = [{ time: clock(), text: line }, ...this.log].slice(0, MAX_LOG);
     this.emit();
   }
 

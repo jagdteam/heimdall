@@ -7,7 +7,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "dev": "electron-vite dev",
-    "dev:fake": "cross-env GJALLARHORN_DRONE_IP=127.0.0.1 electron-vite dev",
+    "dev:fake": "cross-env GJALLARHORN_MODE=pretend electron-vite dev",
     "build": "electron-vite build"
   },
   "dependencies": {

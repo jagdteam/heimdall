@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   takeoff: () => ipcRenderer.invoke("gj:takeoff"),
   land: () => ipcRenderer.invoke("gj:land"),
   emergency: () => ipcRenderer.invoke("gj:emergency"),
+  setMode: (mode: "pretend" | "real") => ipcRenderer.invoke("gj:setMode", mode),
+  disconnect: () => ipcRenderer.invoke("gj:disconnect"),
+  scanWifi: () => ipcRenderer.invoke("gj:scanWifi"),
+  joinWifi: (ssid: string) => ipcRenderer.invoke("gj:joinWifi", ssid),
   getSnapshot: () => ipcRenderer.invoke("gj:snapshot"),
   onSnapshot: (cb: (s: Snapshot) => void) => {
     const handler = (_event: unknown, s: Snapshot) => cb(s);
