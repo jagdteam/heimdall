@@ -48,10 +48,9 @@ YAML_FORM="^[[:space:]]*(-[[:space:]]+)?$QUOTE_PATTERN?([A-Za-z_][A-Za-z0-9_.-]*
 # code: name = "value" or name: 'value' anywhere, the name maybe quoted (JSON), and C's
 # const char* NAME = "value";. An unquoted value is code (cfg.password), not a literal.
 CODE_FORM="($NAME_PATTERN)$QUOTE_PATTERN?[[:space:]]*[:=][[:space:]]*$QUOTED_VALUE"
-# Python annotated default: name: type = "value", also in def parameters. The type
-# starts with a letter or _, then [][A-Za-z0-9_.,| ]* is any run of letters, digits,
-# brackets, _ . , | and spaces, so Optional[str] and str | None fit (a ] first in
-# brackets is a plain ]). name: str with no default has no = and passes.
+# Python annotated default: name: type = "value", also as a def parameter; name: str
+# with no = passes. [][A-Za-z0-9_.,| ]* is the type's tail: brackets (a ] first in a
+# bracket list is a plain ]), letters, digits, _ . , | and spaces, as in str | None.
 ANNOTATED_FORM="($NAME_PATTERN)[[:space:]]*:[[:space:]]*[A-Za-z_][][A-Za-z0-9_.,| ]*=[[:space:]]*$QUOTED_VALUE"
 # C: #define NAME "value". A define with no value, like an include guard, is not a literal.
 DEFINE_FORM="^[[:space:]]*#[[:space:]]*define[[:space:]]+($NAME_PATTERN)[[:space:]]+$QUOTED_VALUE"
@@ -99,22 +98,10 @@ add_literal() {
   literal_values+=("$2")
 }
 
-# Collects every match of a quoted form (CODE_FORM or ANNOTATED_FORM) in a line
-# with add_literal. One line of code can hold several literals, so it keeps
-# looking after each match. Arguments: the form, the line's text.
-add_every_match() {
-  local form=$1 rest=$2 match
-  while [[ $rest =~ $form ]]; do
-    match=${BASH_REMATCH[0]}
-    add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"   # name, value's text
-    rest=${rest#*"$match"}   # drop everything up to the end of this match
-  done
-}
-
 # Finds every place a line gives a name a literal value, in the forms above,
 # and collects each with add_literal. The path decides whether the two YAML-only forms apply.
 find_literals() {
-  local path=$1 text=$2
+  local path=$1 text=$2 form rest match name value
   literal_names=()
   literal_values=()
   if [[ $text =~ $ENV_FORM ]]; then add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; fi
@@ -125,8 +112,15 @@ find_literals() {
   # Quoted forms: groups 3 and 5 are a double- or single-quoted value's text (see QUOTED_VALUE).
   if [[ $text =~ $DEFINE_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"; fi
   if [[ $text =~ $ARRAY_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"; fi
-  add_every_match "$CODE_FORM" "$text"
-  add_every_match "$ANNOTATED_FORM" "$text"
+  # One line of code can hold several literals, so keep looking after each match.
+  for form in "$CODE_FORM" "$ANNOTATED_FORM"; do
+    rest=$text
+    while [[ $rest =~ $form ]]; do
+      match=${BASH_REMATCH[0]} name=${BASH_REMATCH[1]} value=${BASH_REMATCH[3]}${BASH_REMATCH[5]}
+      rest=${rest#*"$match"}   # drop everything up to the end of this match
+      add_literal "$name" "$value"
+    done
+  done
 }
 
 # Prints the rule a name and literal value break, or nothing when they are fine.
