@@ -23,8 +23,9 @@ export XDG_CONFIG_HOME="$TEST_ROOT/xdg"
 
 # ---- Fake secrets, each glued from pieces at runtime so no line here matches a rule ----
 
-# A human-style Wi-Fi password, the kind people pick themselves.
-fake_password() { printf '%s' "ant" "eater16"; }
+# A human-style Wi-Fi password, the kind people pick themselves. The word has
+# no link to the team or the project; only its shape matters.
+fake_password() { printf '%s' "sun" "flower42"; }
 # An AWS access key id: AKIA plus 16 capitals or digits.
 fake_aws_id() { printf '%s' "AK" "IA" "TESTONLY0000FAKE"; }
 # A classic GitHub token: gh, the kind letter given (p, o, u, s, r), _, 36 letters or digits.
