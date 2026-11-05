@@ -10,3 +10,5 @@ An architecture decision record (ADR) is a half-page note about one decision: th
 - Add a line for it to the index below.
 
 ## Index
+
+- 0001 [ESP32 node is the graded device](0001-esp32-node-is-the-graded-device.md): the course grades the node built on the class ESP32 kit; the Tello demo is ungraded and lives in `drone/`.
