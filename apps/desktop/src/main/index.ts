@@ -1,9 +1,10 @@
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import { FlightController, type DroneMode, type DroneTarget, type Snapshot } from "./controller";
 import { isTrustedUrl, parsePort } from "./config";
 import { FlightRecorder } from "./flight-recorder";
+import { newestLog, writeReportFor } from "./flight-report-files";
 import { isUiAction, isUiSource } from "./flight-types";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
@@ -28,15 +29,21 @@ let win: BrowserWindow | undefined;
 let landedForClose = false;
 let landingForClose = false;
 
-const recorder = new FlightRecorder({
-  dir: env.GJALLARHORN_LOG_DIR ?? join(app.getPath("userData"), "flight-logs"),
-});
+const logDir = env.GJALLARHORN_LOG_DIR ?? join(app.getPath("userData"), "flight-logs");
+const recorder = new FlightRecorder({ dir: logDir });
 
 const controller = new FlightController(
   {
     targets,
     recorder,
     appVersion: app.getVersion(),
+    onSessionEnd: (path) => {
+      try {
+        writeReportFor(path);
+      } catch (err) {
+        console.error("Could not write the flight report", err);
+      }
+    },
     initialMode: env.GJALLARHORN_MODE === "pretend" ? "pretend" : "real",
     createTransport: (t) =>
       createNodeUdpTransport({
@@ -106,6 +113,18 @@ handle("gj:disconnect", () => controller.disconnect());
 handle("gj:dismissAlert", () => controller.dismissAlert());
 handle("gj:uiEvent", (_e, action, source) => {
   if (isUiAction(action) && isUiSource(source)) controller.uiEvent(action, source);
+});
+handle("gj:hasLogs", () => newestLog(logDir) !== null);
+handle("gj:openLastReport", async () => {
+  try {
+    const log = newestLog(logDir);
+    if (!log) return { ok: false, message: "No flight logs yet" };
+    const html = writeReportFor(log);
+    const err = await shell.openPath(html);
+    return err ? { ok: false, message: err } : { ok: true, path: html };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
 });
 handle("gj:scanWifi", () => scanTelloNetworks());
 handle("gj:joinWifi", (_e, ssid) =>

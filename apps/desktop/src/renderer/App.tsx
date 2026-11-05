@@ -48,6 +48,8 @@ export function App() {
   const vm = viewModel(snap);
   const [scan, setScan] = useState<ScanResult | "scanning" | null>(null);
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
+  const [hasLogs, setHasLogs] = useState(false);
+  const [reportMsg, setReportMsg] = useState<string | null>(null);
 
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
@@ -69,6 +71,24 @@ export function App() {
       off();
     };
   }, []);
+
+  useEffect(() => {
+    window.gjallarhorn
+      .hasLogs()
+      .then(setHasLogs)
+      .catch((err: unknown) => console.error("hasLogs failed", err));
+  }, [snap.logPath]);
+
+  const openReport = () => {
+    setReportMsg(null);
+    window.gjallarhorn
+      .openLastReport()
+      .then((r) => setReportMsg(r.ok ? null : r.message))
+      .catch((err: unknown) => {
+        console.error("openLastReport failed", err);
+        setReportMsg("Could not open the report");
+      });
+  };
 
   const hold = useMemo(
     () =>
@@ -252,6 +272,14 @@ export function App() {
               </li>
             ))}
           </ul>
+          {(snap.logPath || hasLogs) && (
+            <div className="report">
+              <button className="link" onClick={openReport}>
+                Open flight report
+              </button>
+              {reportMsg && <span className="muted"> {reportMsg}</span>}
+            </div>
+          )}
           {snap.hint && <div className="amber">{snap.hint}</div>}
         </section>
         <section className="heightbar" aria-label="Height">

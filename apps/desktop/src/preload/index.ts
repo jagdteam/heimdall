@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   disconnect: () => ipcRenderer.invoke("gj:disconnect"),
   dismissAlert: () => ipcRenderer.invoke("gj:dismissAlert"),
   uiEvent: (action: string, source: string) => ipcRenderer.invoke("gj:uiEvent", action, source),
+  hasLogs: () => ipcRenderer.invoke("gj:hasLogs"),
+  openLastReport: () => ipcRenderer.invoke("gj:openLastReport"),
   scanWifi: () => ipcRenderer.invoke("gj:scanWifi"),
   joinWifi: (ssid: string) => ipcRenderer.invoke("gj:joinWifi", ssid),
   getSnapshot: () => ipcRenderer.invoke("gj:snapshot"),

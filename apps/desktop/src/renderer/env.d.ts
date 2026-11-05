@@ -12,6 +12,8 @@ export interface GjallarhornApi {
   disconnect(): Promise<ActionResult>;
   dismissAlert(): Promise<void>;
   uiEvent(action: UiAction, source: UiSource): Promise<void>;
+  hasLogs(): Promise<boolean>;
+  openLastReport(): Promise<{ ok: true; path: string } | { ok: false; message: string }>;
   scanWifi(): Promise<ScanResult>;
   joinWifi(ssid: string): Promise<JoinResult>;
   getSnapshot(): Promise<Snapshot>;
