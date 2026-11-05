@@ -6,3 +6,5 @@ export {
   up, down, left, right, forward, back, cw, ccw, flip, setSpeed, read, rc,
   encodeCommand, decodeReply,
 } from "./commands";
+export type { TelloState } from "./state";
+export { parseState } from "./state";
