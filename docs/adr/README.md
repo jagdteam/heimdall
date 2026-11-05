@@ -14,3 +14,4 @@ An architecture decision record (ADR) is a half-page note about one decision: th
 - 0001 [ESP32 node is the graded device](0001-esp32-node-is-the-graded-device.md): the course grades the node built on the class ESP32 kit; the Tello demo is ungraded and lives in `drone/`.
 - 0002 [Wi-Fi and MQTT over LoRa and BLE](0002-wifi-mqtt-over-lora-and-ble.md): the node publishes over its own Wi-Fi to an MQTT broker with TLS; LoRa would need a gateway, BLE a relay.
 - 0003 [TAK instead of Lattice](0003-tak-instead-of-lattice.md): the drone demo's map is a self-hosted FreeTAKServer, because the Lattice SDK application had no reply; decided by giuseppi.
+- 0004 [Sign payloads with the ATECC608A](0004-sign-payloads-with-atecc608a.md): the chip signs every reading with ECDSA P-256 using a key that never leaves it; the server drops and counts unsigned or invalid messages.
