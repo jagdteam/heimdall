@@ -1,2 +1,8 @@
 export { TELLO_DEFAULTS } from "./defaults";
 export type { UdpTransport } from "./transport";
+export type { CommandKind, TelloCommand, ReadQuery } from "./commands";
+export {
+  command, streamon, streamoff, takeoff, land, emergency,
+  up, down, left, right, forward, back, cw, ccw, flip, setSpeed, read, rc,
+  encodeCommand, decodeReply,
+} from "./commands";

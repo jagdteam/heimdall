@@ -17,4 +17,12 @@ export const TELLO_DEFAULTS = {
   rcIntervalMs: 50,
   /** Silence after which the drone lands by itself, in ms. */
   autoLandSilenceMs: 15000,
+  /** Silence after which the link counts as degraded, in ms. */
+  linkDegradedMs: 500,
+  /** Silence after which the link counts as lost, in ms. */
+  linkLostMs: 2000,
+  /** Stick input older than this is treated as stale, in ms. */
+  rcStaleInputMs: 250,
+  /** How often a keepalive is sent when idle, in ms. */
+  keepaliveMs: 5000,
 } as const;
