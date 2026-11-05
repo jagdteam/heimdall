@@ -14,7 +14,7 @@ bash scripts/check-no-secrets.sh --staged | --push <remote> | --tree
 | `--push <remote>` | pre-push hook; CI, through `ci-scan-new-commits.sh` | Every commit not yet on `<remote>`, one at a time, for the refs git sends on stdin, so a secret added and then removed in a later commit is still caught. |
 | `--tree` | CI | Every line of every file in the repo (`git ls-files`). |
 
-Exit codes: 0 clean; 1 one or more hits; 2 bad usage, not inside a git repo, or a tool (git, awk, tr) failed, so a broken scan never passes as clean.
+Exit codes: 0 clean; 1 one or more hits; 2 bad usage, not inside a git repo, or a tool (git, awk) failed, so a broken scan never passes as clean.
 
 Each hit is one line on stderr, `check-no-secrets: <path>:<line>: <rule>: <text>`, with every flagged value replaced by `****`. Push mode adds the commit's short sha. A last line gives the hit count and the fix.
 
@@ -25,6 +25,10 @@ Each hit is one line on stderr, `check-no-secrets: <path>:<line>: <rule>: <text>
 | `password-literal` | A name containing PASSWORD, PASSWD, SECRET, or TOKEN given a literal value that is not a placeholder |
 | `long-key` | A name containing KEY given a literal of 32 or more base64 or hex characters |
 | `forbidden-file` | A file named `.env`, `.env.*` (except `.env.example`), `secrets.h`, `*.pem`, `*.key`, or `*.p12` |
+
+`password-literal` and `long-key` read a value given to a name in these forms: env lines (`NAME=value` at the start of a line, optionally after `export`); in `.yml` and `.yaml` files also YAML (`name: value`) and compose list items (`- NAME=value`); quoted values in code (`name = "value"`, `name: "value"`); Python annotated defaults (`name: str = "value"`, also in `def` parameters); and C (`#define NAME "value"`, `const char* NAME = "value";`, `char NAME[] = "value";`).
+
+They knowingly skip unquoted values outside env lines and YAML (INI `name = value`, Dockerfile `ENV NAME=value` and `ARG NAME=value`), commented-out env and YAML lines (`# NAME=value`), and values passed by position (`WiFi.begin("ssid", "pw")`). gitleaks in CI is the backstop there: it catches random, high-entropy values in those places, but not a human-chosen password. Neither scanner reads files git treats as binary.
 
 Placeholders that pass: an empty value, anything inside `<` and `>`, `change-me`, `REPLACE_ME`. A value starting with `$` is a reference, not a literal.
 

@@ -16,4 +16,4 @@ Read `README.md` first. Follow `CONTRIBUTING.md`; every rule in it applies to ag
 
 ## Team brain
 
-The mission, rules, decisions, owners, plans, and kit pinout live in the team brain: the private repo `jagdteam/heimdall-brain`, cloned at `~/brains/heimdall`. Start at its `INDEX.md` and `constraints.md`.
+The mission, rules, decisions, owners, plans, and kit pinout live in the team brain: the private repo `jagdteam/heimdall-brain`. Clone it next to your other brains, for example at `~/brains/heimdall`, then start at its `INDEX.md` and `constraints.md`.

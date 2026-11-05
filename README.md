@@ -1,6 +1,6 @@
 # heimdall
 
-Heimdall is a signed barometric ground reference for an indoor drone with no GPS: a fixed ESP32 node at the edge of the flight area reads air pressure every 5 s, signs each reading with an ATECC608A chip, and publishes it over MQTT with TLS, so a server can work out the drone's altitude from the drone's barometer minus the node's reference. The node and its data path (server, InfluxDB, Grafana) are the graded CS244P project. A Ryze Tello demo on a self-hosted TAK map rides on top, ungraded, and lives only in `drone/`.
+Heimdall is a signed barometric ground reference for an indoor drone with no GPS: a fixed ESP32 node at the edge of the flight area reads air pressure every 5 s, signs each reading with an ATECC608A chip, and publishes it over MQTT with TLS, so a server can work out the drone's altitude from the drone's barometer minus the node's reference. The node and its data path (server, InfluxDB, Grafana) are the graded CS244P project. A Ryze Tello demo on a self-hosted TAK map rides on top, ungraded: its code lives in `drone/` and its TAK server in `infra/`.
 
 ## Status
 
