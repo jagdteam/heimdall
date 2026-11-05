@@ -1,0 +1,136 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const TELLO_RE = /^TELLO-[A-Za-z0-9]+$/;
+
+export interface WifiStatus {
+  supported: boolean;
+  connected: boolean;
+  ssid: string | null;
+  onTello: boolean;
+}
+
+export type ScanResult =
+  | { ok: true; networks: string[] }
+  | { ok: false; reason: "unsupported" | "location-off" | "error"; message?: string };
+
+export interface JoinResult {
+  ok: boolean;
+  message: string;
+}
+
+export function isTelloSsid(s: string): boolean {
+  return TELLO_RE.test(s);
+}
+
+/** Split "Key   : value" lines into [key, value] (first colon only). */
+function keyValues(output: string): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const line of output.split(/\r?\n/)) {
+    const i = line.indexOf(":");
+    if (i < 0) continue;
+    out.push([line.slice(0, i).trim(), line.slice(i + 1).trim()]);
+  }
+  return out;
+}
+
+export function parseCurrentWifi(output: string): { connected: boolean; ssid: string | null } {
+  let state = "";
+  let ssid = "";
+  for (const [key, value] of keyValues(output)) {
+    const k = key.toLowerCase();
+    if (k === "state" && !state) state = value.toLowerCase();
+    else if (k === "ssid" && !ssid) ssid = value;
+  }
+  if (state !== "connected" || !ssid) return { connected: false, ssid: null };
+  return { connected: true, ssid };
+}
+
+export function parseTelloNetworks(output: string): string[] {
+  const found: string[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const m = /^\s*SSID\s+\d+\s*:\s*(.*?)\s*$/i.exec(line);
+    const name = m?.[1];
+    if (name !== undefined && isTelloSsid(name) && !found.includes(name)) found.push(name);
+  }
+  return found;
+}
+
+export function needsLocationPermission(output: string): boolean {
+  return /location/i.test(output);
+}
+
+export function telloProfileXml(ssid: string): string {
+  if (!isTelloSsid(ssid)) throw new Error(`Not a Tello SSID: ${ssid}`);
+  return `<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+  <name>${ssid}</name>
+  <SSIDConfig>
+    <SSID>
+      <name>${ssid}</name>
+    </SSID>
+  </SSIDConfig>
+  <connectionType>ESS</connectionType>
+  <connectionMode>manual</connectionMode>
+  <MSM>
+    <security>
+      <authEncryption>
+        <authentication>open</authentication>
+        <encryption>none</encryption>
+        <useOneX>false</useOneX>
+      </authEncryption>
+    </security>
+  </MSM>
+</WLANProfile>
+`;
+}
+
+// ---- thin runner (not unit-tested) ----
+
+const isWindows = process.platform === "win32";
+
+interface Run {
+  ok: boolean;
+  out: string;
+}
+
+function netsh(args: string[]): Promise<Run> {
+  return new Promise((resolve) => {
+    execFile("netsh", args, { windowsHide: true, timeout: 15000 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: `${stdout}${stderr}` });
+    });
+  });
+}
+
+export async function getCurrentWifi(): Promise<WifiStatus> {
+  if (!isWindows) return { supported: false, connected: false, ssid: null, onTello: false };
+  const r = await netsh(["wlan", "show", "interfaces"]);
+  const cur = parseCurrentWifi(r.out);
+  return { supported: true, ...cur, onTello: cur.ssid !== null && isTelloSsid(cur.ssid) };
+}
+
+export async function scanTelloNetworks(): Promise<ScanResult> {
+  if (!isWindows) return { ok: false, reason: "unsupported" };
+  const r = await netsh(["wlan", "show", "networks"]);
+  if (needsLocationPermission(r.out)) return { ok: false, reason: "location-off" };
+  if (!r.ok) return { ok: false, reason: "error", message: r.out.trim() };
+  return { ok: true, networks: parseTelloNetworks(r.out) };
+}
+
+export async function joinTello(ssid: string): Promise<JoinResult> {
+  if (!isWindows) return { ok: false, message: "unsupported" };
+  if (!isTelloSsid(ssid)) return { ok: false, message: "Not a Tello network" };
+  const dir = await mkdtemp(join(tmpdir(), "gjallarhorn-"));
+  const file = join(dir, "tello.xml");
+  try {
+    await writeFile(file, telloProfileXml(ssid), "utf8");
+    const add = await netsh(["wlan", "add", "profile", `filename=${file}`, "user=current"]);
+    if (!add.ok) return { ok: false, message: add.out.trim() || "Could not add the Wi-Fi profile" };
+    const conn = await netsh(["wlan", "connect", `name=${ssid}`, `ssid=${ssid}`]);
+    return { ok: conn.ok, message: conn.out.trim() || (conn.ok ? "Joining…" : "Could not join") };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
