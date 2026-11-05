@@ -51,7 +51,7 @@ Never commit a credential: API keys, Wi-Fi passwords, MQTT passwords, TLS privat
 
 - Real values live only in `.env` at the repo root and in `node/include/secrets.h`. Git ignores both; they stay on your machine.
 - `.env.example` and `node/include/secrets.example.h` hold placeholders only. Never put a real token in an example file, even for testing.
-- Three checks back this up: the pre-commit hook scans what you stage, the pre-push hook scans every commit you are about to push, and CI scans every file in the repo plus the full history with gitleaks. `scripts/README.md` lists the rules.
+- Three checks back this up: the pre-commit hook scans what you stage, the pre-push hook scans every commit you are about to push, and CI scans every file in the repo, each commit a push or pull request adds, and the full history with gitleaks. `scripts/README.md` lists the rules.
 
 If a hook blocks you, it prints the file, line, and rule, with the value masked as `****`:
 
