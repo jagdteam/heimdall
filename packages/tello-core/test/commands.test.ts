@@ -4,14 +4,14 @@ import { TELLO_DEFAULTS as D } from "../src/defaults";
 
 describe("command builders", () => {
   it("builds control commands", () => {
-    expect(c.command()).toMatchObject({ text: "command", kind: "control", priority: false, timeoutMs: D.commandTimeoutMs, expectsReply: true });
+    expect(c.command()).toMatchObject({ text: "command", kind: "control", priority: 0, timeoutMs: D.commandTimeoutMs, expectsReply: true });
     expect(c.streamon().text).toBe("streamon");
     expect(c.streamoff().text).toBe("streamoff");
   });
   it("builds flight commands", () => {
-    expect(c.takeoff()).toMatchObject({ text: "takeoff", kind: "flight", priority: false, timeoutMs: D.takeoffLandTimeoutMs });
-    expect(c.land()).toMatchObject({ text: "land", priority: true, timeoutMs: D.takeoffLandTimeoutMs });
-    expect(c.emergency()).toMatchObject({ text: "emergency", priority: true, timeoutMs: D.commandTimeoutMs });
+    expect(c.takeoff()).toMatchObject({ text: "takeoff", kind: "flight", priority: 0, timeoutMs: D.takeoffLandTimeoutMs });
+    expect(c.land()).toMatchObject({ text: "land", priority: 1, timeoutMs: D.takeoffLandTimeoutMs });
+    expect(c.emergency()).toMatchObject({ text: "emergency", priority: 2, timeoutMs: D.commandTimeoutMs });
   });
   it("builds moves and turns", () => {
     expect(c.up(50).text).toBe("up 50");
@@ -41,7 +41,7 @@ describe("command builders", () => {
   it("rc rounds and clamps, never throws", () => {
     expect(c.rc(0, 0, 0, 0).text).toBe("rc 0 0 0 0");
     expect(c.rc(150, -150, 49.6, -0.4).text).toBe("rc 100 -100 50 0");
-    expect(c.rc(0, 0, 0, 0)).toMatchObject({ kind: "flight", priority: false, timeoutMs: 0, expectsReply: false });
+    expect(c.rc(0, 0, 0, 0)).toMatchObject({ kind: "flight", priority: 0, timeoutMs: 0, expectsReply: false });
   });
   it("encodes and decodes", () => {
     expect(Array.from(c.encodeCommand(c.up(50)))).toEqual([117, 112, 32, 53, 48]);

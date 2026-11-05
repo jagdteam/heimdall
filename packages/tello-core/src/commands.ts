@@ -6,8 +6,8 @@ export interface TelloCommand {
   /** Exact ASCII sent. */
   readonly text: string;
   readonly kind: CommandKind;
-  /** True only for land and emergency. */
-  readonly priority: boolean;
+  /** Pre-emption rank: 0 normal, 1 land, 2 emergency. */
+  readonly priority: 0 | 1 | 2;
   readonly timeoutMs: number;
   /** False only for rc. */
   readonly expectsReply: boolean;
@@ -28,7 +28,7 @@ export type ReadQuery =
 const D = TELLO_DEFAULTS.commandTimeoutMs;
 const L = TELLO_DEFAULTS.takeoffLandTimeoutMs;
 
-function make(text: string, kind: CommandKind, timeoutMs: number, priority = false): TelloCommand {
+function make(text: string, kind: CommandKind, timeoutMs: number, priority: 0 | 1 | 2 = 0): TelloCommand {
   return { text, kind, priority, timeoutMs, expectsReply: true };
 }
 
@@ -43,8 +43,8 @@ export const command = (): TelloCommand => make("command", "control", D);
 export const streamon = (): TelloCommand => make("streamon", "control", D);
 export const streamoff = (): TelloCommand => make("streamoff", "control", D);
 export const takeoff = (): TelloCommand => make("takeoff", "flight", L);
-export const land = (): TelloCommand => make("land", "flight", L, true);
-export const emergency = (): TelloCommand => make("emergency", "flight", D, true);
+export const land = (): TelloCommand => make("land", "flight", L, 1);
+export const emergency = (): TelloCommand => make("emergency", "flight", D, 2);
 
 function move(name: string, cm: number): TelloCommand {
   return make(`${name} ${intInRange(name, "cm", cm, 20, 500)}`, "flight", L);
@@ -79,7 +79,7 @@ export function rc(a: number, b: number, c: number, d: number): TelloCommand {
   return {
     text: `rc ${stick(a)} ${stick(b)} ${stick(c)} ${stick(d)}`,
     kind: "flight",
-    priority: false,
+    priority: 0,
     timeoutMs: 0,
     expectsReply: false,
   };

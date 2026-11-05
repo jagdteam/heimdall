@@ -26,8 +26,8 @@ export class CommandQueue {
   private readonly port: number;
   private readonly minGapMs: number;
   private readonly unsubscribe: () => void;
-  private readonly normal: Item[] = [];
-  private readonly priority: Item[] = [];
+  /** Waiting items: highest rank first, FIFO within a rank. */
+  private readonly pending: Item[] = [];
   private current: Item | null = null;
   private timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   private gapTimer: ReturnType<typeof setTimeout> | undefined;
@@ -45,7 +45,7 @@ export class CommandQueue {
 
   /** Queued, not yet sent. */
   get waiting(): number {
-    return this.normal.length + this.priority.length;
+    return this.pending.length;
   }
 
   get inFlight(): TelloCommand | null {
@@ -66,18 +66,22 @@ export class CommandQueue {
         return;
       }
       const item: Item = { cmd, resolve };
-      if (cmd.priority) {
-        if (this.current && !this.current.cmd.priority) {
+      const rank = cmd.priority;
+      if (rank > 0) {
+        if (this.current && this.current.cmd.priority < rank) {
           const old = this.current;
           this.current = null;
           this.clearTimeoutTimer();
           old.resolve(CANCELLED);
         }
-        for (const w of this.normal.splice(0)) w.resolve(CANCELLED);
-        this.priority.push(item);
-      } else {
-        this.normal.push(item);
+        for (let i = this.pending.length - 1; i >= 0; i--) {
+          if (this.pending[i]!.cmd.priority < rank) this.pending.splice(i, 1)[0]!.resolve(CANCELLED);
+        }
       }
+      // insert after the last item with rank >= this one (FIFO within a rank)
+      let at = this.pending.length;
+      while (at > 0 && this.pending[at - 1]!.cmd.priority < rank) at--;
+      this.pending.splice(at, 0, item);
       this.pump();
     });
   }
@@ -95,15 +99,15 @@ export class CommandQueue {
     const all: Item[] = [];
     if (this.current) all.push(this.current);
     this.current = null;
-    all.push(...this.priority.splice(0), ...this.normal.splice(0));
+    all.push(...this.pending.splice(0));
     for (const i of all) i.resolve(CANCELLED);
   }
 
   private pump(): void {
     if (this.disposed || this.current) return;
-    const item = this.priority[0] ?? this.normal[0];
+    const item = this.pending[0];
     if (!item) return;
-    if (!item.cmd.priority) {
+    if (item.cmd.priority === 0) {
       const wait = this.gapUntil - Date.now();
       if (wait > 0) {
         if (this.gapTimer === undefined) {
@@ -115,8 +119,7 @@ export class CommandQueue {
         return;
       }
     }
-    if (item.cmd.priority) this.priority.shift();
-    else this.normal.shift();
+    this.pending.shift();
     this.dispatch(item);
   }
 
@@ -149,8 +152,9 @@ export class CommandQueue {
     if (!item) return; // nothing in flight: drop
     const text = decodeReply(data);
     if (text === "") return;
-    // Accepted limit: a late reply to a timed-out command that arrives while the
-    // next command is in flight is attributed to that next command.
+    // Accepted limit: a late reply to a timed-out command, or to a command cancelled
+    // by a pre-empt, that arrives while the next command is in flight is attributed
+    // to that next command.
     const lower = text.toLowerCase();
     if (lower === "ok") this.finish(item, { ok: true, reply: text });
     else if (lower.startsWith("error")) this.finish(item, { ok: false, reason: "error", reply: text });

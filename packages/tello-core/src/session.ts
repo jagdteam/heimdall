@@ -182,7 +182,7 @@ export class TelloSession {
 
   async run(cmd: TelloCommand): Promise<CommandResult> {
     if (!cmd.expectsReply) return invalid("use setSticks for rc");
-    if (cmd.priority) return invalid("use land() or emergency()");
+    if (cmd.priority > 0) return invalid("use land() or emergency()");
     if (cmd.kind === "flight") {
       if (this.base !== "flying") return this.invalidPhase();
     } else if (!this.videoPhase()) {

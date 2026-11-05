@@ -140,20 +140,34 @@ describe("CommandQueue", () => {
     await expect(land).resolves.toMatchObject({ ok: true });
   });
 
-  it("emergency waits behind an in-flight land, ahead of others", async () => {
+  it("emergency pre-empts an in-flight land and is sent immediately", async () => {
     const land = q.enqueue(c.land());
     await flush();
     const other = q.enqueue(c.up(50));
     const emg = q.enqueue(c.emergency());
+    await expect(land).resolves.toEqual({ ok: false, reason: "cancelled" });
     await expect(other).resolves.toEqual({ ok: false, reason: "cancelled" });
-    expect(texts()).toEqual(["land"]);
-    expect(q.waiting).toBe(1);
-    t.emit(PORT, "ok");
-    await land;
-    await vi.advanceTimersByTimeAsync(100);
+    await flush();
     expect(texts()).toEqual(["land", "emergency"]);
+    expect(q.inFlight?.text).toBe("emergency");
+    expect(q.waiting).toBe(0);
     t.emit(PORT, "ok");
     await expect(emg).resolves.toMatchObject({ ok: true });
+  });
+
+  it("land enqueued while emergency is in flight waits and is sent after it", async () => {
+    const emg = q.enqueue(c.emergency());
+    await flush();
+    const land = q.enqueue(c.land());
+    await flush();
+    expect(texts()).toEqual(["emergency"]);
+    expect(q.waiting).toBe(1);
+    t.emit(PORT, "ok");
+    await expect(emg).resolves.toMatchObject({ ok: true });
+    await flush();
+    expect(texts()).toEqual(["emergency", "land"]);
+    t.emit(PORT, "ok");
+    await expect(land).resolves.toMatchObject({ ok: true });
   });
 
   it("priority commands ignore the gap", async () => {
