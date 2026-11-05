@@ -11,3 +11,17 @@ export function parsePort(
   warn(`${name}="${raw}" is not a port between 1 and 65535; using ${fallback}`);
   return fallback;
 }
+
+/**
+ * True when a page URL belongs to our own renderer: the dev server's origin in development,
+ * any file:// page in production.
+ */
+export function isTrustedUrl(url: string | undefined, devUrl: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    if (devUrl) return new URL(url).origin === new URL(devUrl).origin;
+    return new URL(url).protocol === "file:";
+  } catch {
+    return false;
+  }
+}

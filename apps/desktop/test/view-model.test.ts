@@ -16,6 +16,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   hint: null,
   stale: false,
   nonStandardIp: false,
+  alert: null,
   ...o,
 });
 

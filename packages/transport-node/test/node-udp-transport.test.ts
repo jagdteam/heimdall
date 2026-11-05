@@ -1,9 +1,25 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import dgram from "node:dgram";
 import { createNodeUdpTransport, type NodeUdpTransport } from "../src/index";
 
-const STATE = 18890;
-const VIDEO = 21111;
+// Ports are picked per test by binding throwaway sockets to port 0, so the suite never
+// collides with a running app or fake drone.
+let STATE = 0;
+let VIDEO = 0;
+let BLOCK = 0;
+
+async function freePorts(n: number): Promise<number[]> {
+  const socks = await Promise.all(
+    Array.from({ length: n }, () => new Promise<dgram.Socket>((resolve, reject) => {
+      const s = dgram.createSocket("udp4");
+      s.once("error", reject);
+      s.bind(0, "127.0.0.1", () => resolve(s));
+    })),
+  );
+  const ports = socks.map((s) => s.address().port);
+  await Promise.all(socks.map((s) => new Promise<void>((r) => s.close(() => r()))));
+  return ports;
+}
 
 function bindDrone(): Promise<dgram.Socket> {
   return new Promise((resolve, reject) => {
@@ -21,6 +37,9 @@ const sendTo = (s: dgram.Socket, port: number, msg: string) =>
 describe("NodeUdpTransport", () => {
   let drone: dgram.Socket;
   let t: NodeUdpTransport | undefined;
+  beforeEach(async () => {
+    [STATE, VIDEO, BLOCK] = (await freePorts(3)) as [number, number, number];
+  });
   afterEach(async () => {
     await t?.close();
     t = undefined;
@@ -94,11 +113,11 @@ describe("NodeUdpTransport", () => {
   it("reports state-socket bind errors to onError handlers", async () => {
     await setup();
     const blocker = dgram.createSocket("udp4");
-    await new Promise<void>((r) => blocker.bind(STATE + 1, "127.0.0.1", () => r()));
+    await new Promise<void>((r) => blocker.bind(BLOCK, "127.0.0.1", () => r()));
     await t!.close();
-    t = await createNodeUdpTransport({ droneIp: "127.0.0.1", commandPort: 1, bindAddress: "127.0.0.1", statePort: STATE + 1, videoPort: VIDEO });
+    t = await createNodeUdpTransport({ droneIp: "127.0.0.1", commandPort: 1, bindAddress: "127.0.0.1", statePort: BLOCK, videoPort: VIDEO });
     const err = new Promise<Error>((r) => t!.onError(r));
-    t.onMessage(STATE + 1, () => {});
+    t.onMessage(BLOCK, () => {});
     expect(await err).toBeInstanceOf(Error);
     await closeSock(blocker);
   });

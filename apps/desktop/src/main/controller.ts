@@ -40,6 +40,8 @@ export interface Snapshot {
   stale: boolean;
   /** True when the real drone target is not the standard Tello IP. */
   nonStandardIp: boolean;
+  /** Loud, persistent failure message for land or emergency; null when clear. */
+  alert: string | null;
 }
 
 export interface ControllerOptions {
@@ -86,6 +88,7 @@ export class FlightController {
   private hint: string | null = null;
   /** Set by transport errors; kept apart so a successful command does not wipe it. */
   private netHint: string | null = null;
+  private alert: string | null = null;
   private stateTimer: ReturnType<typeof setTimeout> | undefined;
   private closing: Promise<void> | undefined;
   private latest: TelloState | null = null;
@@ -115,6 +118,7 @@ export class FlightController {
       hint: this.netHint ?? this.hint,
       stale: this.latest !== null && link === "lost",
       nonStandardIp: this.opts.targets.real.droneIp !== STANDARD_IP,
+      alert: this.alert,
     };
   }
 
@@ -125,6 +129,12 @@ export class FlightController {
     });
     this.connecting = p;
     return p;
+  }
+
+  dismissAlert(): void {
+    if (this.alert === null) return;
+    this.alert = null;
+    this.emit();
   }
 
   setWifi(status: WifiStatus): void {
@@ -289,6 +299,16 @@ export class FlightController {
     if (!s) return { ok: false, reason: "error", reply: "not connected" };
     this.addLog(COMMAND_NAMES[text] ?? text);
     const r = await run(s);
+    if (text === "land" || text === "emergency") {
+      if (r.ok) this.alert = null;
+      else if (r.reason !== "cancelled") {
+        const why = r.reply ?? r.reason;
+        this.alert =
+          text === "emergency"
+            ? `EMERGENCY STOP FAILED: ${why}. Use Land, or wait for auto-land.`
+            : `LAND FAILED: ${why}. Press Land again.`;
+      }
+    }
     if (r.ok) {
       this.hint = null;
       this.addLog("Drone said ok");

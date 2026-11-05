@@ -1,8 +1,8 @@
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import { FlightController, type DroneMode, type DroneTarget, type Snapshot } from "./controller";
-import { parsePort } from "./config";
+import { isTrustedUrl, parsePort } from "./config";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
 const env = process.env;
@@ -43,6 +43,16 @@ const controller = new FlightController(
   },
 );
 
+/** ipcMain.handle that refuses calls from any page that is not our own renderer. */
+function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedUrl(event.senderFrame?.url, process.env.ELECTRON_RENDERER_URL)) {
+      throw new Error(`Blocked IPC call to ${channel} from an untrusted page`);
+    }
+    return fn(event, ...args);
+  });
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1000,
@@ -54,6 +64,10 @@ function createWindow(): void {
       sandbox: true,
       preload: join(__dirname, "../preload/index.cjs"),
     },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!isTrustedUrl(url, process.env.ELECTRON_RENDERER_URL)) event.preventDefault();
   });
   win.on("close", (event) => {
     if (landedForClose) return;
@@ -69,19 +83,20 @@ function createWindow(): void {
   else void win.loadFile(join(__dirname, "../renderer/index.html"));
 }
 
-ipcMain.handle("gj:connect", () => controller.connect());
-ipcMain.handle("gj:takeoff", () => controller.takeoff());
-ipcMain.handle("gj:land", () => controller.land());
-ipcMain.handle("gj:emergency", () => controller.emergency());
-ipcMain.handle("gj:snapshot", () => controller.snapshot());
-ipcMain.handle("gj:setMode", (_e, mode: unknown) =>
+handle("gj:connect", () => controller.connect());
+handle("gj:takeoff", () => controller.takeoff());
+handle("gj:land", () => controller.land());
+handle("gj:emergency", () => controller.emergency());
+handle("gj:snapshot", () => controller.snapshot());
+handle("gj:setMode", (_e, mode) =>
   mode === "pretend" || mode === "real"
     ? controller.setMode(mode)
     : { ok: false, message: "Unknown mode" },
 );
-ipcMain.handle("gj:disconnect", () => controller.disconnect());
-ipcMain.handle("gj:scanWifi", () => scanTelloNetworks());
-ipcMain.handle("gj:joinWifi", (_e, ssid: unknown) =>
+handle("gj:disconnect", () => controller.disconnect());
+handle("gj:dismissAlert", () => controller.dismissAlert());
+handle("gj:scanWifi", () => scanTelloNetworks());
+handle("gj:joinWifi", (_e, ssid) =>
   typeof ssid === "string" && isTelloSsid(ssid)
     ? joinTello(ssid)
     : { ok: false, message: "Not a Tello network" },

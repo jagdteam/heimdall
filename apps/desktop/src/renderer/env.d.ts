@@ -9,6 +9,7 @@ export interface GjallarhornApi {
   emergency(): Promise<CommandResult>;
   setMode(mode: DroneMode): Promise<ActionResult>;
   disconnect(): Promise<ActionResult>;
+  dismissAlert(): Promise<void>;
   scanWifi(): Promise<ScanResult>;
   joinWifi(ssid: string): Promise<JoinResult>;
   getSnapshot(): Promise<Snapshot>;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parsePort } from "../src/main/config";
+import { isTrustedUrl, parsePort } from "../src/main/config";
 
 describe("parsePort", () => {
   it("uses the default when unset", () => {
@@ -23,5 +23,27 @@ describe("parsePort", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toContain("GJALLARHORN_X");
     }
+  });
+});
+
+describe("isTrustedUrl", () => {
+  const dev = "http://localhost:5173/";
+  it("in dev trusts only the dev server origin", () => {
+    expect(isTrustedUrl("http://localhost:5173/", dev)).toBe(true);
+    expect(isTrustedUrl("http://localhost:5173/index.html#x", dev)).toBe(true);
+    expect(isTrustedUrl("http://localhost:5173.evil.com/", dev)).toBe(false);
+    expect(isTrustedUrl("http://localhost:5174/", dev)).toBe(false);
+    expect(isTrustedUrl("https://example.com/", dev)).toBe(false);
+    expect(isTrustedUrl("file:///C:/app/index.html", dev)).toBe(false);
+  });
+  it("in production trusts only file:// pages", () => {
+    expect(isTrustedUrl("file:///C:/app/index.html", undefined)).toBe(true);
+    expect(isTrustedUrl("https://example.com/", undefined)).toBe(false);
+    expect(isTrustedUrl("http://localhost:5173/", undefined)).toBe(false);
+  });
+  it("rejects missing or unparsable urls", () => {
+    expect(isTrustedUrl(undefined, dev)).toBe(false);
+    expect(isTrustedUrl("", undefined)).toBe(false);
+    expect(isTrustedUrl("not a url", dev)).toBe(false);
   });
 });

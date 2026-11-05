@@ -27,7 +27,13 @@ const INITIAL: Snapshot = {
   hint: null,
   stale: false,
   nonStandardIp: false,
+  alert: null,
 };
+
+/** Run an IPC call; log a failure instead of dropping it silently. */
+function report(what: string, p: Promise<unknown>): void {
+  p.catch((err: unknown) => console.error(`${what} failed`, err));
+}
 
 export function App() {
   const [snap, setSnap] = useState<Snapshot>(INITIAL);
@@ -42,9 +48,12 @@ export function App() {
 
   useEffect(() => {
     let alive = true;
-    void window.gjallarhorn.getSnapshot().then((s) => {
-      if (alive) setSnap(s);
-    });
+    window.gjallarhorn
+      .getSnapshot()
+      .then((s) => {
+        if (alive) setSnap(s);
+      })
+      .catch((err: unknown) => console.error("getSnapshot failed", err));
     const off = window.gjallarhorn.onSnapshot(setSnap);
     return () => {
       alive = false;
@@ -56,7 +65,7 @@ export function App() {
     () =>
       new HoldToFire({
         onFire: () => {
-          if (shouldFire(vmRef.current)) void window.gjallarhorn.emergency();
+          if (shouldFire(vmRef.current)) report("emergency", window.gjallarhorn.emergency());
         },
         onProgress: setProgress,
       }),
@@ -66,20 +75,30 @@ export function App() {
   const findWifi = () => {
     setScan("scanning");
     setJoinMsg(null);
-    void window.gjallarhorn.scanWifi().then(setScan);
+    window.gjallarhorn
+      .scanWifi()
+      .then(setScan)
+      .catch((err: unknown) => {
+        console.error("scanWifi failed", err);
+        setScan(null);
+      });
   };
 
   const joinWifi = (ssid: string) => {
     setJoinMsg(`Joining ${ssid}…`);
-    void window.gjallarhorn.joinWifi(ssid).then((r) => setJoinMsg(r.message));
+    window.gjallarhorn
+      .joinWifi(ssid)
+      .then((r) => setJoinMsg(r.message))
+      .catch((err: unknown) => {
+        console.error("joinWifi failed", err);
+        setJoinMsg("Could not join the network");
+      });
   };
 
   const deps = useMemo<InputDeps>(
     () => ({
       getVm: () => vmRef.current,
-      land: () => {
-        void window.gjallarhorn.land();
-      },
+      land: () => report("land", window.gjallarhorn.land()),
       hold,
     }),
     [hold],
@@ -105,6 +124,14 @@ export function App() {
 
   return (
     <div className="app">
+      {snap.alert && (
+        <div className="banner alert" role="alert">
+          <span>{snap.alert}</span>
+          <button className="small" onClick={() => report("dismissAlert", window.gjallarhorn.dismissAlert())}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {vm.showLostBanner && (
         <div className="banner">
           Connection lost. Sticks are neutral, the drone hovers. It lands itself after 15 s without contact.
@@ -118,14 +145,14 @@ export function App() {
           <button
             className={snap.mode === "pretend" ? "on" : ""}
             disabled={!vm.modeEnabled}
-            onClick={() => void window.gjallarhorn.setMode("pretend")}
+            onClick={() => report("setMode pretend", window.gjallarhorn.setMode("pretend"))}
           >
             Pretend
           </button>
           <button
             className={snap.mode === "real" ? "on" : ""}
             disabled={!vm.modeEnabled}
-            onClick={() => void window.gjallarhorn.setMode("real")}
+            onClick={() => report("setMode real", window.gjallarhorn.setMode("real"))}
           >
             Real
           </button>
@@ -221,20 +248,20 @@ export function App() {
             <button
               className={`btn${vm.connectedTone ? " connected" : ""}`}
               disabled={!vm.connectEnabled}
-              onClick={() => void window.gjallarhorn.connect()}
+              onClick={() => report("connect", window.gjallarhorn.connect())}
             >
               {vm.connectLabel}
             </button>
             {vm.disconnectEnabled && (
-              <button className="link" onClick={() => void window.gjallarhorn.disconnect()}>
+              <button className="link" onClick={() => report("disconnect", window.gjallarhorn.disconnect())}>
                 Disconnect
               </button>
             )}
           </div>
-          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => void window.gjallarhorn.takeoff()}>
+          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => report("takeoff", window.gjallarhorn.takeoff())}>
             Take off
           </button>
-          <button className="btn accent" disabled={!vm.landEnabled} onClick={() => void window.gjallarhorn.land()}>
+          <button className="btn accent" disabled={!vm.landEnabled} onClick={() => report("land", window.gjallarhorn.land())}>
             Land
             <span className="hint">Space</span>
           </button>
