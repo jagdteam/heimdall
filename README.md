@@ -1,0 +1,80 @@
+# heimdall
+
+Heimdall is a signed barometric ground reference for an indoor drone with no GPS: a fixed ESP32 node at the edge of the flight area reads air pressure every 5 s, signs each reading with an ATECC608A chip, and publishes it over MQTT with TLS, so a server can work out the drone's altitude from the drone's barometer minus the node's reference. The node and its data path (server, InfluxDB, Grafana) are the graded CS244P project. A Ryze Tello demo on a self-hosted TAK map rides on top, ungraded, and lives only in `drone/`.
+
+## Status
+
+Step 1 of 7: repo scaffold and secret check. There is no firmware, server, or dashboard code yet; only the secret check and its tests run. The order of work, which the folder guides refer to by number:
+
+1. Repo scaffold, example config files, secret check, ADRs 0001 to 0004 (this step).
+2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt).
+3. The node publishes unsigned JSON to a local Mosquitto broker; the server subscribes and prints it.
+4. The node signs every reading with the ATECC608A (ECDSA P-256); the server verifies it and drops and counts unsigned messages.
+5. The server writes to InfluxDB, Grafana shows one live value and one history graph, and the node's OLED and LEDs show the server's ack. This is the vertical slice: one real reading from the node to the dashboard.
+6. Flash buffering, reconnect, watchdog, NTP, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
+7. The drone demo, only after the vertical slice passes.
+
+Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
+
+## Layout
+
+| Folder | Holds | Filled in |
+|---|---|---|
+| `node/` | ESP32 firmware (PlatformIO, Arduino framework); `include/secrets.example.h` is the credentials template | Steps 2 to 6 |
+| `server/` | Python service: MQTT subscriber, signature check, InfluxDB writer | Steps 3 to 5 |
+| `dashboard/` | Grafana dashboard exports (JSON) | Steps 5 and 6 |
+| `infra/` | Docker Compose for Mosquitto, InfluxDB, Grafana, and the TAK server | Steps 3, 5, and 7 |
+| `drone/` | The ungraded Tello demo | Step 7 |
+| `docs/adr/` | Architecture decision records | Step 1, then one per new decision |
+| `scripts/` | The secret check and its tests | Step 1 |
+| `.githooks/` | pre-commit and pre-push hooks that run the secret check | Step 1 |
+| `.github/` | CI workflow for the secret check, pull request template | Step 1 |
+
+Each of the first seven folders has a README.md that says what goes there.
+
+## Setup
+
+You need git and bash (on Windows, the bash that comes with Git for Windows). The repo is private; ask giuseppi to add your GitHub account.
+
+1. Clone the repo and enter it:
+
+   ```
+   git clone https://github.com/jagdteam/heimdall.git
+   cd heimdall
+   ```
+
+2. Turn on the git hooks, once per clone. They run the secret check before every commit and every push:
+
+   ```
+   git config core.hooksPath .githooks
+   ```
+
+3. Copy the two example files and put your real values in the copies. Git ignores both copies, so they are never committed:
+
+   ```
+   cp .env.example .env
+   cp node/include/secrets.example.h node/include/secrets.h
+   ```
+
+   Leave `NODE_PUBLIC_KEY_PATH` in `.env` as it is for now. The node's public key file is exported from the ATECC608A in step 4, which adds the procedure.
+
+4. Run the secret check's tests. Each prints `ok <test name>` per test and exits 0 when all pass:
+
+   ```
+   bash scripts/tests/test-check-no-secrets.sh
+   bash scripts/tests/test-hooks.sh
+   ```
+
+## Running it
+
+Nothing to run yet beyond the tests above. Build and flash instructions for the node are added in step 2, the server and the local broker in step 3, and InfluxDB and Grafana in step 5.
+
+## Docs
+
+- Decisions and why they were made: `docs/adr/`.
+- The bill of materials, test plan, runbook, data schema, and power budget are added to `docs/` in the steps that produce them.
+- How to work on the repo (branches, commits, code standards, secrets): `CONTRIBUTING.md`.
+
+## Team
+
+CS244P Internet of Things, UC Irvine, Fall 2026, Lab Group 16: Giuseppi Pelayo, Andrew Espinosa, Johnny Fok.

@@ -1,0 +1,12 @@
+# Architecture decision records
+
+An architecture decision record (ADR) is a half-page note about one decision: the context, what was decided, the options rejected, and the consequences, with the date and who decided. It lets a later reader see why heimdall is built the way it is.
+
+## Adding one
+
+- Name the file `NNNN-short-title.md`, where `NNNN` is the next free four-digit number.
+- Start from `0000-template.md`, the template, and fill in every section: Status, Date, Decided by, Context, Decision, Rejected options, Consequences.
+- "Decided by" is the team by default; name a person only when that person explicitly made the call. A choice a person's own AI agent makes counts as that person's call.
+- Add a line for it to the index below.
+
+## Index
