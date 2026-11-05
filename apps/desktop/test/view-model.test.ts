@@ -14,6 +14,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   mode: "real",
   wifi: { supported: false, connected: false, ssid: null, onTello: false },
   hint: null,
+  stale: false,
   ...o,
 });
 
@@ -66,6 +67,36 @@ describe("viewModel", () => {
     expect(vm.landEnabled).toBe(true);
     expect(vm.emergencyEnabled).toBe(true);
     expect(viewModel(snap({ phase: "flying", basePhase: "flying", link: "ok" })).showLostBanner).toBe(false);
+  });
+
+  it("keeps land and emergency on after a reconnect while the drone is hovering", () => {
+    const vm = viewModel(snap({ phase: "sdk", basePhase: "sdk", link: "ok", heightCm: 80 }));
+    expect(vm.landEnabled).toBe(true);
+    expect(vm.emergencyEnabled).toBe(true);
+    expect(vm.takeoffEnabled).toBe(false);
+    const grounded = viewModel(snap({ phase: "sdk", basePhase: "sdk", link: "ok", heightCm: 0 }));
+    expect(grounded.landEnabled).toBe(false);
+    expect(grounded.emergencyEnabled).toBe(false);
+    expect(grounded.takeoffEnabled).toBe(true);
+    const unknown = viewModel(snap({ phase: "sdk", basePhase: "sdk", link: "ok", heightCm: null }));
+    expect(unknown.landEnabled).toBe(false);
+    expect(unknown.takeoffEnabled).toBe(true);
+  });
+
+  it("uses the last known height for land even when the link is lost and the data is old", () => {
+    const vm = viewModel(snap({ phase: "lost", basePhase: "sdk", link: "lost", heightCm: 80, stale: true }));
+    expect(vm.landEnabled).toBe(true);
+    expect(vm.emergencyEnabled).toBe(true);
+    expect(vm.takeoffEnabled).toBe(false);
+  });
+
+  it("marks old readouts", () => {
+    const vm = viewModel(snap({ battery: 87, heightCm: 80, stale: true }));
+    expect(vm.batteryText).toBe("87% (old)");
+    expect(vm.heightText).toBe("80 cm (old)");
+    const none = viewModel(snap({ stale: true }));
+    expect(none.batteryText).toBe("–");
+    expect(none.heightText).toBe("–");
   });
 
   it("formats readouts", () => {

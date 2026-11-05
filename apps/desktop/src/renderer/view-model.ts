@@ -65,16 +65,18 @@ function wifi(s: Snapshot): { text: string; tone: StageTone } {
 export function viewModel(s: Snapshot): ViewModel {
   const base = s.basePhase;
   const w = wifi(s);
+  const aloft = (s.heightCm ?? 0) > 0;
+  const old = s.stale ? " (old)" : "";
   return {
     stageLabel: LABELS[s.phase],
     stageTone: TONES[s.phase],
     connectEnabled: base === "idle",
-    takeoffEnabled: base === "sdk" && s.link !== "lost",
-    landEnabled: base === "takingoff" || base === "flying",
-    emergencyEnabled: base === "takingoff" || base === "flying" || base === "landing",
+    takeoffEnabled: base === "sdk" && s.link !== "lost" && !aloft,
+    landEnabled: base === "takingoff" || base === "flying" || (base === "sdk" && aloft),
+    emergencyEnabled: base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft),
     showLostBanner: s.phase === "lost",
-    batteryText: s.battery === null ? "–" : `${s.battery}%`,
-    heightText: s.heightCm === null ? "–" : `${s.heightCm} cm`,
+    batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
+    heightText: s.heightCm === null ? "–" : `${s.heightCm} cm${old}`,
     linkText: linkText(s),
     connectLabel: base === "idle" ? "Connect" : base === "connecting" ? "Connecting…" : "✓ Connected",
     connectedTone: base !== "idle" && base !== "connecting",

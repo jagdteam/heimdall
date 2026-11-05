@@ -36,6 +36,8 @@ export interface Snapshot {
   mode: DroneMode;
   wifi: WifiStatus;
   hint: string | null;
+  /** True while the link is lost: battery and height are the last values we saw. */
+  stale: boolean;
 }
 
 export interface ControllerOptions {
@@ -86,10 +88,11 @@ export class FlightController {
 
   snapshot(): Snapshot {
     const s = this.session;
+    const link = s?.link ?? "lost";
     return {
       phase: s?.phase ?? "idle",
       basePhase: s?.basePhase ?? "idle",
-      link: s?.link ?? "lost",
+      link,
       battery: this.latest?.bat ?? null,
       heightCm: this.latest?.h ?? null,
       log: [...this.log],
@@ -97,6 +100,7 @@ export class FlightController {
       mode: this.mode,
       wifi: { ...this.wifi },
       hint: this.hint,
+      stale: this.latest !== null && link === "lost",
     };
   }
 

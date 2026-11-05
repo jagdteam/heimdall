@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../main/controller";
 import { HoldToFire } from "./hold-to-fire";
+import {
+  onBlur,
+  onKeyDown,
+  onKeyUp,
+  onPointerDown,
+  onPointerEnd,
+  onVmChange,
+  shouldFire,
+  type InputDeps,
+} from "./flight-input";
 import type { ScanResult } from "../main/wifi-types";
 import { viewModel } from "./view-model";
 
@@ -15,6 +25,7 @@ const INITIAL: Snapshot = {
   mode: "real",
   wifi: { supported: false, connected: false, ssid: null, onTello: false },
   hint: null,
+  stale: false,
 };
 
 export function App() {
@@ -44,7 +55,7 @@ export function App() {
     () =>
       new HoldToFire({
         onFire: () => {
-          void window.gjallarhorn.emergency();
+          if (shouldFire(vmRef.current)) void window.gjallarhorn.emergency();
         },
         onProgress: setProgress,
       }),
@@ -62,33 +73,34 @@ export function App() {
     void window.gjallarhorn.joinWifi(ssid).then((r) => setJoinMsg(r.message));
   };
 
-  const beginHold = () => {
-    if (vmRef.current.emergencyEnabled) hold.begin();
-  };
+  const deps = useMemo<InputDeps>(
+    () => ({
+      getVm: () => vmRef.current,
+      land: () => {
+        void window.gjallarhorn.land();
+      },
+      hold,
+    }),
+    [hold],
+  );
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Space") {
-        e.preventDefault();
-        if (vmRef.current.landEnabled) void window.gjallarhorn.land();
-      } else if (e.key === "Escape") {
-        if (e.repeat) return;
-        if (vmRef.current.emergencyEnabled) hold.begin();
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "Escape") hold.end();
-    };
-    const onBlur = () => hold.end();
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
+    onVmChange(vm, deps);
+  }, [vm, deps]);
+
+  useEffect(() => {
+    const kd = (e: KeyboardEvent) => onKeyDown(e, deps);
+    const ku = (e: KeyboardEvent) => onKeyUp(e, deps);
+    const bl = () => onBlur(deps);
+    window.addEventListener("keydown", kd);
+    window.addEventListener("keyup", ku);
+    window.addEventListener("blur", bl);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("keydown", kd);
+      window.removeEventListener("keyup", ku);
+      window.removeEventListener("blur", bl);
     };
-  }, [hold]);
+  }, [deps]);
 
   return (
     <div className="app">
@@ -227,10 +239,10 @@ export function App() {
           <button
             className="btn danger"
             disabled={!vm.emergencyEnabled}
-            onPointerDown={beginHold}
-            onPointerUp={() => hold.end()}
-            onPointerLeave={() => hold.end()}
-            onPointerCancel={() => hold.end()}
+            onPointerDown={(e) => onPointerDown(e, deps)}
+            onPointerUp={() => onPointerEnd(deps)}
+            onPointerLeave={() => onPointerEnd(deps)}
+            onPointerCancel={() => onPointerEnd(deps)}
           >
             <span className="fill" style={{ width: `${Math.round(progress * 100)}%` }} />
             <span className="text">
