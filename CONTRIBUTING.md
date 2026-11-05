@@ -29,7 +29,8 @@ On the GitHub free plan, a private repo cannot require an approval or block a di
 
 ## Commits
 
-- One line, imperative, plain English: "Add BMP280 read loop", not "feat(node): ...".
+- One line in the form `[TAG] : Description`, imperative, plain English after the tag: `[FEAT] : Add BMP280 read loop`, not `feat(node): ...`.
+- Tags: `[FEAT]` new behavior, `[FIX]` a correction, `[TEST]` tests only, `[DOCS]` docs only, `[CHORE]` setup and config.
 - Commit early and often, in small steps.
 - Commit only your own work, under your own name and email (`git config user.name` and `git config user.email`). Never commit for a teammate, batch their work into yours, or squash their history; the history is how the course decides who did what.
 - No AI attribution: no "Generated with" lines and no co-author trailers.

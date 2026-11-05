@@ -10,6 +10,7 @@ Read `README.md` first. Follow `CONTRIBUTING.md`; every rule in it applies to ag
 - Never guess pins. The kit pinout lives in the team brain (`architecture/kit-pinout.md` there). If a pin is missing or marked unconfirmed there, stop and ask giuseppi, who owns that note.
 - Never commit credentials, and never put a real token in an example file, even for testing.
 - No AI attribution, no co-author trailers, and no em dashes, in commits, pull requests, issues, code, or docs.
+- Commit titles are one line, `[TAG] : Description` (tags in CONTRIBUTING.md).
 - No targeting or weapons language; "track" only as the TAK term for a detected entity.
 - A choice an agent makes counts as the call of the person whose agent it is. Do not make a call that person has not made; ask them.
 - Push, open a pull request, merge, deploy, or start a paid run only on that person's explicit yes.

@@ -9,4 +9,4 @@
 - [ ] Every new function and class has a comment saying what it does and why.
 - [ ] Every line is one I can explain at the checkoff.
 - [ ] No em dashes, and nothing the language rule in `CONTRIBUTING.md` rules out.
-- [ ] The commits are my own, each one line and imperative, with no AI attribution or co-author trailers.
+- [ ] The commits are my own, each one line as `[TAG] : Description` in the imperative, with no AI attribution or co-author trailers.
