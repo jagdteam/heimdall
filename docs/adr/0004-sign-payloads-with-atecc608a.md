@@ -14,7 +14,7 @@ The ATECC608A signs every payload, one every 5 s, with ECDSA P-256. The private 
 
 ## Rejected options
 
-The team never discussed these two; giuseppi rejected them, so each is marked "(giuseppi)".
+The team did not discuss these two options; giuseppi rejected both.
 
 - HMAC with a shared key (giuseppi). The key would sit readable in the ESP32's flash, and the server would hold the same key, so a leak on either side lets anyone forge readings.
 - TLS only (giuseppi). TLS protects the link to the broker, but not who wrote a reading. Readings buffered in flash during an outage are replayed later and need their own proof.
