@@ -169,15 +169,15 @@ test_added_then_removed_blocked_on_push() {
     "check-no-secrets: settings.env:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
 }
 
-# Tree mode scans every line of every tracked file, not only changes, and skips untracked ones.
-test_tree_mode_scans_tracked_files() {
+# Tree mode scans every line of every committed file, not only changes, and skips files not yet in git.
+test_tree_mode_scans_committed_files() {
   add_file notes.txt "line one" "line two" "MQTT_PASSWORD=$(fake_password)"
   add_file .env "# local"
   git commit -q -m "Add notes"
   printf '%s\n' "$(fake_github_token p)" > scratch.txt
   run_checker --tree
   assert_blocked password-literal "notes.txt:3: password-literal" ": .env: forbidden-file"
-  refute_reported scratch.txt "the untracked scratch.txt"
+  refute_reported scratch.txt "scratch.txt, which is not in git"
 }
 
 # Each hit is one whole line naming path, line, and rule, with every flagged

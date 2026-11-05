@@ -1,4 +1,4 @@
-# Files git must never track: real credentials, private keys, and local build or tool output.
+# Files that must never be committed: real credentials, private keys, and local build or tool output.
 
 # Real environment values. Only the placeholder template .env.example is committed.
 .env

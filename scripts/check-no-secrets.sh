@@ -5,7 +5,7 @@
 # Usage: scripts/check-no-secrets.sh --staged | --push <remote> | --tree
 #   --staged (pre-commit): added lines and new paths in the staged changes
 #   --push <remote> (pre-push): every commit not yet on <remote>, from stdin
-#   --tree (CI): every line of every tracked file
+#   --tree (CI): every line of every file in git (git ls-files)
 # Exits 0 clean, 1 on any hit, 2 on bad usage or any tool failure (git, awk), so a
 # broken tool never passes as clean. Each hit is one stderr line, with values masked as ****.
 # Portable to macOS bash 3.2 and Git for Windows bash: no mapfile, associative
@@ -258,8 +258,8 @@ push_lines() {
   done
 }
 
-# --tree: scans every line of every tracked file (CI), by diffing the index
-# against the empty tree, so git shows each tracked file as wholly added.
+# --tree: scans every line of every file in git (CI), by diffing the index
+# against the empty tree, so git shows each of those files as wholly added.
 tree_lines() {
   scan_diff --cached "$EMPTY_TREE"
 }
