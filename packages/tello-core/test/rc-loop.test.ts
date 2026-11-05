@@ -104,4 +104,43 @@ describe("RcLoop", () => {
     expect(t.sent).toHaveLength(1);
     expect(loop.sendErrors).toBe(1);
   });
+
+  it("hold sends neutral regardless of sticks until released", async () => {
+    loop.start();
+    loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 10 0 0 0");
+    loop.hold(true);
+    loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+    loop.hold(false);
+    loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 10 0 0 0");
+  });
+
+  it("start does not change hold, stop clears it", async () => {
+    loop.hold(true);
+    loop.start();
+    loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+    loop.stop();
+    loop.start();
+    loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 10 0 0 0");
+  });
+
+  it("stop forgets the sticks: the first tick after a restart is neutral", async () => {
+    loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    loop.stop();
+    const before = t.sent.length;
+    loop.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.sent[before]!.text).toBe("rc 0 0 0 0");
+  });
 });

@@ -90,7 +90,6 @@ describe("TelloSession", () => {
     await toSdk();
     const before = t.sent.length;
     await expect(s.connect()).resolves.toEqual(invalid("sdk"));
-    await expect(s.land()).resolves.toEqual(invalid("sdk"));
     await expect(s.run(c.forward(30))).resolves.toEqual(invalid("sdk"));
     expect(t.sent).toHaveLength(before);
   });
@@ -200,17 +199,188 @@ describe("TelloSession", () => {
     expect(rcCount()).toBe(0);
   });
 
-  it("emergency while flying stops rc and goes to sdk even on failure", async () => {
+  it("emergency while flying goes to sdk and stops rc on success", async () => {
     await toFlying();
     const em = s.emergency();
     await flush();
-    t.emit(CMD, "error");
+    t.emit(CMD, "ok");
     await em;
     expect(s.basePhase).toBe("sdk");
     await flush();
     const n = rcCount();
     await vi.advanceTimersByTimeAsync(300);
     expect(rcCount()).toBe(n);
+  });
+
+  it("emergency that fails while flying stays flying with rc running, land still allowed", async () => {
+    await toFlying();
+    const em = s.emergency();
+    await flush();
+    t.emit(CMD, "error");
+    await expect(em).resolves.toMatchObject({ ok: false, reason: "error" });
+    expect(s.basePhase).toBe("flying");
+    const n = rcCount();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rcCount()).toBe(n + 2);
+    const ln = s.land();
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("land");
+    t.emit(CMD, "ok");
+    await expect(ln).resolves.toMatchObject({ ok: true });
+  });
+
+  it("emergency that times out while flying is flying again with rc running", async () => {
+    await toFlying();
+    const em = s.emergency();
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(em).resolves.toMatchObject({ ok: false, reason: "timeout" });
+    expect(s.basePhase).toBe("flying");
+    const n = rcCount();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rcCount()).toBeGreaterThan(n);
+    const ln = s.land();
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("land");
+    t.emit(CMD, "ok");
+    await ln;
+  });
+
+  it("emergency stops rc at call time, before any reply", async () => {
+    await toFlying();
+    void s.emergency();
+    await flush();
+    const n = rcCount();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rcCount()).toBe(n);
+    t.emit(CMD, "ok");
+    await flush();
+  });
+
+  it("emergency while land is in flight is sent at once, land is cancelled, phase sdk, rc stopped", async () => {
+    await toFlying();
+    const ln = s.land();
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("land");
+    const em = s.emergency();
+    await expect(ln).resolves.toEqual({ ok: false, reason: "cancelled" });
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("emergency");
+    t.emit(CMD, "ok");
+    await expect(em).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+    await flush();
+    const n = rcCount();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rcCount()).toBe(n);
+  });
+
+  it("land during takeoff that fails with h>0 is flying and rc frames flow", async () => {
+    await toSdk();
+    st(50);
+    const tk = s.takeoff();
+    await vi.advanceTimersByTimeAsync(100);
+    const ln = s.land();
+    await expect(tk).resolves.toEqual({ ok: false, reason: "cancelled" });
+    await flush();
+    t.emit(CMD, "error");
+    await ln;
+    expect(s.basePhase).toBe("flying");
+    const n = rcCount();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rcCount()).toBe(n + 2);
+  });
+
+  it("land from sdk is allowed and stays sdk on ok", async () => {
+    await toSdk();
+    const ln = s.land();
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("land");
+    t.emit(CMD, "ok");
+    await expect(ln).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("land is allowed from sdk after a takeoff that timed out with h=0", async () => {
+    await toSdk();
+    st(0);
+    const p = s.takeoff();
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(20000);
+    await p;
+    expect(s.basePhase).toBe("sdk");
+    const ln = s.land();
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("land");
+    t.emit(CMD, "ok");
+    await ln;
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("land holds the rc loop at call time: the next tick is neutral", async () => {
+    await toFlying();
+    const sticks = { lr: 30, fb: 0, ud: 0, yaw: 0 };
+    s.setSticks(sticks);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.sent.at(-1)?.text).toBe("rc 30 0 0 0");
+    void s.land();
+    s.setSticks(sticks);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.sent.at(-1)?.text).toBe("rc 0 0 0 0");
+    t.emit(CMD, "ok");
+    await flush();
+  });
+
+  it("a throwing phase listener does not stop land from being sent", async () => {
+    await toFlying();
+    s.on("phase", () => {
+      throw new Error("boom");
+    });
+    const ln = s.land();
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("land");
+    t.emit(CMD, "ok");
+    await expect(ln).resolves.toMatchObject({ ok: true });
+  });
+
+  it("a throwing link listener does not stop rc going neutral on link loss", async () => {
+    await toFlying();
+    s.on("link", () => {
+      throw new Error("boom");
+    });
+    const sticks = { lr: 30, fb: 0, ud: 0, yaw: 0 };
+    for (let i = 0; i < 25; i++) {
+      await vi.advanceTimersByTimeAsync(100);
+      s.setSticks(sticks);
+    }
+    expect(s.link).toBe("lost");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.sent.at(-1)?.text).toBe("rc 0 0 0 0");
+  });
+
+  it("takeoff is refused while the link is lost and sends nothing", async () => {
+    await toSdk();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(s.link).toBe("lost");
+    const before = t.sent.length;
+    await expect(s.takeoff()).resolves.toEqual({ ok: false, reason: "error", reply: "link lost" });
+    expect(t.sent).toHaveLength(before);
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("close is idempotent", async () => {
+    await toSdk();
+    const spy = vi.spyOn(t, "close");
+    await s.close();
+    await s.close();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("a rejecting transport.close still ends in idle", async () => {
+    await toSdk();
+    vi.spyOn(t, "close").mockRejectedValue(new Error("close failed"));
+    await expect(s.close()).rejects.toThrow("close failed");
+    expect(s.basePhase).toBe("idle");
   });
 
   it("startVideo and stopVideo flip the video flag", async () => {

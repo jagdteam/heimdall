@@ -24,6 +24,7 @@ export class RcLoop {
   private sticks: Sticks | null = null;
   private lastInputAt = 0;
   private linkLost = false;
+  private held = false;
   private timer: ReturnType<typeof setInterval> | undefined;
   private errors = 0;
 
@@ -45,6 +46,11 @@ export class RcLoop {
     this.linkLost = lost;
   }
 
+  /** While held, every tick sends neutral regardless of the sticks. */
+  hold(on: boolean): void {
+    this.held = on;
+  }
+
   /** Idempotent. Sends one tick immediately, then one every intervalMs. */
   start(): void {
     if (this.timer !== undefined) return;
@@ -52,8 +58,10 @@ export class RcLoop {
     this.tick();
   }
 
-  /** Idempotent. If it was running, sends one neutral rc. */
+  /** Idempotent. Clears hold and forgets the sticks. If it was running, sends one neutral rc. */
   stop(): void {
+    this.held = false;
+    this.sticks = null;
     if (this.timer === undefined) return;
     clearInterval(this.timer);
     this.timer = undefined;
@@ -70,7 +78,7 @@ export class RcLoop {
 
   private tick(): void {
     const s = this.sticks;
-    if (!s || this.linkLost || Date.now() - this.lastInputAt > this.staleInputMs) {
+    if (!s || this.held || this.linkLost || Date.now() - this.lastInputAt > this.staleInputMs) {
       this.sendNeutral();
       return;
     }

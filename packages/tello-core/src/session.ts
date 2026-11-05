@@ -43,6 +43,7 @@ export class TelloSession {
   private keepaliveTimer: ReturnType<typeof setInterval> | undefined;
   /** Bumped by close() so commands still in flight do not touch the phase afterwards. */
   private epoch = 0;
+  private closed = false;
 
   constructor(
     private readonly transport: UdpTransport,
@@ -54,6 +55,7 @@ export class TelloSession {
     this.queue = new CommandQueue(transport, { port: commandPort, minGapMs: opts.minGapMs });
     this.linkMonitor = new LinkMonitor(opts.link);
     this.rcLoop = new RcLoop(transport, { port: commandPort, ...opts.rc });
+    this.rcLoop.setLinkLost(true); // the link monitor starts as "lost"
     this.unsubState = transport.onMessage(statePort, (data) => {
       const st = parseState(data);
       this.lastState = st;
@@ -61,8 +63,8 @@ export class TelloSession {
       this.linkMonitor.heartbeat();
     });
     this.linkMonitor.onChange((status) => {
-      this.emit("link", status);
       this.rcLoop.setLinkLost(status === "lost");
+      this.emit("link", status);
       this.recompute();
     });
   }
@@ -132,6 +134,7 @@ export class TelloSession {
 
   async takeoff(): Promise<CommandResult> {
     if (this.base !== "sdk") return this.invalidPhase();
+    if (this.linkMonitor.status === "lost") return invalid("link lost");
     const epoch = this.epoch;
     this.setBase("takingoff");
     const r = await this.enqueue(takeoff());
@@ -151,9 +154,12 @@ export class TelloSession {
   }
 
   async land(): Promise<CommandResult> {
-    if (this.base !== "takingoff" && this.base !== "flying") return this.invalidPhase();
+    if (this.base !== "sdk" && this.base !== "takingoff" && this.base !== "flying") {
+      return this.invalidPhase();
+    }
     const epoch = this.epoch;
     this.setBase("landing");
+    this.rcLoop.hold(true);
     const r = await this.enqueue(land());
     if (epoch !== this.epoch) return r;
     if (r.ok) {
@@ -166,6 +172,8 @@ export class TelloSession {
       this.rcLoop.stop();
     } else {
       this.setBase("flying");
+      this.rcLoop.hold(false);
+      this.rcLoop.start();
     }
     return r;
   }
@@ -173,10 +181,18 @@ export class TelloSession {
   async emergency(): Promise<CommandResult> {
     if (this.base === "idle" || this.base === "connecting") return this.invalidPhase();
     const epoch = this.epoch;
+    const prev = this.base;
+    this.rcLoop.stop();
     const r = await this.enqueue(emergency());
     if (epoch !== this.epoch) return r;
-    this.rcLoop.stop();
-    this.setBase("sdk");
+    if (r.ok) {
+      this.setBase("sdk");
+    } else if (prev === "takingoff" || prev === "flying" || prev === "landing") {
+      this.setBase("flying");
+      this.rcLoop.start();
+    } else {
+      this.setBase(prev);
+    }
     return r;
   }
 
@@ -196,14 +212,19 @@ export class TelloSession {
   }
 
   async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
     this.epoch++;
     this.stopKeepalive();
     this.rcLoop.stop();
     this.linkMonitor.stop();
     this.queue.dispose();
     this.unsubState();
-    await this.transport.close();
-    this.setBase("idle");
+    try {
+      await this.transport.close();
+    } finally {
+      this.setBase("idle");
+    }
   }
 
   /** sdk, takingoff, flying, landing: where control and read commands are allowed. */
@@ -256,6 +277,12 @@ export class TelloSession {
 
   private emit<K extends keyof SessionEvents>(event: K, value: SessionEvents[K]): void {
     const set = this.listeners[event] as Set<(v: SessionEvents[K]) => void>;
-    for (const cb of [...set]) cb(value);
+    for (const cb of [...set]) {
+      try {
+        cb(value);
+      } catch {
+        // one throwing subscriber must not block the others or the caller
+      }
+    }
   }
 }
