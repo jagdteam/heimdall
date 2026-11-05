@@ -1,0 +1,167 @@
+import { decodeReply, encodeCommand, type TelloCommand } from "./commands";
+import { TELLO_DEFAULTS } from "./defaults";
+import type { UdpTransport } from "./transport";
+
+export type CommandResult =
+  | { ok: true; reply: string }
+  | { ok: false; reason: "error" | "timeout" | "cancelled" | "send-failed"; reply?: string };
+
+export interface CommandQueueOptions {
+  port?: number;
+  minGapMs?: number;
+}
+
+interface Item {
+  cmd: TelloCommand;
+  resolve: (r: CommandResult) => void;
+}
+
+const CANCELLED: CommandResult = { ok: false, reason: "cancelled" };
+
+/**
+ * Sends SDK commands one at a time and matches each reply to the command in flight.
+ * Never retries anything.
+ */
+export class CommandQueue {
+  private readonly port: number;
+  private readonly minGapMs: number;
+  private readonly unsubscribe: () => void;
+  private readonly normal: Item[] = [];
+  private readonly priority: Item[] = [];
+  private current: Item | null = null;
+  private timeoutTimer: number | undefined;
+  private gapTimer: number | undefined;
+  private gapUntil = 0;
+  private disposed = false;
+
+  constructor(
+    private readonly transport: UdpTransport,
+    opts: CommandQueueOptions = {},
+  ) {
+    this.port = opts.port ?? TELLO_DEFAULTS.commandPort;
+    this.minGapMs = opts.minGapMs ?? TELLO_DEFAULTS.minCommandGapMs;
+    this.unsubscribe = transport.onMessage(this.port, (data) => this.onDatagram(data));
+  }
+
+  /** Queued, not yet sent. */
+  get waiting(): number {
+    return this.normal.length + this.priority.length;
+  }
+
+  get inFlight(): TelloCommand | null {
+    return this.current ? this.current.cmd : null;
+  }
+
+  /**
+   * Queue a command. The returned promise never rejects.
+   * Throws TypeError synchronously for commands that expect no reply (rc).
+   */
+  enqueue(cmd: TelloCommand): Promise<CommandResult> {
+    if (!cmd.expectsReply) {
+      throw new TypeError("rc is sent directly by the rc loop, not queued");
+    }
+    return new Promise<CommandResult>((resolve) => {
+      if (this.disposed) {
+        resolve(CANCELLED);
+        return;
+      }
+      const item: Item = { cmd, resolve };
+      if (cmd.priority) {
+        if (this.current && !this.current.cmd.priority) {
+          const old = this.current;
+          this.current = null;
+          this.clearTimeoutTimer();
+          old.resolve(CANCELLED);
+        }
+        for (const w of this.normal.splice(0)) w.resolve(CANCELLED);
+        this.priority.push(item);
+      } else {
+        this.normal.push(item);
+      }
+      this.pump();
+    });
+  }
+
+  /** Unsubscribe, clear timers and resolve everything unsent or in flight as cancelled. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.unsubscribe();
+    this.clearTimeoutTimer();
+    if (this.gapTimer !== undefined) {
+      clearTimeout(this.gapTimer);
+      this.gapTimer = undefined;
+    }
+    const all: Item[] = [];
+    if (this.current) all.push(this.current);
+    this.current = null;
+    all.push(...this.priority.splice(0), ...this.normal.splice(0));
+    for (const i of all) i.resolve(CANCELLED);
+  }
+
+  private pump(): void {
+    if (this.disposed || this.current) return;
+    const item = this.priority[0] ?? this.normal[0];
+    if (!item) return;
+    if (!item.cmd.priority) {
+      const wait = this.gapUntil - Date.now();
+      if (wait > 0) {
+        if (this.gapTimer === undefined) {
+          this.gapTimer = setTimeout(() => {
+            this.gapTimer = undefined;
+            this.pump();
+          }, wait);
+        }
+        return;
+      }
+    }
+    if (item.cmd.priority) this.priority.shift();
+    else this.normal.shift();
+    this.dispatch(item);
+  }
+
+  private dispatch(item: Item): void {
+    this.current = item;
+    this.timeoutTimer = setTimeout(() => {
+      this.timeoutTimer = undefined;
+      this.finish(item, { ok: false, reason: "timeout" });
+    }, item.cmd.timeoutMs);
+    this.transport.send(this.port, encodeCommand(item.cmd)).then(
+      () => undefined,
+      (err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        this.finish(item, { ok: false, reason: "send-failed", reply: message });
+      },
+    );
+  }
+
+  private finish(item: Item, result: CommandResult): void {
+    if (this.current !== item) return;
+    this.current = null;
+    this.clearTimeoutTimer();
+    this.gapUntil = Date.now() + this.minGapMs;
+    item.resolve(result);
+    this.pump();
+  }
+
+  private onDatagram(data: Uint8Array): void {
+    const item = this.current;
+    if (!item) return; // nothing in flight: drop
+    const text = decodeReply(data);
+    if (text === "") return;
+    // Accepted limit: a late reply to a timed-out command that arrives while the
+    // next command is in flight is attributed to that next command.
+    const lower = text.toLowerCase();
+    if (lower === "ok") this.finish(item, { ok: true, reply: text });
+    else if (lower.startsWith("error")) this.finish(item, { ok: false, reason: "error", reply: text });
+    else if (item.cmd.kind === "read") this.finish(item, { ok: true, reply: text });
+    else this.finish(item, { ok: false, reason: "error", reply: text });
+  }
+
+  private clearTimeoutTimer(): void {
+    if (this.timeoutTimer !== undefined) {
+      clearTimeout(this.timeoutTimer);
+      this.timeoutTimer = undefined;
+    }
+  }
+}
