@@ -23,6 +23,7 @@ describe("FlightController landing before close and telemetry hint", () => {
       mode: m,
       droneIp: "127.0.0.1",
       commandPort: fake.port,
+      localCommandPort: 0,
       statePort: STATE_PORT,
     });
     ctl = new FlightController(
@@ -150,6 +151,7 @@ describe("FlightController transport errors and cancelled connects", () => {
     mode,
     droneIp: ip,
     commandPort: 9,
+    localCommandPort: 0,
     statePort: 10,
   });
 

@@ -1,28 +1,15 @@
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
-import { FlightController, type DroneMode, type DroneTarget, type Snapshot } from "./controller";
-import { isTrustedUrl, parsePort } from "./config";
+import { FlightController, type Snapshot } from "./controller";
+import { buildTargets, isTrustedUrl } from "./config";
 import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
 import { isUiAction, isUiSource } from "./flight-types";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
 const env = process.env;
-const targets: Record<DroneMode, DroneTarget> = {
-  real: {
-    mode: "real",
-    droneIp: env.GJALLARHORN_DRONE_IP ?? "192.168.10.1",
-    commandPort: parsePort("GJALLARHORN_COMMAND_PORT", env.GJALLARHORN_COMMAND_PORT, 8889),
-    statePort: parsePort("GJALLARHORN_STATE_PORT", env.GJALLARHORN_STATE_PORT, 8890),
-  },
-  pretend: {
-    mode: "pretend",
-    droneIp: "127.0.0.1",
-    commandPort: parsePort("GJALLARHORN_FAKE_COMMAND_PORT", env.GJALLARHORN_FAKE_COMMAND_PORT, 8889),
-    statePort: parsePort("GJALLARHORN_FAKE_STATE_PORT", env.GJALLARHORN_FAKE_STATE_PORT, 8890),
-  },
-};
+const targets = buildTargets(env);
 
 let win: BrowserWindow | undefined;
 /** Set once the drone is on the ground (or we gave up waiting), so close/quit can go through. */
@@ -49,6 +36,7 @@ const controller = new FlightController(
       createNodeUdpTransport({
         droneIp: t.droneIp,
         commandPort: t.commandPort,
+        localCommandPort: t.localCommandPort,
         statePort: t.statePort,
         bindAddress: "0.0.0.0",
       }),

@@ -19,6 +19,8 @@ export interface DroneTarget {
   mode: DroneMode;
   droneIp: string;
   commandPort: number;
+  /** Our own command socket port; 0 = any free port. */
+  localCommandPort: number;
   statePort: number;
 }
 
@@ -76,6 +78,9 @@ const NO_STATE_HINT_REAL =
 const NO_STATE_HINT_PRETEND = "Connected, but the pretend drone sends no status. Is fake-tello on the right ports?";
 const TIMEOUT_HINT =
   "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
+
+const NO_REPLY_HINT =
+  "The drone is sending status but not answering commands. Turn the drone off and on, rejoin its Wi-Fi, then Connect.";
 
 const COMMAND_NAMES: Record<string, string> = {
   command: "Connect",
@@ -292,6 +297,9 @@ export class FlightController {
         transport = await this.opts.createTransport(target);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
+          this.hint = `Local port ${target.localCommandPort} is busy (another Gjallarhorn, fake-tello or Tello app?). Close it and try again.`;
+        }
         this.addLog(`Connection failed: ${message}`);
         return { ok: false, reason: "send-failed", reply: message };
       }
@@ -401,7 +409,9 @@ export class FlightController {
       this.hint = null;
       this.addLog("Drone said ok");
     } else if (r.reason === "timeout") {
-      if (text === "command" && this.mode === "real") this.hint = TIMEOUT_HINT;
+      if (text === "command" && this.mode === "real") {
+        this.hint = s.link !== "lost" ? NO_REPLY_HINT : TIMEOUT_HINT;
+      }
       this.addLog("No answer from the drone");
     } else if (r.reason === "error") {
       this.addLog(`Drone said: ${r.reply ?? "error"}`);

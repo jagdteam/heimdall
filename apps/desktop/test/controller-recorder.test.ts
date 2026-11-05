@@ -30,8 +30,8 @@ describe("FlightController flight recording", () => {
     ctl = new FlightController(
       {
         targets: {
-          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, statePort: STATE_PORT },
-          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, statePort: STATE_PORT },
+          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
+          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         },
         initialMode: "pretend",
         createTransport: (t) =>

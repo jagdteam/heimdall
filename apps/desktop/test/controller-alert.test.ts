@@ -41,6 +41,7 @@ describe("FlightController alert", () => {
       mode,
       droneIp: "127.0.0.1",
       commandPort: CMD,
+      localCommandPort: 0,
       statePort: STATE,
     });
     ctl = new FlightController(

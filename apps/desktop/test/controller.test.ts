@@ -34,8 +34,8 @@ describe("FlightController against fake-tello", () => {
     ctl = new FlightController(
       {
         targets: {
-          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, statePort: STATE_PORT },
-          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, statePort: STATE_PORT },
+          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
+          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         },
         initialMode,
         createTransport,
@@ -203,6 +203,7 @@ describe("FlightController timeout hint", () => {
       mode,
       droneIp: "1.2.3.4",
       commandPort: 9,
+      localCommandPort: 0,
       statePort: 10,
     });
     return new FlightController(
@@ -255,6 +256,7 @@ describe("FlightController stale readouts", () => {
       mode,
       droneIp: "127.0.0.1",
       commandPort: fake.port,
+      localCommandPort: 0,
       statePort: 18992,
     });
     const ctl = new FlightController(

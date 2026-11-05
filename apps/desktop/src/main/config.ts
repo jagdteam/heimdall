@@ -1,3 +1,29 @@
+import type { DroneMode, DroneTarget } from "./controller";
+
+/** Builds the real and pretend drone targets from environment variables. */
+export function buildTargets(
+  env: Record<string, string | undefined>,
+  warn: (msg: string) => void = console.warn,
+): Record<DroneMode, DroneTarget> {
+  return {
+    real: {
+      mode: "real",
+      droneIp: env.GJALLARHORN_DRONE_IP ?? "192.168.10.1",
+      commandPort: parsePort("GJALLARHORN_COMMAND_PORT", env.GJALLARHORN_COMMAND_PORT, 8889, warn),
+      // Always the same local port: the drone keeps replying to the first client endpoint it saw.
+      localCommandPort: parsePort("GJALLARHORN_LOCAL_COMMAND_PORT", env.GJALLARHORN_LOCAL_COMMAND_PORT, 8889, warn),
+      statePort: parsePort("GJALLARHORN_STATE_PORT", env.GJALLARHORN_STATE_PORT, 8890, warn),
+    },
+    pretend: {
+      mode: "pretend",
+      droneIp: "127.0.0.1",
+      commandPort: parsePort("GJALLARHORN_FAKE_COMMAND_PORT", env.GJALLARHORN_FAKE_COMMAND_PORT, 8889, warn),
+      localCommandPort: 0,
+      statePort: parsePort("GJALLARHORN_FAKE_STATE_PORT", env.GJALLARHORN_FAKE_STATE_PORT, 8890, warn),
+    },
+  };
+}
+
 /** Reads a UDP port from an env value: an integer 1..65535, else the default plus a warning. */
 export function parsePort(
   name: string,
