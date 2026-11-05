@@ -14,6 +14,16 @@ export interface ViewModel {
   batteryText: string;
   heightText: string;
   linkText: string;
+  connectLabel: string;
+  connectedTone: boolean;
+  disconnectEnabled: boolean;
+  modeEnabled: boolean;
+  modeLabel: string;
+  wifiText: string;
+  wifiTone: StageTone;
+  showJoinWifi: boolean;
+  /** 0..1 of the 0 to 200 cm height track. */
+  heightPct: number;
 }
 
 const LABELS: Record<Phase, string> = {
@@ -43,8 +53,18 @@ function linkText(s: Snapshot): string {
   return "lost";
 }
 
+function wifi(s: Snapshot): { text: string; tone: StageTone } {
+  const w = s.wifi;
+  if (s.mode === "pretend") return { text: "Wi-Fi: not needed (pretend drone)", tone: "neutral" };
+  if (!w.supported) return { text: "Wi-Fi: unknown on this system", tone: "neutral" };
+  if (w.onTello) return { text: `Wi-Fi: ${w.ssid} ✓`, tone: "good" };
+  if (w.connected) return { text: `Wi-Fi: ${w.ssid} (not the drone)`, tone: "bad" };
+  return { text: "Wi-Fi: not connected", tone: "bad" };
+}
+
 export function viewModel(s: Snapshot): ViewModel {
   const base = s.basePhase;
+  const w = wifi(s);
   return {
     stageLabel: LABELS[s.phase],
     stageTone: TONES[s.phase],
@@ -56,5 +76,14 @@ export function viewModel(s: Snapshot): ViewModel {
     batteryText: s.battery === null ? "–" : `${s.battery}%`,
     heightText: s.heightCm === null ? "–" : `${s.heightCm} cm`,
     linkText: linkText(s),
+    connectLabel: base === "idle" ? "Connect" : base === "connecting" ? "Connecting…" : "✓ Connected",
+    connectedTone: base !== "idle" && base !== "connecting",
+    disconnectEnabled: base === "sdk",
+    modeEnabled: base === "idle",
+    modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",
+    wifiText: w.text,
+    wifiTone: w.tone,
+    showJoinWifi: s.mode === "real" && s.wifi.supported && !s.wifi.onTello && base === "idle",
+    heightPct: Math.min(Math.max(s.heightCm ?? 0, 0), 200) / 200,
   };
 }

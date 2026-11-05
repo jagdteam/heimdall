@@ -44,7 +44,7 @@ body {
 
 .topbar {
   display: flex;
-  justify-content: space-between;
+  gap: 14px;
   align-items: center;
   padding: 12px 20px;
   border-bottom: 1px solid var(--line);
@@ -63,7 +63,7 @@ body {
 .body {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: 1fr 110px 340px;
   gap: 20px;
   padding: 20px;
   min-height: 0;
@@ -224,4 +224,181 @@ body {
   font-size: 13px;
   font-weight: 400;
   opacity: 0.8;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fff;
+}
+.chip.mode-pretend {
+  background: #2563eb;
+}
+.chip.mode-real {
+  background: #ea580c;
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.seg button {
+  font: inherit;
+  font-size: 14px;
+  padding: 5px 14px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.seg button.on {
+  background: var(--line);
+  color: var(--text);
+  font-weight: 600;
+}
+.seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wifi {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+.join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 18px;
+  font-size: 14px;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.small:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.small:disabled {
+  opacity: 0.45;
+}
+
+.flash {
+  animation: flash 0.9s ease-out;
+}
+@keyframes flash {
+  0% {
+    opacity: 0.1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.log .time {
+  color: var(--muted);
+  margin-right: 8px;
+}
+
+.amber {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--busy);
+  border-radius: 8px;
+  background: rgba(240, 180, 41, 0.12);
+  color: var(--busy);
+  font-size: 14px;
+}
+
+.heightbar {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.heightbar .track {
+  position: relative;
+  flex: 1;
+  width: 8px;
+  min-height: 120px;
+  margin: 14px 0;
+  background: var(--line);
+  border-radius: 4px;
+}
+.heightbar .tick {
+  position: absolute;
+  left: -8px;
+  width: 24px;
+  height: 2px;
+  background: var(--muted);
+}
+.heightbar .tick-label {
+  position: absolute;
+  left: 30px;
+  top: -8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.heightbar .glyph {
+  position: absolute;
+  left: 50%;
+  margin-left: -16px;
+  margin-bottom: -8px;
+  fill: var(--accent);
+  transition: bottom 0.8s ease;
+}
+.heightbar .scale {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.connect-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.btn.connected:disabled {
+  opacity: 1;
+  background: var(--good);
+  border-color: var(--good);
+  color: #08210f;
+}
+.link {
+  align-self: center;
+  font: inherit;
+  font-size: 14px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
 }

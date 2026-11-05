@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../main/controller";
 import { HoldToFire } from "./hold-to-fire";
+import type { ScanResult } from "../main/wifi-types";
 import { viewModel } from "./view-model";
 
 const INITIAL: Snapshot = {
@@ -20,6 +21,8 @@ export function App() {
   const [snap, setSnap] = useState<Snapshot>(INITIAL);
   const [progress, setProgress] = useState(0);
   const vm = viewModel(snap);
+  const [scan, setScan] = useState<ScanResult | "scanning" | null>(null);
+  const [joinMsg, setJoinMsg] = useState<string | null>(null);
 
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
@@ -47,6 +50,17 @@ export function App() {
       }),
     [],
   );
+
+  const findWifi = () => {
+    setScan("scanning");
+    setJoinMsg(null);
+    void window.gjallarhorn.scanWifi().then(setScan);
+  };
+
+  const joinWifi = (ssid: string) => {
+    setJoinMsg(`Joining ${ssid}…`);
+    void window.gjallarhorn.joinWifi(ssid).then((r) => setJoinMsg(r.message));
+  };
 
   const beginHold = () => {
     if (vmRef.current.emergencyEnabled) hold.begin();
@@ -85,12 +99,32 @@ export function App() {
       )}
       <header className="topbar">
         <span className="brand">Gjallarhorn</span>
+        <span className={`chip mode-${snap.mode}`}>{vm.modeLabel}</span>
+        <span className="seg" role="group" aria-label="Drone mode">
+          <button
+            className={snap.mode === "pretend" ? "on" : ""}
+            disabled={!vm.modeEnabled}
+            onClick={() => void window.gjallarhorn.setMode("pretend")}
+          >
+            Pretend
+          </button>
+          <button
+            className={snap.mode === "real" ? "on" : ""}
+            disabled={!vm.modeEnabled}
+            onClick={() => void window.gjallarhorn.setMode("real")}
+          >
+            Real
+          </button>
+        </span>
+        <span className="spacer" />
         <span className="ip">{snap.droneIp}</span>
       </header>
       <main className="body">
         <section className="panel">
           <div className="label">STAGE</div>
-          <div className={`stage tone-${vm.stageTone}`}>{vm.stageLabel}</div>
+          <div key={snap.phase} className={`stage flash tone-${vm.stageTone}`}>
+            {vm.stageLabel}
+          </div>
           <dl className="readouts">
             <div>
               <dt>Battery</dt>
@@ -108,17 +142,81 @@ export function App() {
               </dd>
             </div>
           </dl>
+          <div className={`wifi tone-${vm.wifiTone}`}>{vm.wifiText}</div>
+          {vm.showJoinWifi && (
+            <div className="join">
+              <button className="small" disabled={scan === "scanning"} onClick={findWifi}>
+                Find Tello Wi-Fi
+              </button>
+              {scan === "scanning" && <span className="muted">Looking…</span>}
+              {scan !== null && scan !== "scanning" && scan.ok && scan.networks.length === 0 && (
+                <span className="muted">No Tello Wi-Fi found. Is the drone switched on?</span>
+              )}
+              {scan !== null &&
+                scan !== "scanning" &&
+                scan.ok &&
+                scan.networks.map((n) => (
+                  <button key={n} className="small" onClick={() => joinWifi(n)}>
+                    Join {n}
+                  </button>
+                ))}
+              {scan !== null && scan !== "scanning" && !scan.ok && (
+                <span className="muted">
+                  {scan.reason === "location-off"
+                    ? "Turn on Windows Location services so the app can see Wi-Fi networks"
+                    : (scan.message ?? "Could not look for Wi-Fi networks")}
+                </span>
+              )}
+              {joinMsg && <span className="muted">{joinMsg}</span>}
+            </div>
+          )}
           <div className="label">LOG</div>
           <ul className="log">
             {snap.log.map((entry, i) => (
-              <li key={`${snap.log.length - i}:${entry.text}`}>{entry.text}</li>
+              <li key={`${snap.log.length - i}:${entry.time}:${entry.text}`}>
+                <span className="time">{entry.time}</span> {entry.text}
+              </li>
             ))}
           </ul>
+          {snap.hint && <div className="amber">{snap.hint}</div>}
+        </section>
+        <section className="heightbar" aria-label="Height">
+          <div className="label">HEIGHT</div>
+          <div className="scale">200 cm</div>
+          <div className="track">
+            <span className="tick" style={{ bottom: `${(80 / 200) * 100}%` }}>
+              <span className="tick-label">hover</span>
+            </span>
+            <svg
+              className="glyph"
+              style={{ bottom: `${vm.heightPct * 100}%` }}
+              viewBox="0 0 32 16"
+              width="32"
+              height="16"
+              aria-hidden="true"
+            >
+              <circle cx="5" cy="5" r="4" />
+              <circle cx="27" cy="5" r="4" />
+              <rect x="9" y="6" width="14" height="6" rx="2" />
+            </svg>
+          </div>
+          <div className="scale">0</div>
         </section>
         <section className="controls">
-          <button className="btn" disabled={!vm.connectEnabled} onClick={() => void window.gjallarhorn.connect()}>
-            Connect
-          </button>
+          <div className="connect-wrap">
+            <button
+              className={`btn${vm.connectedTone ? " connected" : ""}`}
+              disabled={!vm.connectEnabled}
+              onClick={() => void window.gjallarhorn.connect()}
+            >
+              {vm.connectLabel}
+            </button>
+            {vm.disconnectEnabled && (
+              <button className="link" onClick={() => void window.gjallarhorn.disconnect()}>
+                Disconnect
+              </button>
+            )}
+          </div>
           <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => void window.gjallarhorn.takeoff()}>
             Take off
           </button>

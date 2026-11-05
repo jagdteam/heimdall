@@ -84,4 +84,66 @@ describe("viewModel", () => {
     expect(sdk("degraded")).toBe("weak");
     expect(sdk("lost")).toBe("lost");
   });
+
+  it("labels the connect button", () => {
+    expect(viewModel(snap()).connectLabel).toBe("Connect");
+    expect(viewModel(snap({ phase: "connecting", basePhase: "connecting" })).connectLabel).toBe("Connecting…");
+    expect(viewModel(snap({ phase: "sdk", basePhase: "sdk" })).connectLabel).toBe("✓ Connected");
+    expect(viewModel(snap({ phase: "flying", basePhase: "flying" })).connectLabel).toBe("✓ Connected");
+  });
+
+  it("flags connected tone, disconnect and mode switch availability", () => {
+    const at = (basePhase: Phase) => viewModel(snap({ phase: basePhase, basePhase }));
+    expect(at("idle").connectedTone).toBe(false);
+    expect(at("connecting").connectedTone).toBe(false);
+    expect(at("sdk").connectedTone).toBe(true);
+    expect(at("flying").connectedTone).toBe(true);
+    expect(at("sdk").disconnectEnabled).toBe(true);
+    expect(at("flying").disconnectEnabled).toBe(false);
+    expect(at("idle").disconnectEnabled).toBe(false);
+    expect(at("idle").modeEnabled).toBe(true);
+    expect(at("connecting").modeEnabled).toBe(false);
+    expect(at("sdk").modeEnabled).toBe(false);
+  });
+
+  it("labels the mode", () => {
+    expect(viewModel(snap({ mode: "pretend" })).modeLabel).toBe("PRETEND DRONE");
+    expect(viewModel(snap({ mode: "real" })).modeLabel).toBe("REAL DRONE");
+  });
+
+  it("describes the Wi-Fi", () => {
+    const wifi = (mode: Snapshot["mode"], w: Partial<Snapshot["wifi"]>) =>
+      viewModel(snap({ mode, wifi: { supported: true, connected: false, ssid: null, onTello: false, ...w } }));
+    const pretend = wifi("pretend", {});
+    expect(pretend.wifiText).toBe("Wi-Fi: not needed (pretend drone)");
+    expect(pretend.wifiTone).toBe("neutral");
+    const unsupported = wifi("real", { supported: false });
+    expect(unsupported.wifiText).toBe("Wi-Fi: unknown on this system");
+    expect(unsupported.wifiTone).toBe("neutral");
+    const tello = wifi("real", { connected: true, ssid: "TELLO-5A2B1C", onTello: true });
+    expect(tello.wifiText).toBe("Wi-Fi: TELLO-5A2B1C ✓");
+    expect(tello.wifiTone).toBe("good");
+    const other = wifi("real", { connected: true, ssid: "HomeNet" });
+    expect(other.wifiText).toBe("Wi-Fi: HomeNet (not the drone)");
+    expect(other.wifiTone).toBe("bad");
+    const none = wifi("real", {});
+    expect(none.wifiText).toBe("Wi-Fi: not connected");
+    expect(none.wifiTone).toBe("bad");
+  });
+
+  it("shows the join button only for real, supported, off-Tello, idle", () => {
+    const w = { supported: true, connected: false, ssid: null, onTello: false };
+    expect(viewModel(snap({ mode: "real", wifi: w })).showJoinWifi).toBe(true);
+    expect(viewModel(snap({ mode: "pretend", wifi: w })).showJoinWifi).toBe(false);
+    expect(viewModel(snap({ mode: "real", wifi: { ...w, supported: false } })).showJoinWifi).toBe(false);
+    expect(viewModel(snap({ mode: "real", wifi: { ...w, onTello: true } })).showJoinWifi).toBe(false);
+    expect(viewModel(snap({ mode: "real", wifi: w, phase: "sdk", basePhase: "sdk" })).showJoinWifi).toBe(false);
+  });
+
+  it("computes the height fraction, clamped to 0..200 cm", () => {
+    expect(viewModel(snap()).heightPct).toBe(0);
+    expect(viewModel(snap({ heightCm: 80 })).heightPct).toBe(0.4);
+    expect(viewModel(snap({ heightCm: 500 })).heightPct).toBe(1);
+    expect(viewModel(snap({ heightCm: -5 })).heightPct).toBe(0);
+  });
 });
