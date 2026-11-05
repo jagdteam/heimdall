@@ -83,6 +83,20 @@ test_code_passwords_blocked() {
     "node.cpp:3: password-literal"
 }
 
+# A Python annotated default is a literal too: name: type = "value" with a plain,
+# Optional, or union type, also as a def parameter, and the value is masked whole.
+# Line 2's masked text is not asserted: written here with its quotes, it would
+# itself be an annotated default, and the pre-commit hook would refuse this file.
+test_annotated_defaults_blocked() {
+  add_file settings.py "mqtt_password: str = \"$(fake_password)\"" \
+    "password: Optional[str] = '$(fake_password)'" "password: str | None = \"$(fake_password)\"" \
+    "def connect(host: str, password: str = \"$(fake_password)\") -> None:"
+  expect_blocked password-literal "settings.py:1: password-literal: mqtt_password: str = \"****\"" \
+    "settings.py:2: password-literal" \
+    "settings.py:3: password-literal: password: str | None = \"****\"" \
+    "settings.py:4: password-literal: def connect(host: str, password: str = \"****\") -> None:"
+}
+
 # A long base64 or hex value given to a KEY name is blocked.
 test_long_key_blocked() {
   add_file signing.env "SIGNING_KEY=$(fake_long_value)"
@@ -116,18 +130,21 @@ test_placeholders_allowed() {
     "  - MQTT_PASSWORD=change-me"
   add_file wifi.h "#define WIFI_PASSWORD \"change-me\"" \
     "const char* MQTT_PASSWORD = \" REPLACE_ME \";" "char wifi_password[] = \"change-me\";"
+  add_file settings.py "mqtt_password: str = \"change-me\""
   expect_allowed
 }
 
 # References to values kept elsewhere pass: $VAR and ${VAR}, and unquoted code.
 # In code, name: value is a type or an expression, so the YAML form only
-# applies to .yml and .yaml files.
+# applies to .yml and .yaml files. A Python type with no default, or with a
+# default that is not a quoted literal, passes too.
 test_references_allowed() {
   add_file app.env "MQTT_PASSWORD=\${MQTT_PASSWORD}" "INFLUXDB_TOKEN=\$INFLUX_TOKEN"
   add_file compose.yml "  password: \${MQTT_PASSWORD}" "  token: \"\${INFLUXDB_TOKEN}\"" \
     "      - GF_SECURITY_ADMIN_PASSWORD=\${GRAFANA_ADMIN_PASSWORD}"
   add_file server.py "password = os.environ[\"MQTT_PASSWORD\"]" "token = cfg.password" \
-    "    mqtt_password: str"
+    "    mqtt_password: str" "password: str = os.environ[\"MQTT_PASSWORD\"]" \
+    "token: Optional[str] = None"
   add_file app.js "  password: cfg.password,"
   expect_allowed
 }
