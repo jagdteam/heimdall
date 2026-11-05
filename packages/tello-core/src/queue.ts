@@ -29,8 +29,8 @@ export class CommandQueue {
   private readonly normal: Item[] = [];
   private readonly priority: Item[] = [];
   private current: Item | null = null;
-  private timeoutTimer: number | undefined;
-  private gapTimer: number | undefined;
+  private timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  private gapTimer: ReturnType<typeof setTimeout> | undefined;
   private gapUntil = 0;
   private disposed = false;
 
