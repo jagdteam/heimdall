@@ -4,6 +4,7 @@ import type { Snapshot } from "../main/controller";
 contextBridge.exposeInMainWorld("gjallarhorn", {
   connect: () => ipcRenderer.invoke("gj:connect"),
   takeoff: () => ipcRenderer.invoke("gj:takeoff"),
+  hop: () => ipcRenderer.invoke("gj:hop"),
   land: () => ipcRenderer.invoke("gj:land"),
   emergency: () => ipcRenderer.invoke("gj:emergency"),
   setMode: (mode: "pretend" | "real") => ipcRenderer.invoke("gj:setMode", mode),

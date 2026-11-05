@@ -6,6 +6,7 @@ import type { JoinResult, ScanResult } from "../main/wifi-types";
 export interface GjallarhornApi {
   connect(): Promise<CommandResult>;
   takeoff(): Promise<CommandResult>;
+  hop(): Promise<CommandResult>;
   land(): Promise<CommandResult>;
   emergency(): Promise<CommandResult>;
   setMode(mode: DroneMode): Promise<ActionResult>;

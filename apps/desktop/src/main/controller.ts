@@ -50,6 +50,8 @@ export interface Snapshot {
   alert: string | null;
   /** Path of the newest flight log file (kept after the session ends); null before the first session. */
   logPath: string | null;
+  /** The newest action still waiting for the drone's answer; null when none. sinceMs is Date.now() at enqueue. */
+  pending: { command: string; sinceMs: number } | null;
 }
 
 export interface ControllerOptions {
@@ -79,6 +81,8 @@ const NO_STATE_HINT_PRETEND = "Connected, but the pretend drone sends no status.
 const TIMEOUT_HINT =
   "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
 
+const LAND_WHILE_TAKEOFF_HINT =
+  "Still taking off: the drone lands as soon as its takeoff finishes (a few seconds). Hold Emergency to stop the motors now.";
 const NO_REPLY_HINT =
   "The drone is sending status but not answering commands. Turn the drone off and on, rejoin its Wi-Fi, then Connect.";
 
@@ -114,6 +118,10 @@ export class FlightController {
   private recording = false;
   private lastHint: string | null = null;
   private lastAlert: string | null = null;
+  /** Actions waiting for the drone, oldest first. */
+  private pending: Array<{ command: string; sinceMs: number }> = [];
+  /** Identifies the running hop test while its takeoff is pending; null otherwise. */
+  private hopToken: object | null = null;
 
   constructor(
     private readonly opts: ControllerOptions,
@@ -140,6 +148,7 @@ export class FlightController {
       nonStandardIp: this.opts.targets.real.droneIp !== STANDARD_IP,
       alert: this.alert,
       logPath: this.opts.recorder?.path ?? null,
+      pending: this.pending.length > 0 ? { ...this.pending[this.pending.length - 1]! } : null,
     };
   }
 
@@ -202,11 +211,33 @@ export class FlightController {
     return this.act("takeoff", (s) => s.takeoff());
   }
 
+  /** Take off, then land as soon as the takeoff is acknowledged. A manual land or emergency cancels the landing step. */
+  async hop(): Promise<CommandResult> {
+    const s = this.session;
+    if (!s || s.basePhase !== "sdk" || s.link === "lost" || (this.latest?.h ?? 0) > 0) {
+      return { ok: false, reason: "error", reply: "takeoff not allowed now" };
+    }
+    this.addLog("Hop test: take off, then land as soon as the drone is ready");
+    const token = {};
+    this.hopToken = token;
+    const r = await this.takeoff();
+    if (this.hopToken !== token) return r;
+    this.hopToken = null;
+    if (!r.ok) return r;
+    return this.land();
+  }
+
   land(): Promise<CommandResult> {
+    this.hopToken = null;
+    if (this.session?.basePhase === "takingoff") {
+      this.hint = LAND_WHILE_TAKEOFF_HINT;
+      this.emit();
+    }
     return this.act("land", (s) => s.land());
   }
 
   emergency(): Promise<CommandResult> {
+    this.hopToken = null;
     return this.act("emergency", (s) => s.emergency());
   }
 
@@ -383,9 +414,16 @@ export class FlightController {
   private async act(text: string, run: (s: TelloSession) => Promise<CommandResult>): Promise<CommandResult> {
     const s = this.session;
     if (!s) return { ok: false, reason: "error", reply: "not connected" };
-    this.addLog(COMMAND_NAMES[text] ?? text);
     const startedAt = Date.now();
-    const r = await run(s);
+    const entry = { command: text, sinceMs: startedAt };
+    this.pending.push(entry);
+    this.addLog(COMMAND_NAMES[text] ?? text);
+    let r: CommandResult;
+    try {
+      r = await run(s);
+    } finally {
+      this.pending = this.pending.filter((p) => p !== entry);
+    }
     const result: { type: "result"; command: string; ok: boolean; reason?: string; reply?: string; latencyMs: number } = {
       type: "result",
       command: text,
@@ -405,8 +443,10 @@ export class FlightController {
             : `LAND FAILED: ${why}. Press Land again.`;
       }
     }
+    if (text === "land" && this.hint === LAND_WHILE_TAKEOFF_HINT) this.hint = null;
     if (r.ok) {
-      this.hint = null;
+      // The takeoff's own ok must not wipe the "landing after takeoff" warning; the land result does.
+      if (this.hint !== LAND_WHILE_TAKEOFF_HINT) this.hint = null;
       this.addLog("Drone said ok");
     } else if (r.reason === "timeout") {
       if (text === "command" && this.mode === "real") {

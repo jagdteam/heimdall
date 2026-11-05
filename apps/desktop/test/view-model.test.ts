@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Phase } from "@gjallarhorn/tello-core";
 import type { Snapshot } from "../src/main/controller";
-import { viewModel } from "../src/renderer/view-model";
+import { pendingText, viewModel } from "../src/renderer/view-model";
 
 const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   phase: "idle",
@@ -18,6 +18,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   nonStandardIp: false,
   alert: null,
   logPath: null,
+  pending: null,
   ...o,
 });
 
@@ -184,5 +185,30 @@ describe("viewModel", () => {
     expect(viewModel(snap({ heightCm: 80 })).heightPct).toBe(0.4);
     expect(viewModel(snap({ heightCm: 500 })).heightPct).toBe(1);
     expect(viewModel(snap({ heightCm: -5 })).heightPct).toBe(0);
+  });
+});
+
+describe("pendingText", () => {
+  it("is null when nothing is pending", () => {
+    expect(pendingText(null, 5000)).toBeNull();
+  });
+
+  it("names the action and shows seconds with one decimal", () => {
+    expect(pendingText({ command: "takeoff", sinceMs: 1000 }, 3400)).toEqual({
+      text: "Waiting for the drone: Take off… 2.4 s",
+      amber: false,
+    });
+    expect(pendingText({ command: "command", sinceMs: 0 }, 0)?.text).toBe("Waiting for the drone: Connect… 0.0 s");
+    expect(pendingText({ command: "land", sinceMs: 0 }, 100)?.text).toBe("Waiting for the drone: Land… 0.1 s");
+    expect(pendingText({ command: "emergency", sinceMs: 0 }, 1250)?.text).toBe("Waiting for the drone: Emergency stop… 1.3 s");
+  });
+
+  it("turns amber only after 3 s", () => {
+    expect(pendingText({ command: "land", sinceMs: 0 }, 3000)?.amber).toBe(false);
+    expect(pendingText({ command: "land", sinceMs: 0 }, 3001)?.amber).toBe(true);
+  });
+
+  it("never shows negative time", () => {
+    expect(pendingText({ command: "land", sinceMs: 500 }, 400)?.text).toBe("Waiting for the drone: Land… 0.0 s");
   });
 });

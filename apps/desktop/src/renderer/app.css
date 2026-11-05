@@ -345,6 +345,15 @@ body {
   font-size: 14px;
 }
 
+.waiting {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
 .heightbar {
   background: var(--panel);
   border: 1px solid var(--line);

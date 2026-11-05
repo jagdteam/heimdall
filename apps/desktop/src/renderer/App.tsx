@@ -13,7 +13,7 @@ import {
 } from "./flight-input";
 import type { UiAction, UiSource } from "../main/flight-types";
 import type { ScanResult } from "../main/wifi-types";
-import { viewModel } from "./view-model";
+import { pendingText, viewModel } from "./view-model";
 
 const INITIAL: Snapshot = {
   phase: "idle",
@@ -30,6 +30,7 @@ const INITIAL: Snapshot = {
   nonStandardIp: false,
   alert: null,
   logPath: null,
+  pending: null,
 };
 
 /** Run an IPC call; log a failure instead of dropping it silently. */
@@ -50,6 +51,17 @@ export function App() {
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
   const [hasLogs, setHasLogs] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const waiting = pendingText(snap.pending, nowMs);
+  const hasPending = snap.pending !== null;
+
+  // Tick every 100 ms, only while an action waits for the drone.
+  useEffect(() => {
+    if (!hasPending) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 100);
+    return () => clearInterval(id);
+  }, [hasPending]);
 
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
@@ -280,6 +292,7 @@ export function App() {
               {reportMsg && <span className="muted"> {reportMsg}</span>}
             </div>
           )}
+          {waiting && <div className={waiting.amber ? "amber" : "waiting"}>{waiting.text}</div>}
           {snap.hint && <div className="amber">{snap.hint}</div>}
         </section>
         <section className="heightbar" aria-label="Height">
@@ -333,6 +346,12 @@ export function App() {
               report("takeoff", window.gjallarhorn.takeoff());
             }}>
             Take off
+          </button>
+          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => {
+              ui("hop", "button");
+              report("hop", window.gjallarhorn.hop());
+            }}>
+            Hop test
           </button>
           <button className="btn accent" disabled={!vm.landEnabled} onClick={() => {
               ui("land", "button");

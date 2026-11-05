@@ -89,6 +89,7 @@ function createWindow(): void {
 
 handle("gj:connect", () => controller.connect());
 handle("gj:takeoff", () => controller.takeoff());
+handle("gj:hop", () => controller.hop());
 handle("gj:land", () => controller.land());
 handle("gj:emergency", () => controller.emergency());
 handle("gj:snapshot", () => controller.snapshot());

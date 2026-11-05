@@ -63,6 +63,30 @@ function wifi(s: Snapshot): { text: string; tone: StageTone } {
   return { text: "Wi-Fi: not connected", tone: "bad" };
 }
 
+const PENDING_NAMES: Record<string, string> = {
+  command: "Connect",
+  takeoff: "Take off",
+  land: "Land",
+  emergency: "Emergency stop",
+  hop: "Hop test",
+};
+
+const PENDING_AMBER_MS = 3000;
+
+/** The "Waiting for the drone" line for a pending action, or null when nothing is pending. */
+export function pendingText(
+  pending: Snapshot["pending"],
+  nowMs: number,
+): { text: string; amber: boolean } | null {
+  if (!pending) return null;
+  const ms = Math.max(0, nowMs - pending.sinceMs);
+  const name = PENDING_NAMES[pending.command] ?? pending.command;
+  return {
+    text: `Waiting for the drone: ${name}… ${(ms / 1000).toFixed(1)} s`,
+    amber: ms > PENDING_AMBER_MS,
+  };
+}
+
 export function viewModel(s: Snapshot): ViewModel {
   const base = s.basePhase;
   const w = wifi(s);
