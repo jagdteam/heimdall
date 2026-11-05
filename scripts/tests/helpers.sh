@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Shared harness for test-check-no-secrets.sh and test-hooks.sh, which both
-# source this file: fake secret builders, a fresh git repo per test, ways to
+# Shared harness for every test-*.sh file in this folder, which each source
+# this file: fake secret builders, a fresh git repo per test, ways to
 # run the checker, the assertions, and the runner. Plain bash 3.2, no test framework.
 
 # The checker lives one folder up from this file.

@@ -31,11 +31,10 @@ Placeholders that pass: an empty value, anything inside `<` and `>`, `change-me`
 ## Tests
 
 ```
-bash scripts/tests/test-check-no-secrets.sh
-bash scripts/tests/test-hooks.sh
+for test_file in scripts/tests/test-*.sh; do bash "$test_file"; done
 ```
 
-The first tests the checker's rules and modes; the second runs real commits and pushes through the hooks. Each prints `ok` or `FAIL` per test and exits 0 only when all pass. Every test runs in a throwaway git repo, and every fake secret is glued together from pieces at runtime, so no committed line looks like one. `tests/helpers.sh` is the shared harness. All of it is plain bash, written for macOS bash 3.2 and Git for Windows bash; CI runs it on Ubuntu.
+The loop runs every test file in `tests/`, so a new one is never skipped; CI runs the same loop. `test-check-no-secrets-rules.sh` tests the checker's rules and literal forms, `test-check-no-secrets-modes.sh` its modes, output, and edge cases, and `test-hooks.sh` runs real commits and pushes through the hooks. Each file prints `ok` or `FAIL` per test and exits 0 only when all pass. Every test runs in a throwaway git repo, and every fake secret is glued together from pieces at runtime, so no committed line looks like one. `tests/helpers.sh` is the shared harness. All of it is plain bash, written for macOS bash 3.2 and Git for Windows bash; CI runs it on Ubuntu.
 
 CI also lints every script with shellcheck 0.11.0. To run the same lint locally:
 

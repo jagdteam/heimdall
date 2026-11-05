@@ -58,11 +58,10 @@ You need git and bash (on Windows, the bash that comes with Git for Windows). Th
 
    Leave `NODE_PUBLIC_KEY_PATH` in `.env` as it is for now. The node's public key file is exported from the ATECC608A in step 4, which adds the procedure.
 
-4. Run the secret check's tests. Each prints `ok <test name>` per test and exits 0 when all pass:
+4. Run every test file. Each test prints `ok <test name>` when it passes, or `FAIL <test name>` and the reason when it does not:
 
    ```
-   bash scripts/tests/test-check-no-secrets.sh
-   bash scripts/tests/test-hooks.sh
+   for test_file in scripts/tests/test-*.sh; do bash "$test_file"; done
    ```
 
 ## Running it

@@ -15,9 +15,15 @@ git config core.hooksPath .githooks
 The scaffold (step 1) was committed straight to `main`. From then on, nothing is pushed straight to `main`:
 
 1. Branch from an up-to-date `main`. Name the branch `<handle>/<short-topic>`, where the handle is your short name (giuseppi, andrew, or johnny), for example `andrew/bmp280-read`.
-2. Commit on the branch, push it, and open a pull request into `main`. Fill in the template.
-3. One teammate reviews and approves before the merge.
-4. Merge with a merge commit. Never squash: the course grades each person's git history and forbids squashing a teammate's work.
+2. Commit on the branch. Before each push, run every test file and fix any `FAIL`:
+
+   ```
+   for test_file in scripts/tests/test-*.sh; do bash "$test_file"; done
+   ```
+
+3. Push the branch and open a pull request into `main`. Fill in the template.
+4. One teammate reviews and approves before the merge.
+5. Merge with a merge commit. Never squash: the course grades each person's git history and forbids squashing a teammate's work.
 
 On the GitHub free plan, a private repo cannot require an approval or block a direct push to `main`, so this flow is a team rule that each of us keeps.
 
