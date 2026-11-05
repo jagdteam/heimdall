@@ -19,6 +19,7 @@ export interface ViewModel {
   disconnectEnabled: boolean;
   modeEnabled: boolean;
   modeLabel: string;
+  showCustomIp: boolean;
   wifiText: string;
   wifiTone: StageTone;
   showJoinWifi: boolean;
@@ -82,6 +83,7 @@ export function viewModel(s: Snapshot): ViewModel {
     connectedTone: base !== "idle" && base !== "connecting",
     disconnectEnabled: base === "sdk",
     modeEnabled: base === "idle",
+    showCustomIp: s.nonStandardIp,
     modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",
     wifiText: w.text,
     wifiTone: w.tone,

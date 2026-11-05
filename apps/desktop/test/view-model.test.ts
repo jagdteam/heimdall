@@ -15,6 +15,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   wifi: { supported: false, connected: false, ssid: null, onTello: false },
   hint: null,
   stale: false,
+  nonStandardIp: false,
   ...o,
 });
 
@@ -140,6 +141,11 @@ describe("viewModel", () => {
   it("labels the mode", () => {
     expect(viewModel(snap({ mode: "pretend" })).modeLabel).toBe("PRETEND DRONE");
     expect(viewModel(snap({ mode: "real" })).modeLabel).toBe("REAL DRONE");
+  });
+
+  it("shows the custom IP chip only for a non-standard real IP", () => {
+    expect(viewModel(snap()).showCustomIp).toBe(false);
+    expect(viewModel(snap({ nonStandardIp: true })).showCustomIp).toBe(true);
   });
 
   it("describes the Wi-Fi", () => {

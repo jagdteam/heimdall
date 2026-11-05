@@ -244,6 +244,9 @@ body {
 .chip.mode-real {
   background: #ea580c;
 }
+.chip.custom-ip {
+  background: var(--bad);
+}
 
 .seg {
   display: inline-flex;

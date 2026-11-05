@@ -26,6 +26,7 @@ const INITIAL: Snapshot = {
   wifi: { supported: false, connected: false, ssid: null, onTello: false },
   hint: null,
   stale: false,
+  nonStandardIp: false,
 };
 
 export function App() {
@@ -112,6 +113,7 @@ export function App() {
       <header className="topbar">
         <span className="brand">Gjallarhorn</span>
         <span className={`chip mode-${snap.mode}`}>{vm.modeLabel}</span>
+        {vm.showCustomIp && <span className="chip custom-ip">CUSTOM IP</span>}
         <span className="seg" role="group" aria-label="Drone mode">
           <button
             className={snap.mode === "pretend" ? "on" : ""}

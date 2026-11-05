@@ -38,6 +38,8 @@ export interface Snapshot {
   hint: string | null;
   /** True while the link is lost: battery and height are the last values we saw. */
   stale: boolean;
+  /** True when the real drone target is not the standard Tello IP. */
+  nonStandardIp: boolean;
 }
 
 export interface ControllerOptions {
@@ -46,11 +48,18 @@ export interface ControllerOptions {
   createTransport: (t: DroneTarget) => Promise<UdpTransport>;
   /** Ports come from the target. */
   session?: Omit<SessionOptions, "commandPort" | "statePort">;
+  /** How long to wait for the first status message after connecting. Default 3000. */
+  noStateHintMs?: number;
 }
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
 const MAX_LOG = 8;
+const STANDARD_IP = "192.168.10.1";
+const LAND_WAIT_MS = 25_000;
+const NO_STATE_HINT_REAL =
+  "Connected, but no status messages from the drone. Check Windows Firewall allows Gjallarhorn on Public networks.";
+const NO_STATE_HINT_PRETEND = "Connected, but the pretend drone sends no status. Is fake-tello on the right ports?";
 const TIMEOUT_HINT =
   "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
 
@@ -75,6 +84,10 @@ export class FlightController {
   private mode: DroneMode;
   private wifi: WifiStatus = { supported: false, connected: false, ssid: null, onTello: false };
   private hint: string | null = null;
+  /** Set by transport errors; kept apart so a successful command does not wipe it. */
+  private netHint: string | null = null;
+  private stateTimer: ReturnType<typeof setTimeout> | undefined;
+  private closing: Promise<void> | undefined;
   private latest: TelloState | null = null;
   private unsubs: Array<() => void> = [];
   private closed = false;
@@ -99,8 +112,9 @@ export class FlightController {
       droneIp: this.opts.targets[this.mode].droneIp,
       mode: this.mode,
       wifi: { ...this.wifi },
-      hint: this.hint,
+      hint: this.netHint ?? this.hint,
       stale: this.latest !== null && link === "lost",
+      nonStandardIp: this.opts.targets.real.droneIp !== STANDARD_IP,
     };
   }
 
@@ -126,6 +140,7 @@ export class FlightController {
     await this.discardSession();
     this.mode = mode;
     this.hint = null;
+    this.netHint = null;
     this.addLog(mode === "pretend" ? "Switched to pretend drone" : "Switched to real drone");
     return { ok: true };
   }
@@ -135,6 +150,7 @@ export class FlightController {
       return { ok: false, message: "Only on the ground" };
     }
     await this.discardSession();
+    this.netHint = null;
     this.addLog("Disconnected");
     return { ok: true };
   }
@@ -151,15 +167,55 @@ export class FlightController {
     return this.act("emergency", (s) => s.emergency());
   }
 
+  /** True when the drone may be off the ground: flying phases, or on the ground per phase but last height above 0. */
+  isAirborne(): boolean {
+    const b = this.session?.basePhase;
+    if (b === "takingoff" || b === "flying" || b === "landing") return true;
+    return b === "sdk" && (this.latest?.h ?? 0) > 0;
+  }
+
+  /**
+   * Land first if the drone may be airborne, wait until it reports the ground (or maxWaitMs),
+   * then close. On the ground it just closes.
+   */
+  closeSafely(maxWaitMs: number = LAND_WAIT_MS): Promise<void> {
+    if (this.closing) return this.closing;
+    this.closing = this.doCloseSafely(maxWaitMs);
+    return this.closing;
+  }
+
+  private async doCloseSafely(maxWaitMs: number): Promise<void> {
+    if (this.isAirborne()) {
+      this.addLog("Landing before closing");
+      void this.land();
+      const deadline = Date.now() + maxWaitMs;
+      while (Date.now() < deadline && !this.onTheGround()) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+    await this.close();
+  }
+
+  private onTheGround(): boolean {
+    return this.session?.basePhase === "sdk" && (this.latest?.h ?? 0) === 0;
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.clearStateTimer();
     for (const u of this.unsubs) u();
     this.unsubs = [];
     await this.session?.close();
   }
 
+  private clearStateTimer(): void {
+    if (this.stateTimer !== undefined) clearTimeout(this.stateTimer);
+    this.stateTimer = undefined;
+  }
+
   private async discardSession(): Promise<void> {
+    this.clearStateTimer();
     const session = this.session;
     for (const u of this.unsubs) u();
     this.unsubs = [];
@@ -179,6 +235,14 @@ export class FlightController {
         this.addLog(`Connection failed: ${message}`);
         return { ok: false, reason: "send-failed", reply: message };
       }
+      if (this.closed) {
+        await transport.close().catch(() => {});
+        return { ok: false, reason: "cancelled" };
+      }
+      if ("onError" in transport && typeof transport.onError === "function") {
+        const onError = transport.onError as (h: (e: Error) => void) => () => void;
+        this.unsubs.push(onError.call(transport, (err) => this.transportError(err)));
+      }
       const session = new TelloSession(transport, {
         ...this.opts.session,
         commandPort: target.commandPort,
@@ -190,12 +254,34 @@ export class FlightController {
         session.on("link", () => this.emit()),
         session.on("state", (st) => {
           this.latest = st;
+          if (this.hint === NO_STATE_HINT_REAL || this.hint === NO_STATE_HINT_PRETEND) this.hint = null;
           this.emit();
         }),
       );
     }
     const session = this.session;
-    return this.act("command", () => session.connect());
+    const r = await this.act("command", () => session.connect());
+    if (r.ok) this.watchForState(session);
+    return r;
+  }
+
+  private watchForState(session: TelloSession): void {
+    this.clearStateTimer();
+    this.stateTimer = setTimeout(() => {
+      this.stateTimer = undefined;
+      if (this.session !== session || this.latest !== null || this.netHint !== null) return;
+      this.hint = this.mode === "real" ? NO_STATE_HINT_REAL : NO_STATE_HINT_PRETEND;
+      this.emit();
+    }, this.opts.noStateHintMs ?? 3000);
+  }
+
+  private transportError(err: Error): void {
+    const code = (err as { code?: string }).code;
+    this.netHint =
+      code === "EADDRINUSE"
+        ? `Could not open the drone status port (${err.message}). Is another Gjallarhorn or fake-tello running?`
+        : `Network error: ${err.message}`;
+    this.addLog(`Network error: ${err.message}`);
   }
 
   private async act(text: string, run: (s: TelloSession) => Promise<CommandResult>): Promise<CommandResult> {
