@@ -12,6 +12,7 @@ describe("FlightController landing before close and telemetry hint", () => {
 
   async function setup(mode: DroneMode = "pretend", noStateHintMs = 200) {
     fake = await startFakeTello({
+      emergencyReply: true,
       host: "127.0.0.1",
       commandPort: 0,
       stateTargetPort: STATE_PORT,

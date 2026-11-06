@@ -13,6 +13,7 @@ describe("FlightController hop test, takeoff-land warning and pending", () => {
 
   async function setup() {
     fake = await startFakeTello({
+      emergencyReply: true,
       host: "127.0.0.1",
       commandPort: 0,
       stateTargetPort: STATE_PORT,

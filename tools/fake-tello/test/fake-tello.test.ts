@@ -37,7 +37,7 @@ describe("fake-tello", () => {
   let fake: FakeTello;
   let c: Client;
   const delays = { takeoffDelayMs: 60, landDelayMs: 60, moveDelayMs: 30, stateIntervalMs: 20 };
-  async function setup(extra: { realBusy?: boolean } = {}) {
+  async function setup(extra: { realBusy?: boolean; emergencyReply?: boolean } = {}) {
     const state = await bind();
     const cmd = await bind();
     fake = await startFakeTello({ commandPort: 0, stateTargetPort: state.address().port, ...delays, ...extra });
@@ -87,7 +87,7 @@ describe("fake-tello", () => {
   });
 
   it("emergency cancels a pending land", async () => {
-    await setup();
+    await setup({ emergencyReply: true });
     c.send("command");
     await c.waitReplies(1);
     c.send("takeoff");
@@ -146,7 +146,7 @@ describe("fake-tello", () => {
   });
 
   it("realBusy (default): emergency during takeoff is answered and ends the takeoff", async () => {
-    await setup();
+    await setup({ emergencyReply: true });
     c.send("command");
     await c.waitReplies(1);
     c.send("takeoff");
@@ -198,6 +198,53 @@ describe("fake-tello", () => {
     fake.setStateEnabled(true);
     await wait(80);
     expect(c.states.length).toBeGreaterThan(n);
+  });
+
+  it("emergency sends no reply by default but stops the motors: time freezes, tof 10", async () => {
+    await setup();
+    c.send("command");
+    await c.waitReplies(1);
+    c.send("takeoff");
+    await c.waitReplies(2);
+    c.send("emergency");
+    await wait(100);
+    expect(c.replies).toEqual(["ok", "ok"]);
+    expect(fake.flying).toBe(false);
+    expect(c.states.at(-1)).toContain("tof:10;");
+    const frozen = fake.motorSeconds;
+    await wait(1100);
+    expect(fake.motorSeconds).toBe(frozen);
+    expect(c.states.at(-1)).toContain(`time:${frozen};`);
+  });
+
+  it("state time counts motor-on seconds while the motors run", async () => {
+    await setup();
+    c.send("command");
+    await c.waitReplies(1);
+    expect(c.states.at(-1) ?? "").not.toContain("time:1;");
+    c.send("takeoff");
+    await c.waitReplies(2);
+    await wait(1100);
+    expect(fake.motorSeconds).toBeGreaterThanOrEqual(1);
+    expect(c.states.at(-1)).toContain(`time:${fake.motorSeconds};`);
+  });
+
+  it("crash() stops the motors, tof 10, and answers nothing pending", async () => {
+    await setup();
+    c.send("command");
+    await c.waitReplies(1);
+    c.send("takeoff");
+    await c.waitReplies(2);
+    c.send("land");
+    await wait(10);
+    fake.crash();
+    await wait(150);
+    expect(c.replies).toEqual(["ok", "ok"]);
+    expect(fake.flying).toBe(false);
+    expect(c.states.at(-1)).toContain("tof:10;");
+    const frozen = fake.motorSeconds;
+    await wait(1100);
+    expect(fake.motorSeconds).toBe(frozen);
   });
 });
 

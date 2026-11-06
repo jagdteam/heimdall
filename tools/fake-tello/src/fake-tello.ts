@@ -22,6 +22,11 @@ export interface FakeTelloOptions {
    * "ok" is never sent either. false: a busy drone answers "error" instead.
    */
   realBusy?: boolean;
+  /**
+   * Default false, like the latest real observation: "emergency" stops the motors and the drone
+   * sends NO reply. true: reply "ok" (seen on 2026-11-05).
+   */
+  emergencyReply?: boolean;
   /** Raw H.264 Annex-B file replayed (looped) after "streamon". No video if unset. */
   videoFile?: string;
   /** Client port video datagrams go to; default 11111. */
@@ -39,6 +44,10 @@ export interface FakeTello {
   readonly flying: boolean;
   /** false = stop sending state (simulates link loss). */
   setStateEnabled(on: boolean): void;
+  /** Test hook: the drone hits something. Motors stop, tof reads 10, h goes nonsense, nothing pending is answered. */
+  crash(): void;
+  /** Motor-on seconds, as in the state `time` field. */
+  readonly motorSeconds: number;
   close(): Promise<void>;
 }
 
@@ -87,6 +96,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   const landDelayMs = opts.landDelayMs ?? 1500;
   const moveDelayMs = opts.moveDelayMs ?? 500;
   const realBusy = opts.realBusy ?? true;
+  const emergencyReply = opts.emergencyReply ?? false;
   const videoTargetPort = opts.videoTargetPort ?? 11111;
   const videoFps = opts.videoFps ?? 30;
   const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
@@ -110,6 +120,10 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   /** A command arrived during the running takeoff, so its "ok" is dropped. */
   let takeoffSpoiled = false;
   let closed = false;
+  /** Motors run from takeoff start until land, emergency or crash. `time` counts their seconds. */
+  let motorsSince: number | null = null;
+  let motorMs = 0;
+  let crashed = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   let stateTimer: ReturnType<typeof setInterval> | undefined;
   let stateAddress = host;
@@ -133,15 +147,24 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
     videoTimer = undefined;
   };
 
+  const motorsOn = () => {
+    if (motorsSince === null) motorsSince = Date.now();
+  };
+  const motorsOff = () => {
+    if (motorsSince !== null) motorMs += Date.now() - motorsSince;
+    motorsSince = null;
+  };
+  const motorSeconds = () => Math.floor((motorMs + (motorsSince === null ? 0 : Date.now() - motorsSince)) / 1000);
+
   const reply = (text: string, port: number, address: string) => {
     if (closed) return;
     sock.send(text, port, address);
   };
 
   const stateText = () => {
-    const h = flying ? 80 : 0;
+    const h = flying ? 80 : crashed ? -90 : 0;
     const tof = flying ? 90 : 10;
-    return `pitch:0;roll:0;yaw:0;vgx:0;vgy:0;vgz:0;templ:83;temph:85;tof:${tof};h:${h};bat:87;baro:-60.08;time:0;agx:0.00;agy:0.00;agz:-1000.00;\r\n`;
+    return `pitch:0;roll:0;yaw:0;vgx:0;vgy:0;vgz:0;templ:83;temph:85;tof:${tof};h:${h};bat:87;baro:-60.08;time:${motorSeconds()};agx:0.00;agy:0.00;agz:-1000.00;\r\n`;
   };
 
   const startState = (address: string) => {
@@ -185,13 +208,17 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
       pending = undefined;
       takeoffActive = false;
       flying = false;
-      return reply("ok", port, address);
+      motorsOff();
+      if (emergencyReply) reply("ok", port, address);
+      return;
     }
     if (busy) return reply("error", port, address);
     if (text === "takeoff") {
       if (flying) return reply("error", port, address);
       takeoffActive = true;
       takeoffSpoiled = false;
+      crashed = false;
+      motorsOn();
       return later(takeoffDelayMs, () => {
         flying = true;
         takeoffActive = false;
@@ -202,6 +229,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
       if (!flying) return reply("error", port, address);
       return later(landDelayMs, () => {
         flying = false;
+        motorsOff();
         reply("ok", port, address);
       });
     }
@@ -235,6 +263,17 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
     },
     get flying() {
       return flying;
+    },
+    get motorSeconds() {
+      return motorSeconds();
+    },
+    crash() {
+      if (pending) clearTimeout(pending);
+      pending = undefined;
+      takeoffActive = false;
+      flying = false;
+      crashed = true;
+      motorsOff();
     },
     setStateEnabled(on: boolean) {
       stateEnabled = on;

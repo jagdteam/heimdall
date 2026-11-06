@@ -36,6 +36,7 @@ const live: H[] = [];
 async function harness(o: { takeoffDelayMs?: number } = {}): Promise<H> {
   const dir = mkdtempSync(join(tmpdir(), "gj-reset-"));
   const fake = await startFakeTello({
+    emergencyReply: true,
     host: "127.0.0.1",
     commandPort: 0,
     stateTargetPort: STATE_PORT,
