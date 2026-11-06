@@ -80,6 +80,7 @@ export class StickArming {
   private ignored = new Set<string>();
   private padArmed = true;
   private rearmRequested = false;
+  private padKey: string | null | undefined = undefined;
 
   /** Treat the next flying frame like an entry into flying: ignore held keys, wait for the pad to rest. */
   rearm(): void {
@@ -91,6 +92,7 @@ export class StickArming {
     down: ReadonlySet<string>,
     axes: readonly number[] | null,
     deadzone = 0.15,
+    padKey?: string | null,
   ): { keys: Set<string>; padOk: boolean; armed: boolean } {
     if (flying && (!this.flying || this.rearmRequested)) {
       this.rearmRequested = false;
@@ -98,6 +100,11 @@ export class StickArming {
       this.padArmed = false;
     }
     this.flying = flying;
+    if (padKey !== undefined && padKey !== this.padKey) {
+      this.padKey = padKey;
+      // a pad appearing, or the chosen pad changing, mid-flight must rest before its sticks count
+      if (flying && padKey !== null) this.padArmed = false;
+    }
     if (!flying) {
       this.rearmRequested = false;
       this.ignored.clear();
@@ -142,10 +149,10 @@ export function listPads(pads: ReadonlyArray<GamepadLike | null>): PadInfo[] {
  * Which pad to use: the preferred one if still connected with the standard mapping; else the first
  * standard pad whose id mentions "xbox"; else the first standard pad; else null.
  */
-export function choosePad(list: readonly PadInfo[], preferredIndex: number | null): number | null {
+export function choosePad(list: readonly PadInfo[], preferredId: string | null): number | null {
   const std = list.filter((p) => p.connected && p.mapping === "standard");
-  if (preferredIndex !== null) {
-    const pref = std.find((p) => p.index === preferredIndex);
+  if (preferredId !== null) {
+    const pref = std.find((p) => p.id === preferredId);
     if (pref) return pref.index;
   }
   const xbox = std.find((p) => p.id.toLowerCase().includes("xbox"));

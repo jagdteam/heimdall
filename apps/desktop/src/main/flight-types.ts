@@ -8,6 +8,8 @@ export const UI_ACTIONS = [
   "land",
   "retry-land",
   "hop",
+  "hop-hold-start",
+  "hop-hold-cancel",
   "emergency",
   "emergency-hold-start",
   "emergency-hold-cancel",

@@ -27,6 +27,15 @@ import {
 import type { UiAction, UiSource } from "../main/flight-types";
 import type { ScanResult } from "../main/wifi-types";
 import { pendingText, viewModel } from "./view-model";
+import {
+  UNFOCUSED_BANNER,
+  gateSticks,
+  holdButtonKeyDown,
+  inputActive,
+  onHoldButtonDown,
+  padHoldFires,
+  showUnfocusedBanner,
+} from "./input-gate";
 
 const INITIAL: Snapshot = {
   phase: "idle",
@@ -64,22 +73,21 @@ function loadMaxPct(): number {
   return 50;
 }
 
-const PAD_KEY = "gj.padIndex";
+const PAD_KEY = "gj.padId";
 
-function loadPadIndex(): number | null {
+/** The chosen pad is remembered by its id string: indexes move around between sessions. */
+function loadPadId(): string | null {
   try {
     const raw = window.localStorage.getItem(PAD_KEY);
-    if (raw === null) return null;
-    const n = Number(raw);
-    if (Number.isInteger(n) && n >= 0) return n;
+    if (raw !== null && raw !== "") return raw;
   } catch {
     // storage unavailable: pick automatically
   }
   return null;
 }
 
-/** The pad that choosePad picked (preferred index first), plus the list of connected pads. */
-function currentPad(preferred: number | null): { pad: Gamepad | null; list: PadInfo[] } {
+/** The pad that choosePad picked (preferred id first), plus the list of connected pads. */
+function currentPad(preferred: string | null): { pad: Gamepad | null; list: PadInfo[] } {
   const pads = navigator.getGamepads?.() ?? [];
   const list = listPads(pads);
   const idx = choosePad(list, preferred);
@@ -101,7 +109,7 @@ const MAPPING: Array<[string, string, string]> = [
   ["Up / down", "Arrow up / down", "Left stick up / down"],
   ["Turn", "Arrow left / right", "Left stick left / right"],
   ["Faster", "Hold Shift", "Push the stick further"],
-  ["Take off", "Button only", "Hold A 1 s"],
+  ["Take off", "Hold the button 1 s", "Hold A 1 s"],
   ["Land", "Space", "B"],
   ["Emergency", "Hold Esc 1 s", "Hold LB + RB 1 s"],
 ];
@@ -158,7 +166,13 @@ export function App() {
   const [padList, setPadList] = useState<PadInfo[]>([]);
   const [padIndex, setPadIndex] = useState<number | null>(null);
   const [lit, setLit] = useState<boolean[]>([false, false, false, false]);
-  const preferredPad = useRef<number | null>(loadPadIndex());
+  const [active, setActive] = useState(true);
+  const [takeoffProgress, setTakeoffProgress] = useState(0);
+  const [hopProgress, setHopProgress] = useState(0);
+  const takeoffBtnRef = useRef<HTMLButtonElement>(null);
+  const hopBtnRef = useRef<HTMLButtonElement>(null);
+  const preferredPad = useRef<string | null>(loadPadId());
+  const chosenPad = useRef<{ index: number; id: string } | null>(null);
   const waiting = pendingText(snap.pending, nowMs);
   const needsTick = snap.pending !== null || snap.landSentAtMs !== null;
 
@@ -229,11 +243,50 @@ export function App() {
     [],
   );
 
+  const takeoffBtn = useMemo(
+    () =>
+      new HoldToFire({
+        onFire: () => {
+          takeoffBtnRef.current?.blur();
+          if (vmRef.current.takeoffEnabled) {
+            ui("takeoff", "pointer");
+            report("takeoff", window.gjallarhorn.takeoff());
+          }
+        },
+        onCancel: () => ui("takeoff-hold-cancel", "pointer"),
+        onProgress: setTakeoffProgress,
+      }),
+    [],
+  );
+
+  const hopBtn = useMemo(
+    () =>
+      new HoldToFire({
+        onFire: () => {
+          hopBtnRef.current?.blur();
+          if (vmRef.current.takeoffEnabled) {
+            ui("hop", "pointer");
+            report("hop", window.gjallarhorn.hop());
+          }
+        },
+        onCancel: () => ui("hop-hold-cancel", "pointer"),
+        onProgress: setHopProgress,
+      }),
+    [],
+  );
+
   const padTakeoff = useMemo(
     () =>
       new HoldToFire({
         onFire: () => {
-          if (vmRef.current.takeoffEnabled) {
+          // re-read the pad: the hold must still be physically true, not just remembered
+          const held = padHoldFires({
+            pads: navigator.getGamepads?.() ?? [],
+            chosen: chosenPad.current,
+            buttons: [0],
+            allowed: vmRef.current.takeoffEnabled,
+          });
+          if (held) {
             ui("takeoff", "gamepad");
             report("takeoff", window.gjallarhorn.takeoff());
           }
@@ -247,7 +300,13 @@ export function App() {
     () =>
       new HoldToFire({
         onFire: () => {
-          if (shouldFire(vmRef.current)) {
+          const held = padHoldFires({
+            pads: navigator.getGamepads?.() ?? [],
+            chosen: chosenPad.current,
+            buttons: [4, 5],
+            allowed: shouldFire(vmRef.current),
+          });
+          if (held) {
             ui("emergency", "gamepad");
             report("emergency", window.gjallarhorn.emergency());
           }
@@ -296,7 +355,11 @@ export function App() {
 
   useEffect(() => {
     onVmChange(vm, deps);
-  }, [vm, deps]);
+    if (!vm.takeoffEnabled) {
+      takeoffBtn.end();
+      hopBtn.end();
+    }
+  }, [vm, deps, takeoffBtn, hopBtn]);
 
   useEffect(() => {
     const kd = (e: KeyboardEvent) => {
@@ -307,16 +370,25 @@ export function App() {
       onKeyDown(e, deps);
     };
     const ku = (e: KeyboardEvent) => onKeyUp(e, deps);
-    const bl = () => onBlur(deps);
+    const bl = () => {
+      onBlur(deps);
+      takeoffBtn.end();
+      hopBtn.end();
+    };
+    const vis = () => {
+      if (document.hidden) bl();
+    };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
     window.addEventListener("blur", bl);
+    document.addEventListener("visibilitychange", vis);
     return () => {
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
       window.removeEventListener("blur", bl);
+      document.removeEventListener("visibilitychange", vis);
     };
-  }, [deps, hold]);
+  }, [deps, hold, takeoffBtn, hopBtn]);
 
   // Keyboard + gamepad sticks, polled every animation frame.
   useEffect(() => {
@@ -334,9 +406,20 @@ export function App() {
     let lastArmed = true;
     let lastEpoch = snapRef.current.stickArmEpoch;
 
+    let lastStepAt = 0;
     const clearKeys = () => {
       down.clear();
       shift = false;
+    };
+    /** Window lost focus or went hidden: pad holds end and the drone gets neutral sticks at once. */
+    const goInactive = () => {
+      clearKeys();
+      padTakeoff.end();
+      padEmergency.end();
+      sender.update(NEUTRAL);
+    };
+    const onVisibility = () => {
+      if (document.hidden) goInactive();
     };
     const kd = (e: KeyboardEvent) => {
       shift = e.shiftKey;
@@ -359,6 +442,7 @@ export function App() {
         lastListKey = key;
         setPadList(list);
       }
+      chosenPad.current = pad ? { index: pad.index, id: pad.id } : null;
       const index = pad ? pad.index : null;
       if (index !== lastIndex) {
         lastIndex = index;
@@ -368,19 +452,27 @@ export function App() {
     };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
-    window.addEventListener("blur", clearKeys);
+    window.addEventListener("blur", goInactive);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("gamepadconnected", refreshPad);
     window.addEventListener("gamepaddisconnected", refreshPad);
     refreshPad();
 
     let raf = 0;
-    const frame = () => {
+    const step = () => {
+      lastStepAt = performance.now();
+      const isActive = inputActive(document.hasFocus(), document.hidden);
+      if (!isActive && (padTakeoff.holding || padEmergency.holding) && document.hidden) {
+        padTakeoff.end();
+        padEmergency.end();
+      }
+      setActive((a) => (a === isActive ? a : isActive));
       const pad = refreshPad();
       const buttons = pad ? pad.buttons.map((b) => b.pressed) : [];
       const { pressed, released } = diffButtons(prevButtons, buttons);
       prevButtons = buttons;
       const vmNow = vmRef.current;
-      if (pressed.includes(0) && vmNow.takeoffEnabled && !padTakeoff.holding) {
+      if (pressed.includes(0) && vmNow.takeoffEnabled && !padTakeoff.holding && !document.hidden) {
         ui("takeoff-hold-start", "gamepad");
         padTakeoff.begin();
       }
@@ -389,7 +481,13 @@ export function App() {
         landNow("gamepad");
       }
       const bumpers = !!buttons[4] && !!buttons[5];
-      if (bumpers && vmNow.emergencyEnabled && !padEmergency.holding && (pressed.includes(4) || pressed.includes(5))) {
+      if (
+        bumpers &&
+        vmNow.emergencyEnabled &&
+        !padEmergency.holding &&
+        !document.hidden &&
+        (pressed.includes(4) || pressed.includes(5))
+      ) {
         ui("emergency-hold-start", "gamepad");
         padEmergency.begin();
       }
@@ -402,7 +500,7 @@ export function App() {
         lastEpoch = snapRef.current.stickArmEpoch;
         arming.rearm();
       }
-      const arm = arming.update(flying, down, pad ? pad.axes : null);
+      const arm = arming.update(flying, down, pad ? pad.axes : null, undefined, pad ? `${pad.index}:${pad.id}` : null);
       if (arm.armed !== lastArmed) {
         lastArmed = arm.armed;
         setArmed(arm.armed);
@@ -412,6 +510,7 @@ export function App() {
         pad && arm.padOk ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
       );
       if (!flying) sticks = NEUTRAL;
+      sticks = gateSticks(sticks, isActive);
       sender.update(sticks);
       // Live preview: raw input after deadzone/expo/speed limit, before the arming and flying gates.
       const rawPreview = combineSticks(
@@ -442,15 +541,24 @@ export function App() {
         lastShown = sticks;
         setShown(sticks);
       }
+    };
+    const frame = () => {
+      step();
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
+    // A hidden or covered window can pause animation frames: keep the loop (and its neutral) alive.
+    const watchdog = setInterval(() => {
+      if (performance.now() - lastStepAt > 100) step();
+    }, 100);
 
     return () => {
       cancelAnimationFrame(raf);
+      clearInterval(watchdog);
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
-      window.removeEventListener("blur", clearKeys);
+      window.removeEventListener("blur", goInactive);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("gamepadconnected", refreshPad);
       window.removeEventListener("gamepaddisconnected", refreshPad);
       padTakeoff.end();
@@ -474,9 +582,11 @@ export function App() {
   };
 
   const choosePadByUser = (index: number) => {
-    preferredPad.current = index;
+    const id = padList.find((p) => p.index === index)?.id;
+    if (id === undefined) return;
+    preferredPad.current = id;
     try {
-      window.localStorage.setItem(PAD_KEY, String(index));
+      window.localStorage.setItem(PAD_KEY, id);
     } catch {
       // storage unavailable: the choice just won't persist
     }
@@ -502,6 +612,11 @@ export function App() {
             }}>
             Dismiss
           </button>
+        </div>
+      )}
+      {showUnfocusedBanner(vm.emergencyEnabled, active) && (
+        <div className="banner" role="alert">
+          {UNFOCUSED_BANNER}
         </div>
       )}
       {vm.showLostBanner && (
@@ -670,17 +785,49 @@ export function App() {
               Probe drone
             </button>
           </div>
-          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => {
-              ui("takeoff", "button");
-              report("takeoff", window.gjallarhorn.takeoff());
-            }}>
-            Take off
+          <button
+            ref={takeoffBtnRef}
+            className="btn holdbtn"
+            disabled={!vm.takeoffEnabled}
+            onPointerDown={(e) => {
+              if (e.button === 0 && vm.takeoffEnabled && !takeoffBtn.holding) ui("takeoff-hold-start", "pointer");
+              onHoldButtonDown(e, vm.takeoffEnabled, takeoffBtn);
+            }}
+            onPointerUp={(e) => {
+              takeoffBtn.end();
+              e.currentTarget.blur();
+            }}
+            onPointerLeave={() => takeoffBtn.end()}
+            onPointerCancel={() => takeoffBtn.end()}
+            onKeyDown={holdButtonKeyDown}
+          >
+            <span className="fill" style={{ width: `${Math.round(takeoffProgress * 100)}%` }} />
+            <span className="text">
+              Take off
+              <span className="hint">hold 1 s</span>
+            </span>
           </button>
-          <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => {
-              ui("hop", "button");
-              report("hop", window.gjallarhorn.hop());
-            }}>
-            Hop test
+          <button
+            ref={hopBtnRef}
+            className="btn holdbtn"
+            disabled={!vm.takeoffEnabled}
+            onPointerDown={(e) => {
+              if (e.button === 0 && vm.takeoffEnabled && !hopBtn.holding) ui("hop-hold-start", "pointer");
+              onHoldButtonDown(e, vm.takeoffEnabled, hopBtn);
+            }}
+            onPointerUp={(e) => {
+              hopBtn.end();
+              e.currentTarget.blur();
+            }}
+            onPointerLeave={() => hopBtn.end()}
+            onPointerCancel={() => hopBtn.end()}
+            onKeyDown={holdButtonKeyDown}
+          >
+            <span className="fill" style={{ width: `${Math.round(hopProgress * 100)}%` }} />
+            <span className="text">
+              Hop test
+              <span className="hint">hold 1 s</span>
+            </span>
           </button>
           <button className="btn accent" disabled={!vm.landEnabled} onClick={() => {
               landNow("button");

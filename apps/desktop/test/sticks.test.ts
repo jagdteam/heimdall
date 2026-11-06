@@ -126,14 +126,14 @@ describe("listPads / choosePad", () => {
       { index: 3, id: "C", mapping: "", connected: true },
     ]);
   });
-  it("keeps the preferred pad if connected and standard", () => {
-    const list = listPads([pad(0, "Xbox One Controller"), pad(1, "Other")]);
-    expect(choosePad(list, 1)).toBe(1);
+  it("R9: keeps the preferred pad by id, even when its index moved", () => {
+    expect(choosePad(listPads([pad(0, "Xbox One Controller"), pad(1, "Other")]), "Other")).toBe(1);
+    expect(choosePad(listPads([pad(0, "Other"), pad(1, "Xbox One Controller")]), "Other")).toBe(0);
   });
-  it("ignores a preferred pad that is gone or not standard", () => {
+  it("R9: ignores a preferred id that is gone or not standard", () => {
     const list = listPads([pad(0, "Xbox One Controller"), pad(1, "Other", "")]);
-    expect(choosePad(list, 1)).toBe(0);
-    expect(choosePad(list, 5)).toBe(0);
+    expect(choosePad(list, "Other")).toBe(0);
+    expect(choosePad(list, "Missing")).toBe(0);
   });
   it("prefers a standard pad whose id mentions xbox, case-insensitively", () => {
     const list = listPads([pad(0, "Bigscreen Gamepad Emulation Bus"), pad(1, "XBOX Wireless Controller")]);

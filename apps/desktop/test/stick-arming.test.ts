@@ -76,4 +76,23 @@ describe("StickArming", () => {
     expect(r.armed).toBe(true);
     expect(a.update(true, keysW, rest).keys.has("KeyW")).toBe(true);
   });
+
+  it("R9: a pad appearing or changing mid-flight must rest before its sticks count", () => {
+    const a = new StickArming();
+    a.update(true, none, null, 0.15, null);
+    expect(a.update(true, none, [0.8, 0, 0, 0], 0.15, "0:Xbox").padOk).toBe(false);
+    expect(a.update(true, none, rest, 0.15, "0:Xbox").padOk).toBe(true);
+    // same pad, same key: stays armed
+    expect(a.update(true, none, [0.8, 0, 0, 0], 0.15, "0:Xbox").padOk).toBe(true);
+    // the chosen pad changes (index or id): disarmed again
+    expect(a.update(true, none, [0.8, 0, 0, 0], 0.15, "1:Xbox").padOk).toBe(false);
+    expect(a.update(true, none, rest, 0.15, "1:Xbox").padOk).toBe(true);
+    expect(a.update(true, none, [0.8, 0, 0, 0], 0.15, "1:Other").padOk).toBe(false);
+  });
+
+  it("R9: on the ground a pad change does not disarm", () => {
+    const a = new StickArming();
+    a.update(false, none, rest, 0.15, "0:Xbox");
+    expect(a.update(false, none, rest, 0.15, "1:Xbox").padOk).toBe(true);
+  });
 });
