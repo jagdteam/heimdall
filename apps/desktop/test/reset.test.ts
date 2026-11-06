@@ -395,6 +395,7 @@ describe("viewModel canReset and mayBeAirborne", () => {
     landSentAtMs: null,
     stickArmEpoch: 0,
     mayBeAirborne: false,
+    motorsDown: false,
     ...o,
   });
   const at = (phase: Phase, basePhase: Phase, mayBeAirborne = false) =>

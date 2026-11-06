@@ -97,4 +97,20 @@ describe("FlightController motor stop", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(fake.rcCount).toBe(n);
   });
+
+  it("after a crash with the link up, ground confirm is offered, clears mayBeAirborne and allows takeoff again", async () => {
+    fake.crash();
+    await vi.waitFor(() => expect(ctl.snapshot().basePhase).toBe("sdk"), { timeout: 5000 });
+    await vi.waitFor(() => expect(ctl.snapshot().motorsDown).toBe(true), { timeout: 1000 });
+    const snap = ctl.snapshot();
+    expect(snap.link).toBe("ok");
+    expect(snap.mayBeAirborne).toBe(true); // h reads nonsense after a crash, so it does not clear by itself
+    expect(viewModel(snap).showConfirmGround).toBe(true);
+    expect(viewModel(snap).takeoffEnabled).toBe(false);
+    expect(await ctl.confirmOnGround()).toEqual({ ok: true });
+    const after = ctl.snapshot();
+    expect(after.mayBeAirborne).toBe(false);
+    expect(viewModel(after).showConfirmGround).toBe(false);
+    expect(after.motorsDown).toBe(false);
+  });
 });

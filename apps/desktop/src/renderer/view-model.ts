@@ -111,7 +111,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     stageLabel: LABELS[s.phase],
     stageTone: TONES[s.phase],
     connectEnabled: base === "idle",
-    takeoffEnabled: base === "sdk" && s.link !== "lost" && !aloft,
+    takeoffEnabled: base === "sdk" && s.link !== "lost" && !aloft && !s.mayBeAirborne,
     landEnabled:
       !s.landPending &&
       (landIsRetry || base === "takingoff" || base === "flying" || (base === "sdk" && aloft) || (s.mayBeAirborne && groundish)),
@@ -127,7 +127,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     connectedTone: base !== "idle" && base !== "connecting",
     disconnectEnabled: base === "sdk" && !s.mayBeAirborne,
     canReset: resetBlock(s.phase, base, s.mayBeAirborne) === null,
-    showConfirmGround: s.mayBeAirborne && s.link === "lost",
+    showConfirmGround: s.mayBeAirborne && (s.link === "lost" || s.motorsDown),
     modeEnabled: base === "idle" && !s.mayBeAirborne,
     showCustomIp: s.nonStandardIp,
     modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",

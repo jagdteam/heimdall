@@ -263,6 +263,7 @@ export class TelloSession {
       return r;
     }
     this.landSentAt = null;
+    if (this.base !== "landing") return r; // a motor stop already moved the phase on
     if (r.ok) {
       this.setBase("sdk");
       this.rcLoop.stop();

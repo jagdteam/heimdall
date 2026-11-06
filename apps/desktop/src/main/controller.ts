@@ -62,6 +62,8 @@ export interface Snapshot {
   stickArmEpoch: number;
   /** Sticky: the drone may be off the ground (flying phases or h > 0). Cleared by a fresh h == 0 or an acknowledged land/emergency. Survives Reset. */
   mayBeAirborne: boolean;
+  /** True after the motors stopped in flight (crash or emergency) until the next takeoff or ground confirmation: the pilot may confirm the ground even with the link up. */
+  motorsDown: boolean;
 }
 
 export interface ControllerOptions {
@@ -145,6 +147,7 @@ export class FlightController {
   /** The one real (recording-wrapped) transport; outlives sessions so Reset keeps the bound command port. */
   private transport: UdpTransport | undefined;
   private mayBeAirborne = false;
+  private motorsDown = false;
   /** Consecutive fresh state packets with h == 0 seen outside the flying phases. */
   private zeroStates = 0;
   private lastErrorEventAt = 0;
@@ -202,6 +205,7 @@ export class FlightController {
       landSentAtMs: s?.landSentAtMs ?? null,
       stickArmEpoch: s?.stickArmEpoch ?? 0,
       mayBeAirborne: this.mayBeAirborne,
+      motorsDown: this.motorsDown,
     };
   }
 
@@ -315,13 +319,16 @@ export class FlightController {
   }
 
   /**
-   * Pilot override for a drone that cannot report: only while mayBeAirborne is set and the link is lost.
+   * Pilot override for a drone that cannot report: only while mayBeAirborne is set and the link is lost, or the motors stopped in flight.
    * The renderer records the "confirm-ground" ui action.
    */
   async confirmOnGround(): Promise<ActionResult> {
     if (!this.mayBeAirborne) return { ok: false, message: "Nothing to confirm" };
-    if ((this.session?.link ?? "lost") !== "lost") return { ok: false, message: "The drone is reporting; wait for its height" };
+    if ((this.session?.link ?? "lost") !== "lost" && !this.motorsDown) {
+      return { ok: false, message: "The drone is reporting; wait for its height" };
+    }
     this.mayBeAirborne = false;
+    this.motorsDown = false;
     this.zeroStates = 0;
     this.addLog("Pilot confirmed the drone is on the ground");
     return { ok: true };
@@ -579,6 +586,7 @@ export class FlightController {
       this.session = session;
       this.unsubs.push(
         session.on("phase", () => {
+          if (session.basePhase === "takingoff") this.motorsDown = false;
           this.noteTakeoff();
           this.noteAirborne();
           if (this.mayBeAirborne) this.zeroStates = 0;
@@ -587,6 +595,7 @@ export class FlightController {
         }),
         session.on("motorsStopped", ({ reason }) => {
           this.opts.recorder?.record({ type: "motors-stopped", reason });
+          this.motorsDown = reason === "crash" || reason === "emergency";
           if (reason === "landed") {
             this.addLog("Landed: motors stopped");
           } else if (reason === "crash") {

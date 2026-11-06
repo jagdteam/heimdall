@@ -23,6 +23,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   landSentAtMs: null,
   stickArmEpoch: 0,
   mayBeAirborne: false,
+  motorsDown: false,
   ...o,
 });
 
@@ -229,5 +230,19 @@ describe("pendingText", () => {
 
   it("never shows negative time", () => {
     expect(pendingText({ command: "land", sinceMs: 500 }, 400)?.text).toBe("Waiting for the drone: Land… 0.0 s");
+  });
+
+  it("takeoff is not enabled while the drone may be airborne, even in sdk with the link ok and h 0", () => {
+    const vm = viewModel(snap({ phase: "sdk", basePhase: "sdk", link: "ok", heightCm: 0, mayBeAirborne: true }));
+    expect(vm.takeoffEnabled).toBe(false);
+    expect(viewModel(snap({ phase: "sdk", basePhase: "sdk", link: "ok", heightCm: 0 })).takeoffEnabled).toBe(true);
+  });
+
+  it("shows ground confirm with the link up only after the motors stopped (crash or emergency)", () => {
+    const base = { phase: "sdk", basePhase: "sdk", link: "ok", mayBeAirborne: true } as const;
+    expect(viewModel(snap({ ...base })).showConfirmGround).toBe(false);
+    expect(viewModel(snap({ ...base, motorsDown: true })).showConfirmGround).toBe(true);
+    expect(viewModel(snap({ ...base, motorsDown: true, mayBeAirborne: false })).showConfirmGround).toBe(false);
+    expect(viewModel(snap({ ...base, link: "lost", phase: "lost" })).showConfirmGround).toBe(true);
   });
 });
