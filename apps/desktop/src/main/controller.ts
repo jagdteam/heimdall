@@ -94,6 +94,7 @@ function probeCommand(text: string): TelloCommand {
 }
 
 const MAX_LOG = 8;
+const LAND_FIRST = "Land first: the drone may still be in the air";
 const STANDARD_IP = "192.168.10.1";
 const LAND_WAIT_MS = 25_000;
 const NO_STATE_HINT_REAL =
@@ -251,6 +252,7 @@ export class FlightController {
   }
 
   async setMode(mode: DroneMode): Promise<ActionResult> {
+    if (this.mayBeAirborne) return { ok: false, message: LAND_FIRST };
     if (this.session && this.session.basePhase !== "idle") {
       return { ok: false, message: "Land and disconnect first" };
     }
@@ -266,6 +268,7 @@ export class FlightController {
     if (!this.session || this.session.basePhase !== "sdk") {
       return { ok: false, message: "Only on the ground" };
     }
+    if (this.mayBeAirborne) return { ok: false, message: LAND_FIRST };
     await this.discardSession(true);
     this.netHint = null;
     this.addLog("Disconnected");
@@ -402,8 +405,9 @@ export class FlightController {
     return { ok: true, results };
   }
 
-  /** True when the drone may be off the ground: flying phases, or on the ground per phase but last height above 0. */
+  /** True when the drone may be off the ground: the sticky mayBeAirborne flag, flying phases, or last height above 0. */
   isAirborne(): boolean {
+    if (this.mayBeAirborne) return true;
     const b = this.session?.basePhase;
     if (b === "takingoff" || b === "flying" || b === "landing") return true;
     return b === "sdk" && (this.latest?.h ?? 0) > 0;
@@ -432,7 +436,7 @@ export class FlightController {
   }
 
   private onTheGround(): boolean {
-    return this.session?.basePhase === "sdk" && (this.latest?.h ?? 0) === 0;
+    return !this.mayBeAirborne && (this.latest?.h ?? 0) === 0;
   }
 
   async close(): Promise<void> {
