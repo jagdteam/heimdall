@@ -17,6 +17,8 @@ export interface SessionOptions {
   minGapMs?: number;
   /** Land with no reply for this long may be retried by the pilot (default 4000). */
   landRetryAfterMs?: number;
+  /** A takeoff with no reply for this long, with a fresh state showing h > 0, counts as flying (default 8000). */
+  takeoffStuckMs?: number;
 }
 
 export interface SessionEvents {
@@ -50,6 +52,11 @@ export class TelloSession {
   /** A land asked for during takeoff, waiting for the takeoff to finish. */
   private deferredLand: { promise: Promise<CommandResult>; resolve: (r: CommandResult) => void } | null = null;
   private landSentAt: number | null = null;
+  private readonly takeoffStuckMs: number;
+  private takeoffStartedAt = 0;
+  /** Set when a stuck takeoff was released by the session, so takeoff() leaves the phase alone. */
+  private takeoffReleased = false;
+  private armEpoch = 0;
 
   constructor(
     private readonly transport: UdpTransport,
@@ -59,6 +66,7 @@ export class TelloSession {
     const statePort = opts.statePort ?? TELLO_DEFAULTS.statePort;
     this.keepaliveMs = opts.keepaliveMs ?? TELLO_DEFAULTS.keepaliveMs;
     this.landRetryAfterMs = opts.landRetryAfterMs ?? 4000;
+    this.takeoffStuckMs = opts.takeoffStuckMs ?? 8000;
     this.queue = new CommandQueue(transport, { port: commandPort, minGapMs: opts.minGapMs });
     this.linkMonitor = new LinkMonitor(opts.link);
     this.rcLoop = new RcLoop(transport, { port: commandPort, ...opts.rc });
@@ -68,6 +76,7 @@ export class TelloSession {
       this.lastState = st;
       this.emit("state", st);
       this.linkMonitor.heartbeat();
+      this.checkStuckTakeoff();
     });
     this.linkMonitor.onChange((status) => {
       this.rcLoop.setLinkLost(status === "lost");
@@ -94,6 +103,11 @@ export class TelloSession {
   /** Ms since the current land was sent, null if no land is waiting for a reply. */
   get landWaitingMs(): number | null {
     return this.landSentAt === null ? null : Date.now() - this.landSentAt;
+  }
+
+  /** Bumped whenever the sticks must be re-armed (any entry into flying, a failed emergency). */
+  get stickArmEpoch(): number {
+    return this.armEpoch;
   }
 
   get videoOn(): boolean {
@@ -153,9 +167,16 @@ export class TelloSession {
     if (this.base !== "sdk") return this.invalidPhase();
     if (this.linkMonitor.status === "lost") return invalid("link lost");
     const epoch = this.epoch;
+    this.takeoffStartedAt = Date.now();
+    this.takeoffReleased = false;
     this.setBase("takingoff");
     const r = await this.enqueue(takeoff());
     if (epoch !== this.epoch) return r;
+    if (this.takeoffReleased) {
+      // checkStuckTakeoff() already moved on; it owns the phase
+      this.takeoffReleased = false;
+      return r;
+    }
     const deferred = this.deferredLand;
     if (deferred) {
       this.deferredLand = null;
@@ -170,13 +191,12 @@ export class TelloSession {
       return r;
     }
     if (r.ok) {
-      this.setBase("flying");
-      this.rcLoop.start();
+      this.enterFlying();
     } else if (r.reason === "cancelled") {
       // an emergency pre-empted it; emergency() owns the phase
-    } else if (r.reason === "timeout" && this.height() > 0) {
-      this.setBase("flying");
-      this.rcLoop.start();
+    } else if (r.reason === "timeout" && !this.freshHeightIsZeroOrLess()) {
+      // h > 0, or no fresh state to say otherwise: assume airborne
+      this.enterFlying();
     } else {
       this.setBase("sdk");
     }
@@ -228,9 +248,8 @@ export class TelloSession {
       this.setBase("sdk");
       this.rcLoop.stop();
     } else {
-      this.setBase("flying");
       this.rcLoop.hold(false);
-      this.rcLoop.start();
+      this.enterFlying();
     }
     return r;
   }
@@ -248,9 +267,16 @@ export class TelloSession {
     if (epoch !== this.epoch) return r;
     if (r.ok) {
       this.setBase("sdk");
+    } else if (deferred) {
+      // the pilot's land is still wanted: re-arm it and send it now. The takeoff is already
+      // cancelled, so there is no ok left to wait for.
+      this.armEpoch++;
+      this.rcLoop.hold(true);
+      if (this.freshHeight() > 0) this.rcLoop.start();
+      void this.runLand(epoch);
+      return r;
     } else if (prev === "takingoff" || prev === "flying" || prev === "landing") {
-      this.setBase("flying");
-      this.rcLoop.start();
+      this.enterFlying();
     } else {
       this.setBase(prev);
     }
@@ -269,6 +295,7 @@ export class TelloSession {
   }
 
   setSticks(s: Sticks): void {
+    if (this.base !== "flying") return;
     this.rcLoop.setSticks(s);
   }
 
@@ -298,6 +325,38 @@ export class TelloSession {
 
   private invalidPhase(): CommandResult {
     return invalid(`invalid phase: ${this.base}`);
+  }
+
+  private enterFlying(): void {
+    this.armEpoch++;
+    this.setBase("flying");
+    this.rcLoop.start();
+  }
+
+  /** Height from the latest state while the link is not lost, else NaN. */
+  private freshHeight(): number {
+    return this.linkMonitor.status === "lost" ? Number.NaN : this.height();
+  }
+
+  private freshHeightIsZeroOrLess(): boolean {
+    return this.freshHeight() <= 0;
+  }
+
+  /** A takeoff with no ok for takeoffStuckMs while fresh state shows h > 0: the drone is flying. */
+  private checkStuckTakeoff(): void {
+    if (this.base !== "takingoff" || this.queue.inFlight?.text !== "takeoff") return;
+    if (Date.now() - this.takeoffStartedAt < this.takeoffStuckMs) return;
+    if (!(this.freshHeight() > 0)) return;
+    const epoch = this.epoch;
+    this.takeoffReleased = true;
+    this.queue.cancelInFlight();
+    const deferred = this.deferredLand;
+    this.deferredLand = null;
+    this.enterFlying();
+    if (deferred) {
+      this.rcLoop.hold(true);
+      void this.runLand(epoch).then(deferred.resolve);
+    }
   }
 
   private height(): number {
