@@ -10,26 +10,31 @@ Follow the setup in `README.md`. The step that matters most here is turning on t
 git config core.hooksPath .githooks
 ```
 
-## Branches and pull requests
+Then accept the invite to the team's Jira site, `jagstudio.atlassian.net`. Ask giuseppi if you have none.
+
+## Tickets, branches, and pull requests
+
+Every change starts from a ticket in the Jira project HMDL (board: https://jagstudio.atlassian.net/jira/software/projects/HMDL/boards/3). The ticket key, such as `HMDL-12`, goes in the branch name and the pull request title, so the GitHub for Atlassian app links both to the ticket.
 
 The scaffold (step 1) was committed straight to `main`. From then on, nothing is pushed straight to `main`:
 
-1. Branch from an up-to-date `main`. Name the branch `<handle>/<short-topic>`, where the handle is your short name (giuseppi, andrew, or johnny), for example `andrew/bmp280-read`.
-2. Commit on the branch. Before each push, run every test file and fix any `FAIL`:
+1. Pick or make the ticket, assign it to yourself, and move it to In Progress.
+2. Branch from an up-to-date `main`. Name the branch `feature/HMDL-N-short-topic` for new behavior, docs, or setup, or `fix/HMDL-N-short-topic` for a correction, for example `feature/HMDL-12-bmp280-read`.
+3. Commit on the branch. Before each push, run every test file and fix any `FAIL`:
 
    ```
    for test_file in scripts/tests/test-*.sh; do bash "$test_file"; done
    ```
 
-3. Push the branch and open a pull request into `main`. Fill in the template.
-4. One teammate reviews and approves before the merge.
-5. Merge with a merge commit. Never squash: the course grades each person's git history and forbids squashing a teammate's work.
+4. Push the branch and open a pull request into `main`. Title it `[TAG] : Description (HMDL-N)`, for example `[FEAT] : Add BMP280 read loop (HMDL-12)`, and fill in the template. Move the ticket to In Review and put the pull request link in a comment on it.
+5. One teammate reviews and approves before the merge.
+6. Merge with a merge commit. Never squash: the course grades each person's git history and forbids squashing a teammate's work. When a pull request merges into `main`, Jira moves its ticket to Done.
 
 On the GitHub free plan, a private repo cannot require an approval or block a direct push to `main`, so this flow is a team rule that each of us keeps.
 
 ## Commits
 
-- One line in the form `[TAG] : Description`, imperative, plain English after the tag: `[FEAT] : Add BMP280 read loop`, not `feat(node): ...`.
+- One line in the form `[TAG] : Description`, imperative, plain English after the tag: `[FEAT] : Add BMP280 read loop`, not `feat(node): ...`. No ticket key in commit titles; the branch and the pull request title carry it.
 - Tags: `[FEAT]` new behavior, `[FIX]` a correction, `[TEST]` tests only, `[DOCS]` docs only, `[CHORE]` setup and config.
 - Commit early and often, in small steps.
 - Commit only your own work, under your own name and email (`git config user.name` and `git config user.email`). Never commit for a teammate, batch their work into yours, or squash their history; the history is how the course decides who did what.
