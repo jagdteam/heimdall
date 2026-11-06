@@ -16,3 +16,8 @@ export type { Sticks, RcLoopOptions } from "./rc-loop";
 export { RcLoop } from "./rc-loop";
 export type { Phase, SessionOptions, SessionEvents } from "./session";
 export { TelloSession } from "./session";
+export { NalSplitter, nalType } from "./h264/nal";
+export type { AccessUnit } from "./h264/access-unit";
+export { AccessUnitAssembler } from "./h264/access-unit";
+export { KeyframeGate } from "./h264/keyframe-gate";
+export { LatestQueue } from "./h264/latest-frame-queue";

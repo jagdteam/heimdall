@@ -1,4 +1,5 @@
 import dgram from "node:dgram";
+import { readFileSync } from "node:fs";
 
 export interface FakeTelloOptions {
   /** Default "127.0.0.1". */
@@ -15,6 +16,12 @@ export interface FakeTelloOptions {
   landDelayMs?: number;
   /** Default 500. */
   moveDelayMs?: number;
+  /** Raw H.264 Annex-B file replayed (looped) after "streamon". No video if unset. */
+  videoFile?: string;
+  /** Client port video datagrams go to; default 11111. */
+  videoTargetPort?: number;
+  /** Access units sent per second; default 30. */
+  videoFps?: number;
 }
 
 export interface FakeTello {
@@ -31,6 +38,41 @@ export interface FakeTello {
 
 const MOVE = /^(up|down|left|right|forward|back|cw|ccw|flip)\s+\S+$/;
 
+const VIDEO_DATAGRAM = 1460;
+
+/**
+ * Split an Annex-B stream into frame-sized segments (one tick each). A segment
+ * starts at an AUD, at SPS/PPS/SEI after a slice, or at a slice whose
+ * first_mb_in_slice is 0 (top bit of the byte after the NAL header) once the
+ * current segment already holds a slice. Local scanner; no tello-core import.
+ */
+function splitFrames(data: Uint8Array): Uint8Array[] {
+  const starts: number[] = [];
+  for (let i = 0; i + 3 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) starts.push(i);
+  }
+  const frames: Uint8Array[] = [];
+  let segStart = starts[0] ?? 0;
+  let hasSlice = false;
+  for (const at of starts) {
+    const t = (data[at + 3] ?? 0) & 0x1f;
+    const slice = t === 1 || t === 5;
+    const newFrame =
+      hasSlice &&
+      (t === 9 || t === 6 || t === 7 || t === 8 || (slice && ((data[at + 4] ?? 0) & 0x80) !== 0));
+    if (newFrame) {
+      // Include a leading zero byte of a 4-byte start code in the next segment.
+      const cut = at > 0 && data[at - 1] === 0 ? at - 1 : at;
+      frames.push(data.subarray(segStart, cut));
+      segStart = cut;
+      hasSlice = false;
+    }
+    if (slice) hasSlice = true;
+  }
+  if (segStart < data.length) frames.push(data.subarray(segStart));
+  return frames;
+}
+
 export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeTello> {
   const host = opts.host ?? "127.0.0.1";
   const stateTargetPort = opts.stateTargetPort ?? 8890;
@@ -38,6 +80,9 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   const takeoffDelayMs = opts.takeoffDelayMs ?? 1500;
   const landDelayMs = opts.landDelayMs ?? 1500;
   const moveDelayMs = opts.moveDelayMs ?? 500;
+  const videoTargetPort = opts.videoTargetPort ?? 11111;
+  const videoFps = opts.videoFps ?? 30;
+  const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
 
   const sock = dgram.createSocket("udp4");
   await new Promise<void>((resolve, reject) => {
@@ -58,6 +103,25 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   let pending: ReturnType<typeof setTimeout> | undefined;
   let stateTimer: ReturnType<typeof setInterval> | undefined;
   let stateAddress = host;
+  let videoTimer: ReturnType<typeof setInterval> | undefined;
+  let videoIndex = 0;
+
+  const startVideo = (address: string) => {
+    if (videoTimer || videoFrames.length === 0) return;
+    videoTimer = setInterval(() => {
+      if (closed) return;
+      const frame = videoFrames[videoIndex]!;
+      videoIndex = (videoIndex + 1) % videoFrames.length;
+      for (let off = 0; off < frame.length; off += VIDEO_DATAGRAM) {
+        sock.send(frame.subarray(off, Math.min(off + VIDEO_DATAGRAM, frame.length)), videoTargetPort, address);
+      }
+    }, 1000 / videoFps);
+  };
+
+  const stopVideo = () => {
+    if (videoTimer) clearInterval(videoTimer);
+    videoTimer = undefined;
+  };
 
   const reply = (text: string, port: number, address: string) => {
     if (closed) return;
@@ -123,7 +187,15 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
         reply("ok", port, address);
       });
     }
-    if (text === "streamon" || text === "streamoff" || /^speed\s+\S+$/.test(text)) {
+    if (text === "streamon") {
+      startVideo(address);
+      return reply("ok", port, address);
+    }
+    if (text === "streamoff") {
+      stopVideo();
+      return reply("ok", port, address);
+    }
+    if (/^speed\s+\S+$/.test(text)) {
       return reply("ok", port, address);
     }
     if (MOVE.test(text)) {
@@ -154,6 +226,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
       closed = true;
       if (pending) clearTimeout(pending);
       if (stateTimer) clearInterval(stateTimer);
+      stopVideo();
       return new Promise<void>((r) => sock.close(() => r()));
     },
   };
