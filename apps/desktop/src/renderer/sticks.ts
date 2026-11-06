@@ -105,3 +105,42 @@ export class StickArming {
     return { keys, padOk, armed: this.ignored.size === 0 && padOk };
   }
 }
+
+/** The parts of a Gamepad the picker needs (a real Gamepad fits). */
+export interface GamepadLike {
+  index: number;
+  id: string;
+  mapping: string;
+  connected: boolean;
+}
+
+export interface PadInfo {
+  index: number;
+  id: string;
+  mapping: string;
+  connected: boolean;
+}
+
+/** The connected pads from navigator.getGamepads(), nulls dropped. */
+export function listPads(pads: ReadonlyArray<GamepadLike | null>): PadInfo[] {
+  const out: PadInfo[] = [];
+  for (const p of pads) {
+    if (p && p.connected) out.push({ index: p.index, id: p.id, mapping: p.mapping, connected: true });
+  }
+  return out;
+}
+
+/**
+ * Which pad to use: the preferred one if still connected with the standard mapping; else the first
+ * standard pad whose id mentions "xbox"; else the first standard pad; else null.
+ */
+export function choosePad(list: readonly PadInfo[], preferredIndex: number | null): number | null {
+  const std = list.filter((p) => p.connected && p.mapping === "standard");
+  if (preferredIndex !== null) {
+    const pref = std.find((p) => p.index === preferredIndex);
+    if (pref) return pref.index;
+  }
+  const xbox = std.find((p) => p.id.toLowerCase().includes("xbox"));
+  if (xbox) return xbox.index;
+  return std[0]?.index ?? null;
+}

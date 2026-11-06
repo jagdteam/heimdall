@@ -3,7 +3,17 @@ import type { Snapshot } from "../main/controller";
 import type { Sticks } from "@gjallarhorn/tello-core";
 import { HoldToFire } from "./hold-to-fire";
 import { StickSender } from "./stick-sender";
-import { StickArming, combineSticks, diffButtons, gamepadSticks, isNeutral, keyboardSticks } from "./sticks";
+import {
+  StickArming,
+  choosePad,
+  combineSticks,
+  diffButtons,
+  gamepadSticks,
+  isNeutral,
+  keyboardSticks,
+  listPads,
+  type PadInfo,
+} from "./sticks";
 import {
   onBlur,
   onKeyDown,
@@ -51,14 +61,36 @@ function loadMaxPct(): number {
   return 50;
 }
 
-/** The first connected pad that uses the standard mapping, or null. */
-function findPad(): Gamepad | null {
-  const pads = navigator.getGamepads?.() ?? [];
-  for (const p of pads) {
-    if (p && p.connected && p.mapping === "standard") return p;
+const PAD_KEY = "gj.padIndex";
+
+function loadPadIndex(): number | null {
+  try {
+    const raw = window.localStorage.getItem(PAD_KEY);
+    if (raw === null) return null;
+    const n = Number(raw);
+    if (Number.isInteger(n) && n >= 0) return n;
+  } catch {
+    // storage unavailable: pick automatically
   }
   return null;
 }
+
+/** The pad that choosePad picked (preferred index first), plus the list of connected pads. */
+function currentPad(preferred: number | null): { pad: Gamepad | null; list: PadInfo[] } {
+  const pads = navigator.getGamepads?.() ?? [];
+  const list = listPads(pads);
+  const idx = choosePad(list, preferred);
+  const pad = idx === null ? null : (pads[idx] ?? null);
+  return { pad, list };
+}
+
+/** Buttons shown as lights: A, B, LB, RB (standard mapping indexes 0, 1, 4, 5). */
+const LIGHTS: Array<[string, number]> = [
+  ["A", 0],
+  ["B", 1],
+  ["LB", 4],
+  ["RB", 5],
+];
 
 const MAPPING: Array<[string, string, string]> = [
   ["Forward / back", "W / S", "Right stick up / down"],
@@ -71,12 +103,13 @@ const MAPPING: Array<[string, string, string]> = [
   ["Emergency", "Hold Esc 1 s", "Hold LB + RB 1 s"],
 ];
 
-function StickCircle({ label, x, y }: { label: string; x: number; y: number }) {
+function StickCircle({ label, x, y, rx, ry }: { label: string; x: number; y: number; rx: number; ry: number }) {
   return (
     <svg className="stickcircle" viewBox="-110 -110 220 220" width="84" height="84" role="img" aria-label={label}>
       <circle cx="0" cy="0" r="100" className="ring" />
       <line x1="-100" y1="0" x2="100" y2="0" className="cross" />
       <line x1="0" y1="-100" x2="0" y2="100" className="cross" />
+      <circle cx={rx} cy={-ry} r="14" className="inputdot" />
       <circle cx={x} cy={-y} r="10" className="knob" />
     </svg>
   );
@@ -106,6 +139,11 @@ export function App() {
   const [armed, setArmed] = useState(true);
   const [padId, setPadId] = useState<string | null>(null);
   const [shown, setShown] = useState<Sticks>(NEUTRAL);
+  const [preview, setPreview] = useState<Sticks>(NEUTRAL);
+  const [padList, setPadList] = useState<PadInfo[]>([]);
+  const [padIndex, setPadIndex] = useState<number | null>(null);
+  const [lit, setLit] = useState<boolean[]>([false, false, false, false]);
+  const preferredPad = useRef<number | null>(loadPadIndex());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const waiting = pendingText(snap.pending, nowMs);
   const hasPending = snap.pending !== null;
@@ -272,7 +310,11 @@ export function App() {
     let shift = false;
     const sender = new StickSender((s) => report("setSticks", window.gjallarhorn.setSticks(s)));
     let prevButtons: boolean[] = [];
-    let currentPad: string | null = null;
+    let currentId: string | null = null;
+    let lastListKey = "";
+    let lastIndex: number | null = null;
+    let lastPreview: Sticks = NEUTRAL;
+    let lastLit = "0000";
     let lastShown: Sticks = NEUTRAL;
     const arming = new StickArming();
     let lastArmed = true;
@@ -291,11 +333,23 @@ export function App() {
       down.delete(e.code);
     };
     const refreshPad = () => {
-      const id = findPad()?.id ?? null;
-      if (id !== currentPad) {
-        currentPad = id;
+      const { pad, list } = currentPad(preferredPad.current);
+      const id = pad?.id ?? null;
+      if (id !== currentId) {
+        currentId = id;
         setPadId(id);
       }
+      const key = list.map((p) => `${p.index}:${p.id}:${p.mapping}`).join("|");
+      if (key !== lastListKey) {
+        lastListKey = key;
+        setPadList(list);
+      }
+      const index = pad ? pad.index : null;
+      if (index !== lastIndex) {
+        lastIndex = index;
+        setPadIndex(index);
+      }
+      return pad;
     };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
@@ -306,12 +360,7 @@ export function App() {
 
     let raf = 0;
     const frame = () => {
-      const pad = findPad();
-      const id = pad?.id ?? null;
-      if (id !== currentPad) {
-        currentPad = id;
-        setPadId(id);
-      }
+      const pad = refreshPad();
       const buttons = pad ? pad.buttons.map((b) => b.pressed) : [];
       const { pressed, released } = diffButtons(prevButtons, buttons);
       prevButtons = buttons;
@@ -346,6 +395,26 @@ export function App() {
       );
       if (!flying) sticks = NEUTRAL;
       sender.update(sticks);
+      // Live preview: raw input after deadzone/expo/speed limit, before the arming and flying gates.
+      const rawPreview = combineSticks(
+        keyboardSticks(down, shift, maxPctRef.current),
+        pad ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
+      );
+      if (
+        rawPreview.lr !== lastPreview.lr ||
+        rawPreview.fb !== lastPreview.fb ||
+        rawPreview.ud !== lastPreview.ud ||
+        rawPreview.yaw !== lastPreview.yaw
+      ) {
+        lastPreview = rawPreview;
+        setPreview(rawPreview);
+      }
+      const litNow = LIGHTS.map(([, i]) => !!buttons[i]);
+      const litKey = litNow.map((b) => (b ? "1" : "0")).join("");
+      if (litKey !== lastLit) {
+        lastLit = litKey;
+        setLit(litNow);
+      }
       if (
         sticks.lr !== lastShown.lr ||
         sticks.fb !== lastShown.fb ||
@@ -384,6 +453,15 @@ export function App() {
         setProbeOut("Probe failed");
       })
       .finally(() => setProbing(false));
+  };
+
+  const choosePadByUser = (index: number) => {
+    preferredPad.current = index;
+    try {
+      window.localStorage.setItem(PAD_KEY, String(index));
+    } catch {
+      // storage unavailable: the choice just won't persist
+    }
   };
 
   const changeSpeed =(n: number) => {
@@ -615,18 +693,45 @@ export function App() {
           </button>
           <div className="inputpanel">
             <div className="label">CONTROLS</div>
-            <div className="inputsource">{padId ? `Controller: ${padId}` : "No controller (keyboard)"}</div>
+            {padList.length === 0 && (
+              <div className="inputsource wrap">
+                No controller found. Click this window, then press any button on the controller (Windows hides
+                controllers until a button is pressed).
+              </div>
+            )}
+            {padList.length === 1 && <div className="inputsource">{`Controller: ${padId ?? padList[0].id}`}</div>}
+            {padList.length > 1 && (
+              <label className="padpick">
+                Controller:
+                <select value={padIndex ?? ""} onChange={(e) => choosePadByUser(Number(e.target.value))}>
+                  {padIndex === null && <option value="">(none usable)</option>}
+                  {padList.map((p) => (
+                    <option key={p.index} value={p.index}>
+                      {`#${p.index} ${p.id}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="lights" aria-label="Controller buttons">
+              {LIGHTS.map(([name], i) => (
+                <span key={name} className={`light${lit[i] ? " on" : ""}`}>
+                  {name}
+                </span>
+              ))}
+            </div>
             <div className={armed ? "armed" : "amber"}>{armed ? "Sticks armed" : "Release sticks to arm"}</div>
             <div className="sticks">
               <div>
-                <StickCircle label="Left stick" x={shown.yaw} y={shown.ud} />
+                <StickCircle label="Left stick" x={shown.yaw} y={shown.ud} rx={preview.yaw} ry={preview.ud} />
                 <div className="muted">turn / up-down</div>
               </div>
               <div>
-                <StickCircle label="Right stick" x={shown.lr} y={shown.fb} />
+                <StickCircle label="Right stick" x={shown.lr} y={shown.fb} rx={preview.lr} ry={preview.fb} />
                 <div className="muted">left-right / fwd-back</div>
               </div>
             </div>
+            <div className="muted">Ring = your input, dot = sent to the drone (only while flying and armed)</div>
             <label className="speed">
               Speed limit {maxPct}%
               <input

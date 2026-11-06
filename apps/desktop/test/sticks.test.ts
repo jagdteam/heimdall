@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { combineSticks, diffButtons, gamepadSticks, isNeutral, keyboardSticks } from "../src/renderer/sticks";
+import {
+  choosePad,
+  combineSticks,
+  diffButtons,
+  gamepadSticks,
+  isNeutral,
+  keyboardSticks,
+  listPads,
+} from "../src/renderer/sticks";
 
 const keys = (...k: string[]) => new Set(k);
 
@@ -105,5 +113,35 @@ describe("diffButtons", () => {
   it("handles different lengths", () => {
     expect(diffButtons([], [false, true])).toEqual({ pressed: [1], released: [] });
     expect(diffButtons([true, true], [])).toEqual({ pressed: [], released: [0, 1] });
+  });
+});
+
+describe("listPads / choosePad", () => {
+  const pad = (index: number, id: string, mapping = "standard", connected = true) => ({ index, id, mapping, connected });
+
+  it("lists only connected pads and skips nulls", () => {
+    const list = listPads([null, pad(1, "A"), pad(2, "B", "standard", false), pad(3, "C", "")]);
+    expect(list).toEqual([
+      { index: 1, id: "A", mapping: "standard", connected: true },
+      { index: 3, id: "C", mapping: "", connected: true },
+    ]);
+  });
+  it("keeps the preferred pad if connected and standard", () => {
+    const list = listPads([pad(0, "Xbox One Controller"), pad(1, "Other")]);
+    expect(choosePad(list, 1)).toBe(1);
+  });
+  it("ignores a preferred pad that is gone or not standard", () => {
+    const list = listPads([pad(0, "Xbox One Controller"), pad(1, "Other", "")]);
+    expect(choosePad(list, 1)).toBe(0);
+    expect(choosePad(list, 5)).toBe(0);
+  });
+  it("prefers a standard pad whose id mentions xbox, case-insensitively", () => {
+    const list = listPads([pad(0, "Bigscreen Gamepad Emulation Bus"), pad(1, "XBOX Wireless Controller")]);
+    expect(choosePad(list, null)).toBe(1);
+  });
+  it("falls back to the first standard pad, then null", () => {
+    expect(choosePad(listPads([pad(0, "Odd", ""), pad(1, "Bus"), pad(2, "Bus2")]), null)).toBe(1);
+    expect(choosePad(listPads([pad(0, "Odd", "")]), null)).toBeNull();
+    expect(choosePad([], null)).toBeNull();
   });
 });

@@ -454,6 +454,39 @@ body {
 .stickcircle .knob {
   fill: var(--accent);
 }
+.stickcircle .inputdot {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+.inputsource.wrap {
+  white-space: normal;
+  max-width: 260px;
+}
+.padpick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 260px;
+}
+.padpick select {
+  max-width: 260px;
+}
+.lights {
+  display: flex;
+  gap: 6px;
+}
+.light {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+}
+.light.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
 .speed {
   display: flex;
   flex-direction: column;
