@@ -27,6 +27,7 @@ export function wrapTransport(inner: UdpTransport, rec: Recorder, commandPort: n
   let lastRc: string | null = null;
   let rcCount = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let lastRcErrorAt = -Infinity;
 
   const stopTimer = () => {
     if (timer !== undefined) clearInterval(timer);
@@ -59,7 +60,16 @@ export function wrapTransport(inner: UdpTransport, rec: Recorder, commandPort: n
       const text = decodeReply(data);
       if (text.startsWith("rc ")) noteRc(text);
       else rec.record({ type: "send", port, text });
-      return inner.send(port, data);
+      const isRc = text.startsWith("rc ");
+      return inner.send(port, data).catch((err: unknown) => {
+        const now = Date.now();
+        if (!isRc || now - lastRcErrorAt >= RC_WINDOW_MS) {
+          if (isRc) lastRcErrorAt = now;
+          const msg = err instanceof Error ? err.message : String(err);
+          rec.record({ type: "error", message: `send failed: ${port} ${text}: ${msg}` });
+        }
+        throw err;
+      });
     },
     onMessage(port, handler) {
       return inner.onMessage(port, (data) => {

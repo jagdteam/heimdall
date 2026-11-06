@@ -130,6 +130,8 @@ function details(e: FlightEvent): string {
       return e.text ?? "(cleared)";
     case "error":
       return e.message;
+    case "log":
+      return e.text;
     default:
       return "";
   }
@@ -263,7 +265,7 @@ export function renderFlightReport(events: FlightEvent[], title: string): string
   const rows = events
     .filter((e) => e.type !== "state" && e.type !== "rc")
     .map((e) => {
-      const bad = (e.type === "result" && !e.ok) || e.type === "error" || (e.type === "link" && e.status === "lost");
+      const bad = (e.type === "result" && !e.ok) || e.type === "error" || (e.type === "log" && e.level === "error") || (e.type === "link" && e.status === "lost");
       return `<tr${bad ? ' class="fail"' : ""}><td class="t">${esc(secs(e.ms))}</td><td class="k">${esc(e.type)}</td><td>${esc(details(e))}</td></tr>`;
     })
     .join("\n");

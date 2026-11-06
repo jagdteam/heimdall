@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   setMode: (mode: "pretend" | "real") => ipcRenderer.invoke("gj:setMode", mode),
   probe: () => ipcRenderer.invoke("gj:probe"),
   disconnect: () => ipcRenderer.invoke("gj:disconnect"),
+  reset: () => ipcRenderer.invoke("gj:reset"),
   dismissAlert: () => ipcRenderer.invoke("gj:dismissAlert"),
   uiEvent: (action: string, source: string) => ipcRenderer.invoke("gj:uiEvent", action, source),
   setSticks: (s: { lr: number; fb: number; ud: number; yaw: number }) => ipcRenderer.invoke("gj:sticks", s),

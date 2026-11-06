@@ -171,6 +171,8 @@ export function App() {
   const [hopProgress, setHopProgress] = useState(0);
   const takeoffBtnRef = useRef<HTMLButtonElement>(null);
   const hopBtnRef = useRef<HTMLButtonElement>(null);
+  const [resetProgress, setResetProgress] = useState(0);
+  const resetBtnRef = useRef<HTMLButtonElement>(null);
   const preferredPad = useRef<string | null>(loadPadId());
   const chosenPad = useRef<{ index: number; id: string } | null>(null);
   const waiting = pendingText(snap.pending, nowMs);
@@ -255,6 +257,21 @@ export function App() {
         },
         onCancel: () => ui("takeoff-hold-cancel", "pointer"),
         onProgress: setTakeoffProgress,
+      }),
+    [],
+  );
+
+  const resetBtn = useMemo(
+    () =>
+      new HoldToFire({
+        onFire: () => {
+          resetBtnRef.current?.blur();
+          if (vmRef.current.canReset) {
+            ui("reset", "pointer");
+            report("reset", window.gjallarhorn.reset());
+          }
+        },
+        onProgress: setResetProgress,
       }),
     [],
   );
@@ -359,7 +376,8 @@ export function App() {
       takeoffBtn.end();
       hopBtn.end();
     }
-  }, [vm, deps, takeoffBtn, hopBtn]);
+    if (!vm.canReset) resetBtn.end();
+  }, [vm, deps, takeoffBtn, hopBtn, resetBtn]);
 
   useEffect(() => {
     const kd = (e: KeyboardEvent) => {
@@ -374,6 +392,7 @@ export function App() {
       onBlur(deps);
       takeoffBtn.end();
       hopBtn.end();
+      resetBtn.end();
     };
     const vis = () => {
       if (document.hidden) bl();
@@ -388,7 +407,7 @@ export function App() {
       window.removeEventListener("blur", bl);
       document.removeEventListener("visibilitychange", vis);
     };
-  }, [deps, hold, takeoffBtn, hopBtn]);
+  }, [deps, hold, takeoffBtn, hopBtn, resetBtn]);
 
   // Keyboard + gamepad sticks, polled every animation frame.
   useEffect(() => {
@@ -781,6 +800,27 @@ export function App() {
                 Disconnect
               </button>
             )}
+            <button
+              ref={resetBtnRef}
+              className="small"
+              disabled={!vm.canReset}
+              style={
+                resetProgress > 0
+                  ? { backgroundImage: `linear-gradient(to right, var(--accent) ${Math.round(resetProgress * 100)}%, transparent 0)` }
+                  : undefined
+              }
+              title="Tear down the connection and reconnect. Hold 1 s."
+              onPointerDown={(e) => onHoldButtonDown(e, vm.canReset, resetBtn)}
+              onPointerUp={(e) => {
+                resetBtn.end();
+                e.currentTarget.blur();
+              }}
+              onPointerLeave={() => resetBtn.end()}
+              onPointerCancel={() => resetBtn.end()}
+              onKeyDown={holdButtonKeyDown}
+            >
+              Reset (hold 1 s)
+            </button>
             <button className="small" disabled={!probeEnabled || probing} onClick={runProbe}>
               Probe drone
             </button>

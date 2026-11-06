@@ -13,6 +13,7 @@ export interface GjallarhornApi {
   setMode(mode: DroneMode): Promise<ActionResult>;
   probe(): Promise<ProbeResult>;
   disconnect(): Promise<ActionResult>;
+  reset(): Promise<ActionResult>;
   dismissAlert(): Promise<void>;
   uiEvent(action: UiAction, source: UiSource): Promise<void>;
   setSticks(s: Sticks): Promise<void>;

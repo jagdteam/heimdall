@@ -256,6 +256,25 @@ export class FlightController {
     return { ok: true };
   }
 
+  /**
+   * Tear down a stuck connection and connect again in the same mode. Refused while the link is OK and the
+   * drone is taking off, flying or landing: the pilot must use Land or Emergency then.
+   */
+  async reset(): Promise<ActionResult> {
+    const b = this.session?.basePhase;
+    const linkOk = this.session !== undefined && this.session.phase !== "lost";
+    if (linkOk && (b === "takingoff" || b === "flying" || b === "landing")) {
+      return { ok: false, message: "Use Land or Emergency while the drone is flying" };
+    }
+    await this.discardSession();
+    this.alert = null;
+    this.hint = null;
+    this.netHint = null;
+    this.addLog("Reset");
+    const r = await this.connect();
+    return r.ok ? { ok: true } : { ok: false, message: r.reply ?? r.reason };
+  }
+
   takeoff(): Promise<CommandResult> {
     return this.act("takeoff", (s) => s.takeoff());
   }
@@ -420,7 +439,7 @@ export class FlightController {
         if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
           this.hint = `Local port ${target.localCommandPort} is busy (another Gjallarhorn, fake-tello or Tello app?). Close it and try again.`;
         }
-        this.addLog(`Connection failed: ${message}`);
+        this.addLog(`Connection failed: ${message}`, "error");
         return { ok: false, reason: "send-failed", reply: message };
       }
       if (this.closed) {
@@ -498,7 +517,7 @@ export class FlightController {
       code === "EADDRINUSE"
         ? `Could not open the drone status port (${err.message}). Is another Gjallarhorn or fake-tello running?`
         : `Network error: ${err.message}`;
-    this.addLog(`Network error: ${err.message}`);
+    this.addLog(`Network error: ${err.message}`, "error");
   }
 
   private async act(
@@ -546,18 +565,19 @@ export class FlightController {
       if (text === "command" && this.mode === "real") {
         this.hint = s.link !== "lost" ? NO_REPLY_HINT : TIMEOUT_HINT;
       }
-      this.addLog("No answer from the drone");
+      this.addLog("No answer from the drone", "error");
     } else if (r.reason === "error") {
-      this.addLog(`Drone said: ${r.reply ?? "error"}`);
+      this.addLog(`Drone said: ${r.reply ?? "error"}`, "error");
     } else if (r.reason === "send-failed") {
-      this.addLog(`Could not send: ${r.reply ?? "unknown error"}`);
+      this.addLog(`Could not send: ${r.reply ?? "unknown error"}`, "error");
     } else {
       this.addLog("Cancelled");
     }
     return r;
   }
 
-  private addLog(line: string): void {
+  private addLog(line: string, level: "info" | "error" = "info"): void {
+    if (this.recording) this.opts.recorder?.record({ type: "log", text: line, level });
     this.log = [{ time: clock(), text: line }, ...this.log].slice(0, MAX_LOG);
     this.emit();
   }

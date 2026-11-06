@@ -14,6 +14,7 @@ export const UI_ACTIONS = [
   "emergency-hold-start",
   "emergency-hold-cancel",
   "disconnect",
+  "reset",
   "set-mode",
   "find-wifi",
   "join-wifi",
@@ -58,6 +59,7 @@ export type FlightEvent = {
   | { type: "wifi"; connected: boolean; ssid: string | null; signalPct: number | null }
   | { type: "hint" | "alert"; text: string | null }
   | { type: "error"; message: string }
+  | { type: "log"; text: string; level: "info" | "error" }
 );
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

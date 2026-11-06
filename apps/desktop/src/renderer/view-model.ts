@@ -21,6 +21,8 @@ export interface ViewModel {
   connectLabel: string;
   connectedTone: boolean;
   disconnectEnabled: boolean;
+  /** Reset (tear down and reconnect): not while the link is OK and the drone is taking off, flying or landing. */
+  canReset: boolean;
   modeEnabled: boolean;
   modeLabel: string;
   showCustomIp: boolean;
@@ -118,6 +120,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     connectLabel: base === "idle" ? "Connect" : base === "connecting" ? "Connecting…" : "✓ Connected",
     connectedTone: base !== "idle" && base !== "connecting",
     disconnectEnabled: base === "sdk",
+    canReset: s.phase === "lost" || !(base === "takingoff" || base === "flying" || base === "landing"),
     modeEnabled: base === "idle",
     showCustomIp: s.nonStandardIp,
     modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",
