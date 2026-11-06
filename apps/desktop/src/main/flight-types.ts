@@ -13,6 +13,7 @@ export const UI_ACTIONS = [
   "find-wifi",
   "join-wifi",
   "dismiss-alert",
+  "probe",
   "close-window",
 ] as const;
 export type UiAction = (typeof UI_ACTIONS)[number];

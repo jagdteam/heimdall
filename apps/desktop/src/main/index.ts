@@ -98,6 +98,7 @@ handle("gj:setMode", (_e, mode) =>
     ? controller.setMode(mode)
     : { ok: false, message: "Unknown mode" },
 );
+handle("gj:probe", () => controller.probe());
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:dismissAlert", () => controller.dismissAlert());
 handle("gj:uiEvent", (_e, action, source) => {

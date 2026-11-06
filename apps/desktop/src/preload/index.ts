@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   land: () => ipcRenderer.invoke("gj:land"),
   emergency: () => ipcRenderer.invoke("gj:emergency"),
   setMode: (mode: "pretend" | "real") => ipcRenderer.invoke("gj:setMode", mode),
+  probe: () => ipcRenderer.invoke("gj:probe"),
   disconnect: () => ipcRenderer.invoke("gj:disconnect"),
   dismissAlert: () => ipcRenderer.invoke("gj:dismissAlert"),
   uiEvent: (action: string, source: string) => ipcRenderer.invoke("gj:uiEvent", action, source),

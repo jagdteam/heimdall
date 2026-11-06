@@ -1,9 +1,11 @@
 import {
+  TELLO_DEFAULTS,
   TelloSession,
   type CommandResult,
   type LinkStatus,
   type Phase,
   type SessionOptions,
+  type TelloCommand,
   type TelloState,
   type UdpTransport,
   decodeReply,
@@ -71,6 +73,15 @@ export interface ControllerOptions {
 }
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
+
+export type ProbeResult =
+  | { ok: true; results: Array<{ command: string; reply: string }> }
+  | { ok: false; message: string };
+
+/** A control command for the probe; built here so tello-core stays unchanged. */
+function probeCommand(text: string): TelloCommand {
+  return { text, kind: "control", priority: 0, timeoutMs: TELLO_DEFAULTS.commandTimeoutMs, expectsReply: true };
+}
 
 const MAX_LOG = 8;
 const STANDARD_IP = "192.168.10.1";
@@ -249,6 +260,38 @@ export class FlightController {
   emergency(): Promise<CommandResult> {
     this.hopToken = null;
     return this.act("emergency", (s) => s.emergency());
+  }
+
+  /**
+   * Ground-only questions to the drone: sdk?, wifi?, downvision 1 (then downvision 0 if it said ok,
+   * to put the front camera back). Refused unless on the ground.
+   */
+  async probe(): Promise<ProbeResult> {
+    const s = this.session;
+    if (!s || s.basePhase !== "sdk" || this.latest?.h !== 0) return { ok: false, message: "Only on the ground" };
+    const results: Array<{ command: string; reply: string }> = [];
+    const ask = async (text: string): Promise<CommandResult> => {
+      const startedAt = Date.now();
+      const r = await s.run(probeCommand(text));
+      const reply = r.ok ? r.reply : (r.reply ?? r.reason);
+      results.push({ command: text, reply });
+      const rec: { type: "result"; command: string; ok: boolean; reason?: string; reply?: string; latencyMs: number } = {
+        type: "result",
+        command: text,
+        ok: r.ok,
+        latencyMs: Date.now() - startedAt,
+      };
+      if (!r.ok) rec.reason = r.reason;
+      if (r.reply !== undefined) rec.reply = r.reply;
+      this.opts.recorder?.record(rec);
+      this.addLog(`Probe ${text}: ${reply}`);
+      return r;
+    };
+    await ask("sdk?");
+    await ask("wifi?");
+    const dv = await ask("downvision 1");
+    if (dv.ok && dv.reply === "ok") await ask("downvision 0");
+    return { ok: true, results };
   }
 
   /** True when the drone may be off the ground: flying phases, or on the ground per phase but last height above 0. */

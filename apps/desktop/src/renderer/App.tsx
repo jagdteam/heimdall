@@ -101,6 +101,8 @@ export function App() {
   const [hasLogs, setHasLogs] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
   const [maxPct, setMaxPct] = useState(loadMaxPct);
+  const [probing, setProbing] = useState(false);
+  const [probeOut, setProbeOut] = useState<Array<{ command: string; reply: string }> | string | null>(null);
   const [padId, setPadId] = useState<string | null>(null);
   const [shown, setShown] = useState<Sticks>(NEUTRAL);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -357,7 +359,21 @@ export function App() {
     };
   }, [padTakeoff, padEmergency]);
 
-  const changeSpeed = (n: number) => {
+  const probeEnabled = snap.basePhase === "sdk" && snap.heightCm === 0;
+  const runProbe = () => {
+    ui("probe", "button");
+    setProbing(true);
+    window.gjallarhorn
+      .probe()
+      .then((r) => setProbeOut(r.ok ? r.results : r.message))
+      .catch((err: unknown) => {
+        console.error("probe failed", err);
+        setProbeOut("Probe failed");
+      })
+      .finally(() => setProbing(false));
+  };
+
+  const changeSpeed =(n: number) => {
     setMaxPct(n);
     try {
       window.localStorage.setItem(SPEED_KEY, String(n));
@@ -472,6 +488,19 @@ export function App() {
               </li>
             ))}
           </ul>
+          {probeOut !== null && (
+            <ul className="probe">
+              {typeof probeOut === "string" ? (
+                <li>{probeOut}</li>
+              ) : (
+                probeOut.map((r) => (
+                  <li key={r.command}>
+                    <span className="time">{r.command}</span> {r.reply}
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
           {(snap.logPath || hasLogs) && (
             <div className="report">
               <button className="link" onClick={openReport}>
@@ -528,6 +557,9 @@ export function App() {
                 Disconnect
               </button>
             )}
+            <button className="small" disabled={!probeEnabled || probing} onClick={runProbe}>
+              Probe drone
+            </button>
           </div>
           <button className="btn" disabled={!vm.takeoffEnabled} onClick={() => {
               ui("takeoff", "button");
