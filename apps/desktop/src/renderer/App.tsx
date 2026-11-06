@@ -56,6 +56,7 @@ const INITIAL: Snapshot = {
   landPending: false,
   landSentAtMs: null,
   stickArmEpoch: 0,
+  mayBeAirborne: false,
 };
 
 const NEUTRAL: Sticks = { lr: 0, fb: 0, ud: 0, yaw: 0 };

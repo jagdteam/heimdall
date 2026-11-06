@@ -1,5 +1,6 @@
 import type { Phase } from "@gjallarhorn/tello-core";
 import type { Snapshot } from "../main/controller";
+import { resetBlock } from "../main/flight-types";
 
 export type StageTone = "neutral" | "busy" | "good" | "bad";
 
@@ -100,6 +101,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
   const base = s.basePhase;
   const w = wifi(s);
   const aloft = (s.heightCm ?? 0) > 0;
+  const groundish = base === "idle" || base === "connecting" || base === "sdk";
   const old = s.stale ? " (old)" : "";
   const landWaitMs = s.landSentAtMs === null ? null : Math.max(0, nowMs - s.landSentAtMs);
   const landIsRetry = !s.landPending && base === "landing" && landWaitMs !== null && landWaitMs >= LAND_RETRY_MS;
@@ -109,10 +111,12 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     connectEnabled: base === "idle",
     takeoffEnabled: base === "sdk" && s.link !== "lost" && !aloft,
     landEnabled:
-      !s.landPending && (landIsRetry || base === "takingoff" || base === "flying" || (base === "sdk" && aloft)),
+      !s.landPending &&
+      (landIsRetry || base === "takingoff" || base === "flying" || (base === "sdk" && aloft) || (s.mayBeAirborne && groundish)),
     landLabel: s.landPending ? "Landing after takeoff…" : landIsRetry ? "Land again" : "Land",
     landIsRetry,
-    emergencyEnabled: base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft),
+    emergencyEnabled:
+      base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft) || s.mayBeAirborne,
     showLostBanner: s.phase === "lost",
     batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
     heightText: s.heightCm === null ? "–" : `${s.heightCm} cm${old}`,
@@ -120,7 +124,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     connectLabel: base === "idle" ? "Connect" : base === "connecting" ? "Connecting…" : "✓ Connected",
     connectedTone: base !== "idle" && base !== "connecting",
     disconnectEnabled: base === "sdk",
-    canReset: s.phase === "lost" || !(base === "takingoff" || base === "flying" || base === "landing"),
+    canReset: resetBlock(s.phase, base, s.mayBeAirborne) === null,
     modeEnabled: base === "idle",
     showCustomIp: s.nonStandardIp,
     modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",

@@ -34,6 +34,18 @@ export function isUiSource(v: unknown): v is UiSource {
   return typeof v === "string" && (UI_SOURCES as readonly string[]).includes(v);
 }
 
+/**
+ * Why Reset must be refused right now, or null when it is allowed. Shared by the controller and the view model.
+ * Never allowed during takeoff; not while the link is OK and the drone may be airborne.
+ */
+export function resetBlock(phase: string, basePhase: string, mayBeAirborne: boolean): string | null {
+  if (basePhase === "takingoff") return "Wait for takeoff to finish, or use Emergency";
+  const linkOk = phase !== "lost" && basePhase !== "idle" && basePhase !== "connecting";
+  const air = mayBeAirborne || basePhase === "flying" || basePhase === "landing";
+  if (linkOk && air) return "Use Land or Emergency while the drone is flying";
+  return null;
+}
+
 /** Four finite numbers lr, fb, ud, yaw (range is clamped later). */
 export function isSticks(v: unknown): v is { lr: number; fb: number; ud: number; yaw: number } {
   if (typeof v !== "object" || v === null) return false;

@@ -12,7 +12,7 @@ import {
   parseState,
 } from "@gjallarhorn/tello-core";
 import type { WifiStatus } from "./wifi-types";
-import { isUiAction, isUiSource, type Recorder } from "./flight-types";
+import { isUiAction, isUiSource, resetBlock, type Recorder } from "./flight-types";
 import { wrapTransport } from "./recording-transport";
 
 export type DroneMode = "pretend" | "real";
@@ -60,6 +60,8 @@ export interface Snapshot {
   landSentAtMs: number | null;
   /** Bumped whenever the sticks must be re-armed (the renderer resets its arming on every change). */
   stickArmEpoch: number;
+  /** Sticky: the drone may be off the ground (flying phases or h > 0). Cleared by a fresh h == 0 or an acknowledged land/emergency. Survives Reset. */
+  mayBeAirborne: boolean;
 }
 
 export interface ControllerOptions {
@@ -115,6 +117,15 @@ const COMMAND_NAMES: Record<string, string> = {
   emergency: "Emergency stop",
 };
 
+/** The session's view of the kept transport: everything passes through, close() does nothing. */
+function keepOpen(t: UdpTransport): UdpTransport {
+  return {
+    send: (port, data) => t.send(port, data),
+    onMessage: (port, handler) => t.onMessage(port, handler),
+    close: async () => {},
+  };
+}
+
 function clock(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
@@ -124,6 +135,10 @@ function clock(): string {
 /** Owns one TelloSession for the desktop UI and turns its events into snapshots. */
 export class FlightController {
   private session: TelloSession | undefined;
+  /** The one real (recording-wrapped) transport; outlives sessions so Reset keeps the bound command port. */
+  private transport: UdpTransport | undefined;
+  private mayBeAirborne = false;
+  private resetting: Promise<ActionResult> | undefined;
   private connecting: Promise<CommandResult> | undefined;
   private log: LogEntry[] = [];
   private mode: DroneMode;
@@ -176,6 +191,7 @@ export class FlightController {
       landPending: s?.landPending ?? false,
       landSentAtMs: s?.landSentAtMs ?? null,
       stickArmEpoch: s?.stickArmEpoch ?? 0,
+      mayBeAirborne: this.mayBeAirborne,
     };
   }
 
@@ -238,7 +254,7 @@ export class FlightController {
     if (this.session && this.session.basePhase !== "idle") {
       return { ok: false, message: "Land and disconnect first" };
     }
-    await this.discardSession();
+    await this.discardSession(true);
     this.mode = mode;
     this.hint = null;
     this.netHint = null;
@@ -250,7 +266,7 @@ export class FlightController {
     if (!this.session || this.session.basePhase !== "sdk") {
       return { ok: false, message: "Only on the ground" };
     }
-    await this.discardSession();
+    await this.discardSession(true);
     this.netHint = null;
     this.addLog("Disconnected");
     return { ok: true };
@@ -260,13 +276,22 @@ export class FlightController {
    * Tear down a stuck connection and connect again in the same mode. Refused while the link is OK and the
    * drone is taking off, flying or landing: the pilot must use Land or Emergency then.
    */
-  async reset(): Promise<ActionResult> {
-    const b = this.session?.basePhase;
-    const linkOk = this.session !== undefined && this.session.phase !== "lost";
-    if (linkOk && (b === "takingoff" || b === "flying" || b === "landing")) {
-      return { ok: false, message: "Use Land or Emergency while the drone is flying" };
-    }
+  reset(): Promise<ActionResult> {
+    if (this.resetting) return this.resetting;
+    const block = resetBlock(this.session?.phase ?? "idle", this.session?.basePhase ?? "idle", this.mayBeAirborne);
+    if (block !== null) return Promise.resolve({ ok: false, message: block });
+    const p = this.doReset().finally(() => {
+      if (this.resetting === p) this.resetting = undefined;
+    });
+    this.resetting = p;
+    return p;
+  }
+
+  private async doReset(): Promise<ActionResult> {
+    // Only the session is replaced; the transport (and its bound command port) stays.
     await this.discardSession();
+    await this.connecting?.catch(() => {});
+    await this.discardSession(); // a connect that was still creating its session
     this.alert = null;
     this.hint = null;
     this.netHint = null;
@@ -295,8 +320,35 @@ export class FlightController {
     return this.land();
   }
 
+  /** True when no session can send commands (none, idle or connecting). */
+  private noSendingSession(): boolean {
+    const b = this.session?.basePhase;
+    return b === undefined || b === "idle" || b === "connecting";
+  }
+
+  /** Writes land or emergency straight to the kept transport. Sent, not acknowledged. */
+  private async rawSend(text: "land" | "emergency"): Promise<CommandResult> {
+    const t = this.transport;
+    if (!t) return { ok: false, reason: "send-failed", reply: "not connected" };
+    this.addLog(`${COMMAND_NAMES[text]} (sent directly, no session)`);
+    try {
+      await t.send(this.opts.targets[this.mode].commandPort, new TextEncoder().encode(text));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.addLog(`Could not send: ${message}`, "error");
+      return { ok: false, reason: "send-failed", reply: message };
+    }
+    return { ok: true, reply: "sent, not acknowledged" };
+  }
+
+  private noteAirborne(): void {
+    const b = this.session?.basePhase;
+    if (b === "takingoff" || b === "flying" || b === "landing" || (this.latest?.h ?? 0) > 0) this.mayBeAirborne = true;
+  }
+
   land(): Promise<CommandResult> {
     this.hopToken = null;
+    if (this.mayBeAirborne && this.noSendingSession()) return this.rawSend("land");
     if (this.session?.basePhase === "takingoff") {
       this.hint = LAND_WHILE_TAKEOFF_HINT;
       this.emit();
@@ -314,6 +366,7 @@ export class FlightController {
 
   emergency(): Promise<CommandResult> {
     this.hopToken = null;
+    if (this.mayBeAirborne && this.noSendingSession()) return this.rawSend("emergency");
     return this.act("emergency", (s) => s.emergency());
   }
 
@@ -389,7 +442,14 @@ export class FlightController {
     for (const u of this.unsubs) u();
     this.unsubs = [];
     await this.session?.close();
+    await this.closeTransport();
     this.stopRecording();
+  }
+
+  private async closeTransport(): Promise<void> {
+    const t = this.transport;
+    this.transport = undefined;
+    await t?.close().catch(() => {});
   }
 
   private recordWifi(): void {
@@ -417,7 +477,8 @@ export class FlightController {
     this.stateTimer = undefined;
   }
 
-  private async discardSession(): Promise<void> {
+  /** Closes the session and its flight log. The transport stays open unless closeTransport is true. */
+  private async discardSession(closeTransport = false): Promise<void> {
     this.clearStateTimer();
     const session = this.session;
     for (const u of this.unsubs) u();
@@ -426,26 +487,31 @@ export class FlightController {
     this.latest = null;
     await session?.close();
     this.stopRecording();
+    if (closeTransport) await this.closeTransport();
   }
 
   private async doConnect(): Promise<CommandResult> {
     if (!this.session) {
       const target = this.opts.targets[this.mode];
-      let transport: UdpTransport;
-      try {
-        transport = await this.opts.createTransport(target);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
-          this.hint = `Local port ${target.localCommandPort} is busy (another Gjallarhorn, fake-tello or Tello app?). Close it and try again.`;
+      if (!this.transport) {
+        let created: UdpTransport;
+        try {
+          created = await this.opts.createTransport(target);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
+            this.hint = `Local port ${target.localCommandPort} is busy (another Gjallarhorn, fake-tello or Tello app?). Close it and try again.`;
+          }
+          this.addLog(`Connection failed: ${message}`, "error");
+          return { ok: false, reason: "send-failed", reply: message };
         }
-        this.addLog(`Connection failed: ${message}`, "error");
-        return { ok: false, reason: "send-failed", reply: message };
+        if (this.closed) {
+          await created.close().catch(() => {});
+          return { ok: false, reason: "cancelled" };
+        }
+        this.transport = this.opts.recorder ? wrapTransport(created, this.opts.recorder, target.commandPort) : created;
       }
-      if (this.closed) {
-        await transport.close().catch(() => {});
-        return { ok: false, reason: "cancelled" };
-      }
+      const transport = this.transport;
       const rec = this.opts.recorder;
       if (rec) {
         rec.start({
@@ -459,7 +525,6 @@ export class FlightController {
         this.lastHint = this.netHint ?? this.hint;
         this.lastAlert = this.alert;
         if (this.wifi.supported) this.recordWifi();
-        transport = wrapTransport(transport, rec, target.commandPort);
         this.unsubs.push(
           transport.onMessage(target.statePort, (data) => {
             const { extra: _extra, ...fields } = parseState(data);
@@ -471,7 +536,7 @@ export class FlightController {
         const onError = transport.onError as (h: (e: Error) => void) => () => void;
         this.unsubs.push(onError.call(transport, (err) => this.transportError(err)));
       }
-      const session = new TelloSession(transport, {
+      const session = new TelloSession(keepOpen(transport), {
         ...this.opts.session,
         commandPort: target.commandPort,
         statePort: target.statePort,
@@ -480,6 +545,7 @@ export class FlightController {
       this.unsubs.push(
         session.on("phase", () => {
           this.noteTakeoff();
+          this.noteAirborne();
           this.opts.recorder?.record({ type: "phase", phase: session.phase, basePhase: session.basePhase });
           this.emit();
         }),
@@ -489,6 +555,9 @@ export class FlightController {
         }),
         session.on("state", (st) => {
           this.latest = st;
+          const b = session.basePhase;
+          if (b === "takingoff" || b === "flying" || b === "landing" || (st.h ?? 0) > 0) this.mayBeAirborne = true;
+          else if (st.h === 0) this.mayBeAirborne = false;
           if (this.hint === NO_STATE_HINT_REAL || this.hint === NO_STATE_HINT_PRETEND) this.hint = null;
           this.emit();
         }),
@@ -556,6 +625,7 @@ export class FlightController {
             : `LAND FAILED: ${why}. Press Land again.`;
       }
     }
+    if ((text === "land" || text === "emergency") && r.ok) this.mayBeAirborne = false;
     if (text === "land" && this.hint === LAND_WHILE_TAKEOFF_HINT) this.hint = null;
     if (r.ok) {
       // The takeoff's own ok must not wipe the "landing after takeoff" warning; the land result does.
