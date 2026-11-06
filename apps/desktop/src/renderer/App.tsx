@@ -9,6 +9,7 @@ import {
   combineSticks,
   diffButtons,
   SPEED_KEY,
+  SPEED_V2_KEY,
   gamepadSticks,
   loadSpeed,
   stepSpeed,
@@ -656,6 +657,7 @@ export function App() {
     setMaxPct(n);
     try {
       window.localStorage.setItem(SPEED_KEY, String(n));
+      window.localStorage.setItem(SPEED_V2_KEY, "1");
     } catch {
       // storage unavailable: the setting just won't persist
     }

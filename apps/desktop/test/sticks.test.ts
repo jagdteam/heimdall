@@ -129,6 +129,20 @@ describe("speed limit", () => {
     s.setItem("gj.maxPct", "50");
     expect(loadSpeed(s)).toBe(50);
   });
+  it("a 50 set on purpose after a fresh start survives the next load", () => {
+    const s = store();
+    expect(loadSpeed(s)).toBe(100);
+    expect(s.m.get("gj.maxPctV2")).toBe("1");
+    s.setItem("gj.maxPct", "50");
+    expect(loadSpeed(s)).toBe(50);
+    expect(loadSpeed(s)).toBe(50);
+  });
+  it("an old 50 with no marker becomes 100, then a deliberate 50 stays", () => {
+    const s = store({ "gj.maxPct": "50" });
+    expect(loadSpeed(s)).toBe(100);
+    s.setItem("gj.maxPct", "50");
+    expect(loadSpeed(s)).toBe(50);
+  });
   it("keeps other stored values", () => {
     expect(loadSpeed(store({ "gj.maxPct": "70" }))).toBe(70);
   });

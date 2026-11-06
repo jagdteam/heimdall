@@ -74,20 +74,26 @@ export const SPEED_V2_KEY = "gj.maxPctV2";
 
 /** Speed limit from storage: default 100; a stored 50 becomes 100 once (marker key gj.maxPctV2). */
 export function loadSpeed(store: { getItem(k: string): string | null; setItem(k: string, v: string): void }): number {
+  let value = 100;
   try {
-    if (store.getItem(SPEED_KEY) === "50" && store.getItem(SPEED_V2_KEY) === null) {
-      store.setItem(SPEED_KEY, "100");
-      store.setItem(SPEED_V2_KEY, "1");
-    }
     const raw = store.getItem(SPEED_KEY);
-    if (raw !== null) {
+    const migrated = store.getItem(SPEED_V2_KEY) !== null;
+    if (raw === "50" && !migrated) {
+      store.setItem(SPEED_KEY, "100");
+    } else if (raw !== null) {
       const n = Number(raw);
-      if (Number.isInteger(n) && n >= 10 && n <= 100) return n;
+      if (Number.isInteger(n) && n >= 10 && n <= 100) value = n;
     }
   } catch {
     // storage unavailable: use the default
   }
-  return 100;
+  try {
+    // the migration never runs again, whether or not it bumped anything this time
+    store.setItem(SPEED_V2_KEY, "1");
+  } catch {
+    // storage unavailable
+  }
+  return value;
 }
 
 /** One D-pad step of the speed limit: +10 or -10, clamped to 10..100. */
