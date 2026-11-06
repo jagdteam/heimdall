@@ -14,6 +14,7 @@ export interface GjallarhornApi {
   probe(): Promise<ProbeResult>;
   disconnect(): Promise<ActionResult>;
   reset(): Promise<ActionResult>;
+  confirmOnGround(): Promise<ActionResult>;
   dismissAlert(): Promise<void>;
   uiEvent(action: UiAction, source: UiSource): Promise<void>;
   setSticks(s: Sticks): Promise<void>;

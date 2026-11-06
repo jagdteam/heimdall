@@ -114,6 +114,7 @@ handle("gj:setMode", (_e, mode) =>
 handle("gj:probe", () => controller.probe());
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:reset", () => controller.reset());
+handle("gj:confirmOnGround", () => controller.confirmOnGround());
 handle("gj:dismissAlert", () => controller.dismissAlert());
 handle("gj:uiEvent", (_e, action, source) => {
   if (isUiAction(action) && isUiSource(source)) controller.uiEvent(action, source);

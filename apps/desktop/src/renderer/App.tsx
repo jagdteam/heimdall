@@ -174,6 +174,8 @@ export function App() {
   const hopBtnRef = useRef<HTMLButtonElement>(null);
   const [resetProgress, setResetProgress] = useState(0);
   const resetBtnRef = useRef<HTMLButtonElement>(null);
+  const [groundProgress, setGroundProgress] = useState(0);
+  const groundBtnRef = useRef<HTMLButtonElement>(null);
   const preferredPad = useRef<string | null>(loadPadId());
   const chosenPad = useRef<{ index: number; id: string } | null>(null);
   const waiting = pendingText(snap.pending, nowMs);
@@ -258,6 +260,21 @@ export function App() {
         },
         onCancel: () => ui("takeoff-hold-cancel", "pointer"),
         onProgress: setTakeoffProgress,
+      }),
+    [],
+  );
+
+  const groundBtn = useMemo(
+    () =>
+      new HoldToFire({
+        onFire: () => {
+          groundBtnRef.current?.blur();
+          if (vmRef.current.showConfirmGround) {
+            ui("confirm-ground", "pointer");
+            report("confirm-ground", window.gjallarhorn.confirmOnGround());
+          }
+        },
+        onProgress: setGroundProgress,
       }),
     [],
   );
@@ -378,7 +395,8 @@ export function App() {
       hopBtn.end();
     }
     if (!vm.canReset) resetBtn.end();
-  }, [vm, deps, takeoffBtn, hopBtn, resetBtn]);
+    if (!vm.showConfirmGround) groundBtn.end();
+  }, [vm, deps, takeoffBtn, hopBtn, resetBtn, groundBtn]);
 
   useEffect(() => {
     const kd = (e: KeyboardEvent) => {
@@ -394,6 +412,7 @@ export function App() {
       takeoffBtn.end();
       hopBtn.end();
       resetBtn.end();
+      groundBtn.end();
     };
     const vis = () => {
       if (document.hidden) bl();
@@ -408,7 +427,7 @@ export function App() {
       window.removeEventListener("blur", bl);
       document.removeEventListener("visibilitychange", vis);
     };
-  }, [deps, hold, takeoffBtn, hopBtn, resetBtn]);
+  }, [deps, hold, takeoffBtn, hopBtn, resetBtn, groundBtn]);
 
   // Keyboard + gamepad sticks, polled every animation frame.
   useEffect(() => {
@@ -822,6 +841,28 @@ export function App() {
             >
               Reset (hold 1 s)
             </button>
+            {vm.showConfirmGround && (
+              <button
+                ref={groundBtnRef}
+                className="small"
+                title="The drone cannot report its height. Hold 1 s only if you can see it is on the ground."
+                style={
+                  groundProgress > 0
+                    ? { backgroundImage: `linear-gradient(to right, var(--accent) ${Math.round(groundProgress * 100)}%, transparent 0)` }
+                    : undefined
+                }
+                onPointerDown={(e) => onHoldButtonDown(e, vm.showConfirmGround, groundBtn)}
+                onPointerUp={(e) => {
+                  groundBtn.end();
+                  e.currentTarget.blur();
+                }}
+                onPointerLeave={() => groundBtn.end()}
+                onPointerCancel={() => groundBtn.end()}
+                onKeyDown={holdButtonKeyDown}
+              >
+                Drone is on the ground (hold 1 s)
+              </button>
+            )}
             <button className="small" disabled={!probeEnabled || probing} onClick={runProbe}>
               Probe drone
             </button>

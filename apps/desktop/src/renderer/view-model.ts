@@ -24,6 +24,8 @@ export interface ViewModel {
   disconnectEnabled: boolean;
   /** Reset (tear down and reconnect): not while the link is OK and the drone is taking off, flying or landing. */
   canReset: boolean;
+  /** Show the "Drone is on the ground" pilot override: the drone may be airborne but the link is lost. */
+  showConfirmGround: boolean;
   modeEnabled: boolean;
   modeLabel: string;
   showCustomIp: boolean;
@@ -125,6 +127,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     connectedTone: base !== "idle" && base !== "connecting",
     disconnectEnabled: base === "sdk" && !s.mayBeAirborne,
     canReset: resetBlock(s.phase, base, s.mayBeAirborne) === null,
+    showConfirmGround: s.mayBeAirborne && s.link === "lost",
     modeEnabled: base === "idle" && !s.mayBeAirborne,
     showCustomIp: s.nonStandardIp,
     modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",

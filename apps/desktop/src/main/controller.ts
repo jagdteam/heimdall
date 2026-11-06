@@ -94,6 +94,10 @@ function probeCommand(text: string): TelloCommand {
 }
 
 const MAX_LOG = 8;
+const LOST_LINK_WAIT_MS = 5000;
+const GROUND_SAMPLES = 3;
+const ERROR_EVENT_GAP_MS = 1000;
+const RESET_BUSY = "Reset in progress";
 const LAND_FIRST = "Land first: the drone may still be in the air";
 const STANDARD_IP = "192.168.10.1";
 const LAND_WAIT_MS = 25_000;
@@ -139,6 +143,9 @@ export class FlightController {
   /** The one real (recording-wrapped) transport; outlives sessions so Reset keeps the bound command port. */
   private transport: UdpTransport | undefined;
   private mayBeAirborne = false;
+  /** Consecutive fresh state packets with h == 0 seen outside the flying phases. */
+  private zeroStates = 0;
+  private lastErrorEventAt = 0;
   private resetting: Promise<ActionResult> | undefined;
   private connecting: Promise<CommandResult> | undefined;
   private log: LogEntry[] = [];
@@ -252,6 +259,7 @@ export class FlightController {
   }
 
   async setMode(mode: DroneMode): Promise<ActionResult> {
+    if (this.resetting) return { ok: false, message: RESET_BUSY };
     if (this.mayBeAirborne) return { ok: false, message: LAND_FIRST };
     if (this.session && this.session.basePhase !== "idle") {
       return { ok: false, message: "Land and disconnect first" };
@@ -265,6 +273,7 @@ export class FlightController {
   }
 
   async disconnect(): Promise<ActionResult> {
+    if (this.resetting) return { ok: false, message: RESET_BUSY };
     if (!this.session || this.session.basePhase !== "sdk") {
       return { ok: false, message: "Only on the ground" };
     }
@@ -295,12 +304,25 @@ export class FlightController {
     await this.discardSession();
     await this.connecting?.catch(() => {});
     await this.discardSession(); // a connect that was still creating its session
-    this.alert = null;
+    if (!this.mayBeAirborne) this.alert = null;
     this.hint = null;
     this.netHint = null;
     this.addLog("Reset");
     const r = await this.connect();
     return r.ok ? { ok: true } : { ok: false, message: r.reply ?? r.reason };
+  }
+
+  /**
+   * Pilot override for a drone that cannot report: only while mayBeAirborne is set and the link is lost.
+   * The renderer records the "confirm-ground" ui action.
+   */
+  async confirmOnGround(): Promise<ActionResult> {
+    if (!this.mayBeAirborne) return { ok: false, message: "Nothing to confirm" };
+    if ((this.session?.link ?? "lost") !== "lost") return { ok: false, message: "The drone is reporting; wait for its height" };
+    this.mayBeAirborne = false;
+    this.zeroStates = 0;
+    this.addLog("Pilot confirmed the drone is on the ground");
+    return { ok: true };
   }
 
   takeoff(): Promise<CommandResult> {
@@ -338,6 +360,10 @@ export class FlightController {
       await t.send(this.opts.targets[this.mode].commandPort, new TextEncoder().encode(text));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      this.alert =
+        text === "emergency"
+          ? `EMERGENCY NOT SENT: ${message}. Press Emergency again.`
+          : `LAND NOT SENT: ${message}. Press Land again.`;
       this.addLog(`Could not send: ${message}`, "error");
       return { ok: false, reason: "send-failed", reply: message };
     }
@@ -427,7 +453,9 @@ export class FlightController {
     if (this.isAirborne()) {
       this.addLog("Landing before closing");
       void this.land();
-      const deadline = Date.now() + maxWaitMs;
+      // a lost link means no state will tell us the height: do not wait the full time
+      const linkLost = (this.session?.link ?? "lost") === "lost";
+      const deadline = Date.now() + (linkLost ? Math.min(maxWaitMs, LOST_LINK_WAIT_MS) : maxWaitMs);
       while (Date.now() < deadline && !this.onTheGround()) {
         await new Promise((r) => setTimeout(r, 50));
       }
@@ -540,6 +568,7 @@ export class FlightController {
         const onError = transport.onError as (h: (e: Error) => void) => () => void;
         this.unsubs.push(onError.call(transport, (err) => this.transportError(err)));
       }
+      this.zeroStates = 0;
       const session = new TelloSession(keepOpen(transport), {
         ...this.opts.session,
         commandPort: target.commandPort,
@@ -550,6 +579,7 @@ export class FlightController {
         session.on("phase", () => {
           this.noteTakeoff();
           this.noteAirborne();
+          if (this.mayBeAirborne) this.zeroStates = 0;
           this.opts.recorder?.record({ type: "phase", phase: session.phase, basePhase: session.basePhase });
           this.emit();
         }),
@@ -560,8 +590,12 @@ export class FlightController {
         session.on("state", (st) => {
           this.latest = st;
           const b = session.basePhase;
-          if (b === "takingoff" || b === "flying" || b === "landing" || (st.h ?? 0) > 0) this.mayBeAirborne = true;
-          else if (st.h === 0) this.mayBeAirborne = false;
+          if (b === "takingoff" || b === "flying" || b === "landing" || (st.h ?? 0) > 0) {
+            this.mayBeAirborne = true;
+            this.zeroStates = 0;
+          } else if (st.h === 0 && ++this.zeroStates >= GROUND_SAMPLES) {
+            this.mayBeAirborne = false;
+          }
           if (this.hint === NO_STATE_HINT_REAL || this.hint === NO_STATE_HINT_PRETEND) this.hint = null;
           this.emit();
         }),
@@ -585,12 +619,17 @@ export class FlightController {
 
   private transportError(err: Error): void {
     const code = (err as { code?: string }).code;
-    this.opts.recorder?.record({ type: "error", message: err.message });
+    const now = Date.now();
+    const quiet = now - this.lastErrorEventAt < ERROR_EVENT_GAP_MS;
+    if (!quiet) {
+      this.lastErrorEventAt = now;
+      this.opts.recorder?.record({ type: "error", message: err.message });
+    }
     this.netHint =
       code === "EADDRINUSE"
         ? `Could not open the drone status port (${err.message}). Is another Gjallarhorn or fake-tello running?`
         : `Network error: ${err.message}`;
-    this.addLog(`Network error: ${err.message}`, "error");
+    if (!quiet) this.addLog(`Network error: ${err.message}`, "error");
   }
 
   private async act(
@@ -629,7 +668,6 @@ export class FlightController {
             : `LAND FAILED: ${why}. Press Land again.`;
       }
     }
-    if ((text === "land" || text === "emergency") && r.ok) this.mayBeAirborne = false;
     if (text === "land" && this.hint === LAND_WHILE_TAKEOFF_HINT) this.hint = null;
     if (r.ok) {
       // The takeoff's own ok must not wipe the "landing after takeoff" warning; the land result does.

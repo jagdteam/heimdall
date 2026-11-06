@@ -15,6 +15,7 @@ export const UI_ACTIONS = [
   "emergency-hold-cancel",
   "disconnect",
   "reset",
+  "confirm-ground",
   "set-mode",
   "find-wifi",
   "join-wifi",
