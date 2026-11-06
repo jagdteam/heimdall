@@ -16,6 +16,12 @@ export interface FakeTelloOptions {
   landDelayMs?: number;
   /** Default 500. */
   moveDelayMs?: number;
+  /**
+   * Default true: behave like the real Tello during a takeoff. Every command except emergency
+   * (and rc) gets no reply and a land is dropped; if any command arrived during the takeoff, its
+   * "ok" is never sent either. false: a busy drone answers "error" instead.
+   */
+  realBusy?: boolean;
   /** Raw H.264 Annex-B file replayed (looped) after "streamon". No video if unset. */
   videoFile?: string;
   /** Client port video datagrams go to; default 11111. */
@@ -80,6 +86,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   const takeoffDelayMs = opts.takeoffDelayMs ?? 1500;
   const landDelayMs = opts.landDelayMs ?? 1500;
   const moveDelayMs = opts.moveDelayMs ?? 500;
+  const realBusy = opts.realBusy ?? true;
   const videoTargetPort = opts.videoTargetPort ?? 11111;
   const videoFps = opts.videoFps ?? 30;
   const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
@@ -99,6 +106,9 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   let sdk = false;
   let flying = false;
   let stateEnabled = true;
+  let takeoffActive = false;
+  /** A command arrived during the running takeoff, so its "ok" is dropped. */
+  let takeoffSpoiled = false;
   let closed = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   let stateTimer: ReturnType<typeof setInterval> | undefined;
@@ -158,6 +168,10 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
       return;
     }
     received.push(text);
+    if (realBusy && takeoffActive && text !== "emergency") {
+      takeoffSpoiled = true;
+      return;
+    }
     const busy = pending !== undefined;
     if (text === "command") {
       if (busy) return reply("error", port, address);
@@ -169,15 +183,19 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
     if (text === "emergency") {
       if (pending) clearTimeout(pending);
       pending = undefined;
+      takeoffActive = false;
       flying = false;
       return reply("ok", port, address);
     }
     if (busy) return reply("error", port, address);
     if (text === "takeoff") {
       if (flying) return reply("error", port, address);
+      takeoffActive = true;
+      takeoffSpoiled = false;
       return later(takeoffDelayMs, () => {
         flying = true;
-        reply("ok", port, address);
+        takeoffActive = false;
+        if (!takeoffSpoiled) reply("ok", port, address);
       });
     }
     if (text === "land") {

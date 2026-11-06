@@ -37,10 +37,10 @@ describe("fake-tello", () => {
   let fake: FakeTello;
   let c: Client;
   const delays = { takeoffDelayMs: 60, landDelayMs: 60, moveDelayMs: 30, stateIntervalMs: 20 };
-  async function setup() {
+  async function setup(extra: { realBusy?: boolean } = {}) {
     const state = await bind();
     const cmd = await bind();
-    fake = await startFakeTello({ commandPort: 0, stateTargetPort: state.address().port, ...delays });
+    fake = await startFakeTello({ commandPort: 0, stateTargetPort: state.address().port, ...delays, ...extra });
     c = new Client(cmd, state, fake);
   }
   afterEach(async () => {
@@ -102,8 +102,8 @@ describe("fake-tello", () => {
     expect(c.replies).toHaveLength(3); // the land reply never came
   });
 
-  it("busy rejects other commands", async () => {
-    await setup();
+  it("realBusy false: busy rejects other commands with error", async () => {
+    await setup({ realBusy: false });
     c.send("command");
     await c.waitReplies(1);
     c.send("takeoff");
@@ -113,6 +113,50 @@ describe("fake-tello", () => {
     expect(c.replies[1]).toBe("error");
     await c.waitReplies(3);
     expect(c.replies[2]).toBe("ok");
+  });
+
+  it("realBusy (default): commands during takeoff get no reply, land is dropped, takeoff ok is withheld", async () => {
+    await setup();
+    c.send("command");
+    await c.waitReplies(1);
+    c.send("takeoff");
+    await wait(10);
+    c.send("battery?");
+    c.send("land");
+    await wait(200);
+    expect(c.replies).toEqual(["ok"]);
+    expect(fake.received).toEqual(["command", "takeoff", "battery?", "land"]);
+    expect(fake.flying).toBe(true);
+    c.send("battery?");
+    await c.waitReplies(2);
+    expect(c.replies).toEqual(["ok", "87"]);
+  });
+
+  it("realBusy (default): a takeoff nobody disturbs still answers ok, and a land afterwards works", async () => {
+    await setup();
+    c.send("command");
+    await c.waitReplies(1);
+    c.send("takeoff");
+    await c.waitReplies(2);
+    expect(c.replies).toEqual(["ok", "ok"]);
+    c.send("land");
+    await c.waitReplies(3);
+    expect(c.replies[2]).toBe("ok");
+    expect(fake.flying).toBe(false);
+  });
+
+  it("realBusy (default): emergency during takeoff is answered and ends the takeoff", async () => {
+    await setup();
+    c.send("command");
+    await c.waitReplies(1);
+    c.send("takeoff");
+    await wait(10);
+    c.send("emergency");
+    await c.waitReplies(2);
+    expect(c.replies).toEqual(["ok", "ok"]);
+    await wait(120);
+    expect(c.replies).toHaveLength(2);
+    expect(fake.flying).toBe(false);
   });
 
   it("moves need flight; battery and other queries answer", async () => {

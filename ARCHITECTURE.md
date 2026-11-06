@@ -47,6 +47,8 @@ Only `packages/tello-core/` (defaults and the transport interface) exists today.
 3. Send rc at a fixed 50 ms. Go neutral when input is older than 250 ms or the link is lost. Keepalive well inside 15 s.
 4. `land` and `emergency` jump the command queue. Never blind-retry flight commands.
 5. Keep latency low: drop the oldest packets and frames (otherwise 3-4 s lag), 1 MiB socket buffer. Parse state tolerantly; decode replies as bytes (firmware 01.04.92 can send 0xCC).
+6. The Tello ignores commands while its takeoff runs (no reply, takeoff ok also dropped): defer land until takeoff ok.
+7. While the drone may be airborne, Emergency is always available and a way to land (Land / Land again / deferred land) is available within a few seconds.
 
 ## Known risks
 
