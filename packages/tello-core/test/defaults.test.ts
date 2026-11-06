@@ -8,6 +8,9 @@ describe("TELLO_DEFAULTS", () => {
     expect(TELLO_DEFAULTS.statePort).toBe(8890);
     expect(TELLO_DEFAULTS.videoPort).toBe(11111);
   });
+  it("treats a frozen motor-on time of 2.5 s as motors stopped", () => {
+    expect(TELLO_DEFAULTS.motorStopMs).toBe(2500);
+  });
   it("sends rc faster than the auto-land silence window", () => {
     expect(TELLO_DEFAULTS.rcIntervalMs).toBeLessThan(TELLO_DEFAULTS.autoLandSilenceMs);
   });

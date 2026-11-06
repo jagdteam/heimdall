@@ -19,12 +19,19 @@ export interface SessionOptions {
   landRetryAfterMs?: number;
   /** A takeoff with no reply for this long, with a fresh state showing h > 0, counts as flying (default 8000). */
   takeoffStuckMs?: number;
+  /** State `time` frozen this long while flying or landing means the motors stopped (default 2500). */
+  motorStopMs?: number;
 }
+
+/** At least this many state packets must arrive in the frozen window, so a degraded link cannot trigger it. */
+const MOTOR_STOP_MIN_PACKETS = 15;
 
 export interface SessionEvents {
   phase: Phase;
   state: TelloState;
   link: LinkStatus;
+  /** The motors stopped during flight or landing. "emergency" if an emergency was pending, else "crash". */
+  motorsStopped: { reason: "crash" | "emergency" };
 }
 
 type Listeners = { [K in keyof SessionEvents]: Set<(v: SessionEvents[K]) => void> };
@@ -38,7 +45,7 @@ export class TelloSession {
   private readonly rcLoop: RcLoop;
   private readonly keepaliveMs: number;
   private readonly unsubState: () => void;
-  private readonly listeners: Listeners = { phase: new Set(), state: new Set(), link: new Set() };
+  private readonly listeners: Listeners = { phase: new Set(), state: new Set(), link: new Set(), motorsStopped: new Set() };
   private base: Phase = "idle";
   private shown: Phase = "idle";
   private video = false;
@@ -57,6 +64,12 @@ export class TelloSession {
   /** Set when a stuck takeoff was released by the session, so takeoff() leaves the phase alone. */
   private takeoffReleased = false;
   private armEpoch = 0;
+  private readonly motorStopMs: number;
+  /** Latest state `time` (motor-on seconds), when it last changed, and packets seen since then. */
+  private motorTime: number | null = null;
+  private motorTimeChangedAt = 0;
+  private motorPackets = 0;
+  private emergencyPending = false;
 
   constructor(
     private readonly transport: UdpTransport,
@@ -67,6 +80,7 @@ export class TelloSession {
     this.keepaliveMs = opts.keepaliveMs ?? TELLO_DEFAULTS.keepaliveMs;
     this.landRetryAfterMs = opts.landRetryAfterMs ?? 4000;
     this.takeoffStuckMs = opts.takeoffStuckMs ?? 8000;
+    this.motorStopMs = opts.motorStopMs ?? TELLO_DEFAULTS.motorStopMs;
     this.queue = new CommandQueue(transport, { port: commandPort, minGapMs: opts.minGapMs });
     this.linkMonitor = new LinkMonitor(opts.link);
     this.rcLoop = new RcLoop(transport, { port: commandPort, ...opts.rc });
@@ -74,9 +88,11 @@ export class TelloSession {
     this.unsubState = transport.onMessage(statePort, (data) => {
       const st = parseState(data);
       this.lastState = st;
+      this.trackMotorTime(st);
       this.emit("state", st);
       this.linkMonitor.heartbeat();
       this.checkStuckTakeoff();
+      this.checkMotorStop();
     });
     this.linkMonitor.onChange((status) => {
       this.rcLoop.setLinkLost(status === "lost");
@@ -174,6 +190,7 @@ export class TelloSession {
     const epoch = this.epoch;
     this.takeoffStartedAt = Date.now();
     this.takeoffReleased = false;
+    this.resetMotorTracking();
     this.setBase("takingoff");
     const r = await this.enqueue(takeoff());
     if (epoch !== this.epoch) return r;
@@ -268,7 +285,13 @@ export class TelloSession {
     this.landSentAt = null;
     deferred?.resolve({ ok: false, reason: "cancelled" });
     this.rcLoop.stop();
-    const r = await this.enqueue(emergency());
+    this.emergencyPending = true;
+    let r: CommandResult;
+    try {
+      r = await this.enqueue(emergency());
+    } finally {
+      this.emergencyPending = false;
+    }
     if (epoch !== this.epoch) return r;
     if (r.ok) {
       this.setBase("sdk");
@@ -333,6 +356,7 @@ export class TelloSession {
   }
 
   private enterFlying(): void {
+    this.resetMotorTracking();
     this.armEpoch++;
     this.setBase("flying");
     this.rcLoop.start();
@@ -362,6 +386,49 @@ export class TelloSession {
       this.rcLoop.hold(true);
       void this.runLand(epoch).then(deferred.resolve);
     }
+  }
+
+  private resetMotorTracking(): void {
+    this.motorTime = null;
+    this.motorTimeChangedAt = Date.now();
+    this.motorPackets = 0;
+  }
+
+  /** Follow the state `time` field (motor-on seconds): when it last changed and how many packets since. */
+  private trackMotorTime(st: TelloState): void {
+    const time = st.time;
+    if (typeof time !== "number") return;
+    this.motorPackets++;
+    if (time !== this.motorTime) {
+      this.motorTime = time;
+      this.motorTimeChangedAt = Date.now();
+      this.motorPackets = 1;
+    }
+  }
+
+  /**
+   * Flying or landing with `time` frozen for motorStopMs over enough packets: the motors are off.
+   * Takeoff is left alone (time may legitimately be 0 then).
+   */
+  private checkMotorStop(): void {
+    if (this.base !== "flying" && this.base !== "landing") return;
+    if (this.motorTime === null) return;
+    if (Date.now() - this.motorTimeChangedAt < this.motorStopMs) return;
+    if (this.motorPackets < MOTOR_STOP_MIN_PACKETS) return;
+    const reason = this.emergencyPending ? "emergency" : "crash";
+    this.rcLoop.stop();
+    this.landSentAt = null;
+    const deferred = this.deferredLand;
+    this.deferredLand = null;
+    deferred?.resolve({ ok: false, reason: "cancelled" });
+    if (this.emergencyPending) {
+      this.queue.resolveInFlight({ ok: true, reply: "confirmed by state" });
+    } else {
+      this.queue.cancelInFlight();
+    }
+    this.resetMotorTracking();
+    this.setBase("sdk");
+    this.emit("motorsStopped", { reason });
   }
 
   private height(): number {

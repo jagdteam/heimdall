@@ -97,6 +97,14 @@ export class CommandQueue {
     return true;
   }
 
+  /** Resolve the command in flight with the given result and move on. False if nothing is in flight. */
+  resolveInFlight(result: CommandResult): boolean {
+    const item = this.current;
+    if (!item) return false;
+    this.finish(item, result);
+    return true;
+  }
+
   /** Unsubscribe, clear timers and resolve everything unsent or in flight as cancelled. */
   dispose(): void {
     if (this.disposed) return;

@@ -25,4 +25,6 @@ export const TELLO_DEFAULTS = {
   rcStaleInputMs: 250,
   /** How often a keepalive is sent when idle, in ms. */
   keepaliveMs: 5000,
+  /** Motor-on time (state `time`) frozen this long during flight means the motors have stopped, in ms. */
+  motorStopMs: 2500,
 } as const;
