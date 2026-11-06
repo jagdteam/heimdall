@@ -3,7 +3,7 @@ import type { Snapshot } from "../main/controller";
 import type { Sticks } from "@gjallarhorn/tello-core";
 import { HoldToFire } from "./hold-to-fire";
 import { StickSender } from "./stick-sender";
-import { combineSticks, diffButtons, gamepadSticks, isNeutral, keyboardSticks } from "./sticks";
+import { StickArming, combineSticks, diffButtons, gamepadSticks, isNeutral, keyboardSticks } from "./sticks";
 import {
   onBlur,
   onKeyDown,
@@ -103,6 +103,7 @@ export function App() {
   const [maxPct, setMaxPct] = useState(loadMaxPct);
   const [probing, setProbing] = useState(false);
   const [probeOut, setProbeOut] = useState<Array<{ command: string; reply: string }> | string | null>(null);
+  const [armed, setArmed] = useState(true);
   const [padId, setPadId] = useState<string | null>(null);
   const [shown, setShown] = useState<Sticks>(NEUTRAL);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -184,6 +185,7 @@ export function App() {
             report("takeoff", window.gjallarhorn.takeoff());
           }
         },
+        onCancel: () => ui("takeoff-hold-cancel", "gamepad"),
       }),
     [],
   );
@@ -272,6 +274,8 @@ export function App() {
     let prevButtons: boolean[] = [];
     let currentPad: string | null = null;
     let lastShown: Sticks = NEUTRAL;
+    const arming = new StickArming();
+    let lastArmed = true;
 
     const clearKeys = () => {
       down.clear();
@@ -312,7 +316,10 @@ export function App() {
       const { pressed, released } = diffButtons(prevButtons, buttons);
       prevButtons = buttons;
       const vmNow = vmRef.current;
-      if (pressed.includes(0) && vmNow.takeoffEnabled) padTakeoff.begin();
+      if (pressed.includes(0) && vmNow.takeoffEnabled && !padTakeoff.holding) {
+        ui("takeoff-hold-start", "gamepad");
+        padTakeoff.begin();
+      }
       if (released.includes(0)) padTakeoff.end();
       if (pressed.includes(1) && vmNow.landEnabled) {
         ui("land", "gamepad");
@@ -327,11 +334,17 @@ export function App() {
       if (!vmNow.emergencyEnabled && padEmergency.holding) padEmergency.end();
       if (!vmNow.takeoffEnabled && padTakeoff.holding) padTakeoff.end();
 
+      const flying = snapRef.current.basePhase === "flying";
+      const arm = arming.update(flying, down, pad ? pad.axes : null);
+      if (arm.armed !== lastArmed) {
+        lastArmed = arm.armed;
+        setArmed(arm.armed);
+      }
       let sticks = combineSticks(
-        keyboardSticks(down, shift, maxPctRef.current),
-        pad ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
+        keyboardSticks(arm.keys, shift, maxPctRef.current),
+        pad && arm.padOk ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
       );
-      if (snapRef.current.basePhase !== "flying") sticks = NEUTRAL;
+      if (!flying) sticks = NEUTRAL;
       sender.update(sticks);
       if (
         sticks.lr !== lastShown.lr ||
@@ -603,6 +616,7 @@ export function App() {
           <div className="inputpanel">
             <div className="label">CONTROLS</div>
             <div className="inputsource">{padId ? `Controller: ${padId}` : "No controller (keyboard)"}</div>
+            <div className={armed ? "armed" : "amber"}>{armed ? "Sticks armed" : "Release sticks to arm"}</div>
             <div className="sticks">
               <div>
                 <StickCircle label="Left stick" x={shown.yaw} y={shown.ud} />

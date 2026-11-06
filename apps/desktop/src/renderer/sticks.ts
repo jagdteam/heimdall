@@ -69,3 +69,39 @@ export function diffButtons(prev: boolean[], now: boolean[]): { pressed: number[
   }
   return { pressed, released };
 }
+
+/**
+ * Input starts disarmed on every entry into the flying phase: keys already down are ignored until
+ * released and pressed again, and the pad is ignored until its four axes have all been inside the
+ * deadzone once. Call update() every frame.
+ */
+export class StickArming {
+  private flying = false;
+  private ignored = new Set<string>();
+  private padArmed = true;
+
+  update(
+    flying: boolean,
+    down: ReadonlySet<string>,
+    axes: readonly number[] | null,
+    deadzone = 0.15,
+  ): { keys: Set<string>; padOk: boolean; armed: boolean } {
+    if (flying && !this.flying) {
+      this.ignored = new Set(down);
+      this.padArmed = false;
+    }
+    this.flying = flying;
+    if (!flying) {
+      this.ignored.clear();
+      this.padArmed = true;
+      return { keys: new Set(down), padOk: true, armed: true };
+    }
+    for (const k of [...this.ignored]) if (!down.has(k)) this.ignored.delete(k);
+    if (axes && !this.padArmed && [0, 1, 2, 3].every((i) => Math.abs(axes[i] ?? 0) <= deadzone)) {
+      this.padArmed = true;
+    }
+    const keys = new Set([...down].filter((k) => !this.ignored.has(k)));
+    const padOk = axes === null || this.padArmed;
+    return { keys, padOk, armed: this.ignored.size === 0 && padOk };
+  }
+}
