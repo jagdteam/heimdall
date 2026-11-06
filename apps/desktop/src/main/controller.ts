@@ -54,6 +54,10 @@ export interface Snapshot {
   logPath: string | null;
   /** The newest action still waiting for the drone's answer; null when none. sinceMs is Date.now() at enqueue. */
   pending: { command: string; sinceMs: number } | null;
+  /** True while a land is deferred until the takeoff finishes. */
+  landPending: boolean;
+  /** Ms since the current land was sent; null when no land is waiting for a reply. */
+  landWaitingMs: number | null;
 }
 
 export interface ControllerOptions {
@@ -93,7 +97,7 @@ const TIMEOUT_HINT =
   "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
 
 const LAND_WHILE_TAKEOFF_HINT =
-  "Still taking off: the drone lands as soon as its takeoff finishes (a few seconds). Hold Emergency to stop the motors now.";
+  "Land requested: the drone will land as soon as its takeoff finishes. Hold Emergency to stop the motors now.";
 const NO_REPLY_HINT =
   "The drone is sending status but not answering commands. Turn the drone off and on, rejoin its Wi-Fi, then Connect.";
 
@@ -160,6 +164,8 @@ export class FlightController {
       alert: this.alert,
       logPath: this.opts.recorder?.path ?? null,
       pending: this.pending.length > 0 ? { ...this.pending[this.pending.length - 1]! } : null,
+      landPending: s?.landPending ?? false,
+      landWaitingMs: s?.landWaitingMs ?? null,
     };
   }
 
@@ -255,6 +261,13 @@ export class FlightController {
       this.emit();
     }
     return this.act("land", (s) => s.land());
+  }
+
+  /** Pilot-initiated retry of a land that got no answer. The session refuses it before its wait is over. */
+  retryLand(): Promise<CommandResult> {
+    this.hopToken = null;
+    const waited = Math.round((this.session?.landWaitingMs ?? 0) / 1000);
+    return this.act("land", (s) => s.retryLand(), `Land again (no answer for ${waited} s)`);
   }
 
   emergency(): Promise<CommandResult> {
@@ -464,13 +477,17 @@ export class FlightController {
     this.addLog(`Network error: ${err.message}`);
   }
 
-  private async act(text: string, run: (s: TelloSession) => Promise<CommandResult>): Promise<CommandResult> {
+  private async act(
+    text: string,
+    run: (s: TelloSession) => Promise<CommandResult>,
+    label?: string,
+  ): Promise<CommandResult> {
     const s = this.session;
     if (!s) return { ok: false, reason: "error", reply: "not connected" };
     const startedAt = Date.now();
     const entry = { command: text, sinceMs: startedAt };
     this.pending.push(entry);
-    this.addLog(COMMAND_NAMES[text] ?? text);
+    this.addLog(label ?? COMMAND_NAMES[text] ?? text);
     let r: CommandResult;
     try {
       r = await run(s);

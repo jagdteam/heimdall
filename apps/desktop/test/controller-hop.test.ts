@@ -5,7 +5,7 @@ import { FlightController, type DroneTarget } from "../src/main/controller";
 
 const STATE_PORT = 18998;
 const LAND_WARNING =
-  "Still taking off: the drone lands as soon as its takeoff finishes (a few seconds). Hold Emergency to stop the motors now.";
+  "Land requested: the drone will land as soon as its takeoff finishes. Hold Emergency to stop the motors now.";
 
 describe("FlightController hop test, takeoff-land warning and pending", () => {
   let fake: FakeTello;
@@ -101,6 +101,22 @@ describe("FlightController hop test, takeoff-land warning and pending", () => {
     expect(ctl.snapshot().hint).toBe(LAND_WARNING);
     await land;
     expect(ctl.snapshot().hint).toBeNull();
+  });
+
+  it("land during takeoff reaches the fake only after the takeoff ok, and ends in sdk", async () => {
+    await setup();
+    const takeoff = ctl.takeoff();
+    await vi.waitFor(() => expect(ctl.snapshot().basePhase).toBe("takingoff"), { timeout: 1000 });
+    const land = ctl.land();
+    expect(ctl.snapshot().landPending).toBe(true);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(count("land")).toBe(0);
+    expect((await takeoff).ok).toBe(true);
+    expect((await land).ok).toBe(true);
+    expect(fake.received.filter((c) => c === "takeoff" || c === "land")).toEqual(["takeoff", "land"]);
+    expect(ctl.snapshot().basePhase).toBe("sdk");
+    expect(ctl.snapshot().landPending).toBe(false);
+    expect(ctl.snapshot().landWaitingMs).toBeNull();
   });
 
   it("land on the ground or in flight shows no warning", async () => {

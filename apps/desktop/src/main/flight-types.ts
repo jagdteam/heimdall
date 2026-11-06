@@ -6,6 +6,7 @@ export const UI_ACTIONS = [
   "takeoff-hold-start",
   "takeoff-hold-cancel",
   "land",
+  "retry-land",
   "hop",
   "emergency",
   "emergency-hold-start",

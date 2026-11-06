@@ -44,6 +44,8 @@ const INITIAL: Snapshot = {
   alert: null,
   logPath: null,
   pending: null,
+  landPending: false,
+  landWaitingMs: null,
 };
 
 const NEUTRAL: Sticks = { lr: 0, fb: 0, ud: 0, yaw: 0 };
@@ -120,6 +122,17 @@ function report(what: string, p: Promise<unknown>): void {
   p.catch((err: unknown) => console.error(`${what} failed`, err));
 }
 
+/** Land, or retry a land that got no answer; reads the current view model. */
+function landWith(retry: boolean, source: UiSource): void {
+  if (retry) {
+    ui("retry-land", source);
+    report("land", window.gjallarhorn.retryLand());
+  } else {
+    ui("land", source);
+    report("land", window.gjallarhorn.land());
+  }
+}
+
 /** Tell the flight log what the pilot just did (before the action itself, so the order reads right). */
 function ui(action: UiAction, source: UiSource): void {
   report("uiEvent", window.gjallarhorn.uiEvent(action, source));
@@ -159,6 +172,7 @@ export function App() {
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
   vmRef.current = vm;
+  const landNow = (source: UiSource) => landWith(vmRef.current.landIsRetry, source);
   const snapRef = useRef(snap);
   snapRef.current = snap;
   const maxPctRef = useRef(maxPct);
@@ -272,8 +286,7 @@ export function App() {
     () => ({
       getVm: () => vmRef.current,
       land: () => {
-        ui("land", "key");
-        report("land", window.gjallarhorn.land());
+        landNow("key");
       },
       hold,
     }),
@@ -371,8 +384,7 @@ export function App() {
       }
       if (released.includes(0)) padTakeoff.end();
       if (pressed.includes(1) && vmNow.landEnabled) {
-        ui("land", "gamepad");
-        report("land", window.gjallarhorn.land());
+        landNow("gamepad");
       }
       const bumpers = !!buttons[4] && !!buttons[5];
       if (bumpers && vmNow.emergencyEnabled && !padEmergency.holding && (pressed.includes(4) || pressed.includes(5))) {
@@ -665,10 +677,9 @@ export function App() {
             Hop test
           </button>
           <button className="btn accent" disabled={!vm.landEnabled} onClick={() => {
-              ui("land", "button");
-              report("land", window.gjallarhorn.land());
+              landNow("button");
             }}>
-            Land
+            {vm.landLabel}
             <span className="hint">Space</span>
           </button>
           <button
@@ -699,7 +710,7 @@ export function App() {
                 controllers until a button is pressed).
               </div>
             )}
-            {padList.length === 1 && <div className="inputsource">{`Controller: ${padId ?? padList[0].id}`}</div>}
+            {padList.length === 1 && <div className="inputsource">{`Controller: ${padId ?? padList[0]?.id}`}</div>}
             {padList.length > 1 && (
               <label className="padpick">
                 Controller:

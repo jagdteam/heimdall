@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   takeoff: () => ipcRenderer.invoke("gj:takeoff"),
   hop: () => ipcRenderer.invoke("gj:hop"),
   land: () => ipcRenderer.invoke("gj:land"),
+  retryLand: () => ipcRenderer.invoke("gj:retryLand"),
   emergency: () => ipcRenderer.invoke("gj:emergency"),
   setMode: (mode: "pretend" | "real") => ipcRenderer.invoke("gj:setMode", mode),
   probe: () => ipcRenderer.invoke("gj:probe"),

@@ -8,6 +8,7 @@ export interface GjallarhornApi {
   takeoff(): Promise<CommandResult>;
   hop(): Promise<CommandResult>;
   land(): Promise<CommandResult>;
+  retryLand(): Promise<CommandResult>;
   emergency(): Promise<CommandResult>;
   setMode(mode: DroneMode): Promise<ActionResult>;
   probe(): Promise<ProbeResult>;

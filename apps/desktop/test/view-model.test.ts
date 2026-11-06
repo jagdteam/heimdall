@@ -19,6 +19,8 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   alert: null,
   logPath: null,
   pending: null,
+  landPending: false,
+  landWaitingMs: null,
   ...o,
 });
 
@@ -50,6 +52,16 @@ describe("viewModel", () => {
     expect(viewModel(snap({ phase: "sdk", basePhase: "sdk", link: "degraded" })).takeoffEnabled).toBe(true);
     expect(viewModel(snap({ phase: "lost", basePhase: "sdk", link: "lost" })).takeoffEnabled).toBe(false);
     expect(viewModel(snap({ phase: "flying", basePhase: "flying", link: "ok" })).takeoffEnabled).toBe(false);
+  });
+
+  it("land retry and deferred land rules", () => {
+    const land = (o: Partial<Snapshot>) => viewModel(snap({ phase: "landing", basePhase: "landing", link: "ok", ...o }));
+    expect(land({ landWaitingMs: 3999 })).toMatchObject({ landEnabled: false, landLabel: "Land", landIsRetry: false });
+    expect(land({ landWaitingMs: 4000 })).toMatchObject({ landEnabled: true, landLabel: "Land again", landIsRetry: true });
+    expect(land({ landWaitingMs: null }).landEnabled).toBe(false);
+    const pend = viewModel(snap({ phase: "takingoff", basePhase: "takingoff", link: "ok", landPending: true }));
+    expect(pend).toMatchObject({ landEnabled: false, landLabel: "Landing after takeoff…", emergencyEnabled: true });
+    expect(viewModel(snap({ phase: "flying", basePhase: "flying", link: "ok" })).landLabel).toBe("Land");
   });
 
   it("enables land and emergency by base phase", () => {

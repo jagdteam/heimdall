@@ -9,6 +9,10 @@ export interface ViewModel {
   connectEnabled: boolean;
   takeoffEnabled: boolean;
   landEnabled: boolean;
+  /** "Land", "Land again" (no answer for a while) or "Landing after takeoff…" (deferred). */
+  landLabel: string;
+  /** True when the Land control should call retryLand() instead of land(). */
+  landIsRetry: boolean;
   emergencyEnabled: boolean;
   showLostBanner: boolean;
   batteryText: string;
@@ -72,6 +76,8 @@ const PENDING_NAMES: Record<string, string> = {
 };
 
 const PENDING_AMBER_MS = 3000;
+/** A land with no answer for this long may be retried by the pilot. Matches the session default. */
+export const LAND_RETRY_MS = 4000;
 
 /** The "Waiting for the drone" line for a pending action, or null when nothing is pending. */
 export function pendingText(
@@ -92,12 +98,16 @@ export function viewModel(s: Snapshot): ViewModel {
   const w = wifi(s);
   const aloft = (s.heightCm ?? 0) > 0;
   const old = s.stale ? " (old)" : "";
+  const landIsRetry = !s.landPending && base === "landing" && s.landWaitingMs !== null && s.landWaitingMs >= LAND_RETRY_MS;
   return {
     stageLabel: LABELS[s.phase],
     stageTone: TONES[s.phase],
     connectEnabled: base === "idle",
     takeoffEnabled: base === "sdk" && s.link !== "lost" && !aloft,
-    landEnabled: base === "takingoff" || base === "flying" || (base === "sdk" && aloft),
+    landEnabled:
+      !s.landPending && (landIsRetry || base === "takingoff" || base === "flying" || (base === "sdk" && aloft)),
+    landLabel: s.landPending ? "Landing after takeoff…" : landIsRetry ? "Land again" : "Land",
+    landIsRetry,
     emergencyEnabled: base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft),
     showLostBanner: s.phase === "lost",
     batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
