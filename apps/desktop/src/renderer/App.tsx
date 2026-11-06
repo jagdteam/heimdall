@@ -8,7 +8,11 @@ import {
   choosePad,
   combineSticks,
   diffButtons,
+  SPEED_KEY,
   gamepadSticks,
+  loadSpeed,
+  stepSpeed,
+  triggerValues,
   isNeutral,
   keyboardSticks,
   listPads,
@@ -62,16 +66,12 @@ const INITIAL: Snapshot = {
 const NEUTRAL: Sticks = { lr: 0, fb: 0, ud: 0, yaw: 0 };
 const KEY_CODES = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-const SPEED_KEY = "gj.maxPct";
-
 function loadMaxPct(): number {
   try {
-    const n = Number(window.localStorage.getItem(SPEED_KEY));
-    if (Number.isInteger(n) && n >= 10 && n <= 100) return n;
+    return loadSpeed(window.localStorage);
   } catch {
-    // storage unavailable: use the default
+    return 100;
   }
-  return 50;
 }
 
 const PAD_KEY = "gj.padId";
@@ -96,20 +96,23 @@ function currentPad(preferred: string | null): { pad: Gamepad | null; list: PadI
   return { pad, list };
 }
 
-/** Buttons shown as lights: A, B, LB, RB (standard mapping indexes 0, 1, 4, 5). */
+/** Buttons shown as lights: A, B, LB, RB, D-pad up/down (standard mapping indexes 0, 1, 4, 5, 12, 13). */
 const LIGHTS: Array<[string, number]> = [
   ["A", 0],
   ["B", 1],
   ["LB", 4],
   ["RB", 5],
+  ["D-up", 12],
+  ["D-down", 13],
 ];
 
 const MAPPING: Array<[string, string, string]> = [
-  ["Forward / back", "W / S", "Right stick up / down"],
-  ["Left / right", "A / D", "Right stick left / right"],
-  ["Up / down", "Arrow up / down", "Left stick up / down"],
-  ["Turn", "Arrow left / right", "Left stick left / right"],
+  ["Forward / back", "W / S", "Left stick up / down"],
+  ["Left / right", "A / D", "Left stick left / right"],
+  ["Up / down", "Arrow up / down", "RT up / LT down"],
+  ["Turn", "Arrow left / right", "Right stick left / right"],
   ["Faster", "Hold Shift", "Push the stick further"],
+  ["Speed limit", "Slider", "D-pad up / down (10% steps)"],
   ["Take off", "Hold the button 1 s", "Hold A 1 s"],
   ["Land", "Space", "B"],
   ["Emergency", "Hold Esc 1 s", "Hold LB + RB 1 s"],
@@ -166,7 +169,8 @@ export function App() {
   const [preview, setPreview] = useState<Sticks>(NEUTRAL);
   const [padList, setPadList] = useState<PadInfo[]>([]);
   const [padIndex, setPadIndex] = useState<number | null>(null);
-  const [lit, setLit] = useState<boolean[]>([false, false, false, false]);
+  const [lit, setLit] = useState<boolean[]>(LIGHTS.map(() => false));
+  const [trig, setTrig] = useState<[number, number]>([0, 0]);
   const [active, setActive] = useState(true);
   const [takeoffProgress, setTakeoffProgress] = useState(0);
   const [hopProgress, setHopProgress] = useState(0);
@@ -197,6 +201,7 @@ export function App() {
   snapRef.current = snap;
   const maxPctRef = useRef(maxPct);
   maxPctRef.current = maxPct;
+  const changeSpeedRef = useRef<(n: number) => void>(() => {});
   /** How the current emergency hold was started, for the flight log. */
   const holdSource = useRef<UiSource>("key");
 
@@ -439,7 +444,8 @@ export function App() {
     let lastListKey = "";
     let lastIndex: number | null = null;
     let lastPreview: Sticks = NEUTRAL;
-    let lastLit = "0000";
+    let lastLit = "000000";
+    let lastTrig = "0,0";
     let lastShown: Sticks = NEUTRAL;
     const arming = new StickArming();
     let lastArmed = true;
@@ -516,6 +522,15 @@ export function App() {
         padTakeoff.begin();
       }
       if (released.includes(0)) padTakeoff.end();
+      for (const [idx, dir] of [[12, 1], [13, -1]] as const) {
+        if (!pressed.includes(idx)) continue;
+        const cur = maxPctRef.current;
+        const next = stepSpeed(cur, dir);
+        if (next === cur) continue;
+        maxPctRef.current = next;
+        changeSpeedRef.current(next);
+        ui(dir === 1 ? "speed-up" : "speed-down", "gamepad");
+      }
       if (pressed.includes(1) && vmNow.landEnabled) {
         landNow("gamepad");
       }
@@ -539,14 +554,14 @@ export function App() {
         lastEpoch = snapRef.current.stickArmEpoch;
         arming.rearm();
       }
-      const arm = arming.update(flying, down, pad ? pad.axes : null, undefined, pad ? `${pad.index}:${pad.id}` : null);
+      const arm = arming.update(flying, down, pad ? pad.axes : null, undefined, pad ? `${pad.index}:${pad.id}` : null, pad ? triggerValues(pad.buttons) : undefined);
       if (arm.armed !== lastArmed) {
         lastArmed = arm.armed;
         setArmed(arm.armed);
       }
       let sticks = combineSticks(
         keyboardSticks(arm.keys, shift, maxPctRef.current),
-        pad && arm.padOk ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
+        pad && arm.padOk ? gamepadSticks(pad.axes, pad.buttons, maxPctRef.current) : NEUTRAL,
       );
       if (!flying) sticks = NEUTRAL;
       sticks = gateSticks(sticks, isActive);
@@ -554,7 +569,7 @@ export function App() {
       // Live preview: raw input after deadzone/expo/speed limit, before the arming and flying gates.
       const rawPreview = combineSticks(
         keyboardSticks(down, shift, maxPctRef.current),
-        pad ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
+        pad ? gamepadSticks(pad.axes, pad.buttons, maxPctRef.current) : NEUTRAL,
       );
       if (
         rawPreview.lr !== lastPreview.lr ||
@@ -564,6 +579,12 @@ export function App() {
       ) {
         lastPreview = rawPreview;
         setPreview(rawPreview);
+      }
+      const tv: [number, number] = pad ? triggerValues(pad.buttons) : [0, 0];
+      const trigNow: [number, number] = [Math.round(tv[0] * 100) / 100, Math.round(tv[1] * 100) / 100];
+      if (`${trigNow[0]},${trigNow[1]}` !== lastTrig) {
+        lastTrig = `${trigNow[0]},${trigNow[1]}`;
+        setTrig(trigNow);
       }
       const litNow = LIGHTS.map(([, i]) => !!buttons[i]);
       const litKey = litNow.map((b) => (b ? "1" : "0")).join("");
@@ -631,7 +652,7 @@ export function App() {
     }
   };
 
-  const changeSpeed =(n: number) => {
+  const changeSpeed = (n: number) => {
     setMaxPct(n);
     try {
       window.localStorage.setItem(SPEED_KEY, String(n));
@@ -639,6 +660,7 @@ export function App() {
       // storage unavailable: the setting just won't persist
     }
   };
+  changeSpeedRef.current = changeSpeed;
 
   return (
     <div className="app">
@@ -966,15 +988,28 @@ export function App() {
                 </span>
               ))}
             </div>
+            <div className="triggers" aria-label="Triggers">
+              {(
+                [
+                  ["LT (down)", trig[0]],
+                  ["RT (up)", trig[1]],
+                ] as const
+              ).map(([name, v]) => (
+                <label key={name} className="triggerbar">
+                  {name}
+                  <progress max={1} value={v} />
+                </label>
+              ))}
+            </div>
             <div className={armed ? "armed" : "amber"}>{armed ? "Sticks armed" : "Release sticks to arm"}</div>
             <div className="sticks">
               <div>
-                <StickCircle label="Left stick" x={shown.yaw} y={shown.ud} rx={preview.yaw} ry={preview.ud} />
-                <div className="muted">turn / up-down</div>
+                <StickCircle label="Left stick" x={shown.lr} y={shown.fb} rx={preview.lr} ry={preview.fb} />
+                <div className="muted">left-right / fwd-back</div>
               </div>
               <div>
-                <StickCircle label="Right stick" x={shown.lr} y={shown.fb} rx={preview.lr} ry={preview.fb} />
-                <div className="muted">left-right / fwd-back</div>
+                <StickCircle label="Right stick" x={shown.yaw} y={0} rx={preview.yaw} ry={0} />
+                <div className="muted">turn (up-down: triggers)</div>
               </div>
             </div>
             <div className="muted">Ring = your input, dot = sent to the drone (only while flying and armed)</div>

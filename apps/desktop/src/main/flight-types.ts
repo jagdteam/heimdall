@@ -22,6 +22,8 @@ export const UI_ACTIONS = [
   "dismiss-alert",
   "probe",
   "close-window",
+  "speed-up",
+  "speed-down",
 ] as const;
 export type UiAction = (typeof UI_ACTIONS)[number];
 

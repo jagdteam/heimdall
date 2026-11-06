@@ -32,15 +32,67 @@ function shape(x: number, deadzone: number, expo: number): number {
   return Math.sign(x) * out;
 }
 
-/** Xbox sticks, Mode 2 (standard mapping): left X yaw, left Y up/down, right X left/right, right Y forward/back. */
-export function gamepadSticks(axes: readonly number[], maxPct: number, deadzone = 0.15, expo = 0.3): Sticks {
+const TRIGGER_DEADZONE = 0.05;
+const LT = 6;
+const RT = 7;
+
+function trigger(buttons: ReadonlyArray<{ value: number }>, i: number): number {
+  const v = buttons[i]?.value ?? 0;
+  if (!Number.isFinite(v)) return 0;
+  const c = Math.max(0, Math.min(1, v));
+  if (c <= TRIGGER_DEADZONE) return 0;
+  return (c - TRIGGER_DEADZONE) / (1 - TRIGGER_DEADZONE);
+}
+
+/**
+ * Xbox sticks (standard mapping): left X = left/right, left Y = forward/back (up = forward),
+ * right X = yaw, right Y unused; RT = up, LT = down (both cancel). Linear by default.
+ */
+export function gamepadSticks(
+  axes: readonly number[],
+  buttons: ReadonlyArray<{ value: number }>,
+  maxPct: number,
+  deadzone = 0.15,
+  expo = 0,
+): Sticks {
   const ax = (i: number) => shape(axes[i] ?? 0, deadzone, expo);
   return {
-    yaw: scale(ax(0) * 100, maxPct),
-    ud: scale(-ax(1) * 100, maxPct),
-    lr: scale(ax(2) * 100, maxPct),
-    fb: scale(-ax(3) * 100, maxPct),
+    lr: scale(ax(0) * 100, maxPct),
+    fb: scale(-ax(1) * 100, maxPct),
+    yaw: scale(ax(2) * 100, maxPct),
+    ud: scale((trigger(buttons, RT) - trigger(buttons, LT)) * 100, maxPct),
   };
+}
+
+/** The raw LT and RT values (0..1) from a pad's buttons. */
+export function triggerValues(buttons: ReadonlyArray<{ value: number }>): [number, number] {
+  return [buttons[LT]?.value ?? 0, buttons[RT]?.value ?? 0];
+}
+
+export const SPEED_KEY = "gj.maxPct";
+export const SPEED_V2_KEY = "gj.maxPctV2";
+
+/** Speed limit from storage: default 100; a stored 50 becomes 100 once (marker key gj.maxPctV2). */
+export function loadSpeed(store: { getItem(k: string): string | null; setItem(k: string, v: string): void }): number {
+  try {
+    if (store.getItem(SPEED_KEY) === "50" && store.getItem(SPEED_V2_KEY) === null) {
+      store.setItem(SPEED_KEY, "100");
+      store.setItem(SPEED_V2_KEY, "1");
+    }
+    const raw = store.getItem(SPEED_KEY);
+    if (raw !== null) {
+      const n = Number(raw);
+      if (Number.isInteger(n) && n >= 10 && n <= 100) return n;
+    }
+  } catch {
+    // storage unavailable: use the default
+  }
+  return 100;
+}
+
+/** One D-pad step of the speed limit: +10 or -10, clamped to 10..100. */
+export function stepSpeed(cur: number, dir: 1 | -1): number {
+  return Math.max(10, Math.min(100, cur + dir * 10));
 }
 
 function bigger(a: number, b: number): number {
@@ -73,7 +125,7 @@ export function diffButtons(prev: boolean[], now: boolean[]): { pressed: number[
 /**
  * Input starts disarmed on every entry into the flying phase: keys already down are ignored until
  * released and pressed again, and the pad is ignored until its four axes have all been inside the
- * deadzone once. Call update() every frame.
+ * deadzone and both triggers released once. Call update() every frame.
  */
 export class StickArming {
   private flying = false;
@@ -93,6 +145,7 @@ export class StickArming {
     axes: readonly number[] | null,
     deadzone = 0.15,
     padKey?: string | null,
+    triggers: readonly number[] = [0, 0],
   ): { keys: Set<string>; padOk: boolean; armed: boolean } {
     if (flying && (!this.flying || this.rearmRequested)) {
       this.rearmRequested = false;
@@ -112,7 +165,12 @@ export class StickArming {
       return { keys: new Set(down), padOk: true, armed: true };
     }
     for (const k of [...this.ignored]) if (!down.has(k)) this.ignored.delete(k);
-    if (axes && !this.padArmed && [0, 1, 2, 3].every((i) => Math.abs(axes[i] ?? 0) <= deadzone)) {
+    if (
+      axes &&
+      !this.padArmed &&
+      [0, 1, 2, 3].every((i) => Math.abs(axes[i] ?? 0) <= deadzone) &&
+      triggers.every((t) => t <= TRIGGER_DEADZONE)
+    ) {
       this.padArmed = true;
     }
     const keys = new Set([...down].filter((k) => !this.ignored.has(k)));
