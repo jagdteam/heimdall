@@ -75,6 +75,7 @@ export type FlightEvent = {
   | { type: "hint" | "alert"; text: string | null }
   | { type: "error"; message: string }
   | { type: "log"; text: string; level: "info" | "error" }
+  | { type: "motors-stopped"; reason: "crash" | "emergency" }
 );
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

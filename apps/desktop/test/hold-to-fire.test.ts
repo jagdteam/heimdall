@@ -101,3 +101,38 @@ describe("HoldToFire", () => {
     expect(onFire).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("emergency hold", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is 0.5 s: fires at 500 ms, not 499", async () => {
+    const { createEmergencyHold, EMERGENCY_HOLD_MS } = await import("../src/renderer/hold-to-fire");
+    expect(EMERGENCY_HOLD_MS).toBe(500);
+    const onFire = vi.fn();
+    const h = createEmergencyHold({ onFire });
+    h.begin();
+    vi.advanceTimersByTime(499);
+    expect(onFire).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onFire).toHaveBeenCalledTimes(1);
+  });
+
+  it("the button, Esc (both share `hold`) and LB+RB (`padEmergency`) all use it; other holds stay 1 s", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../src/renderer/App.tsx", import.meta.url), "utf8");
+    const use = (name: string) => new RegExp(String.raw`const ${name} = useMemo\(\s*\(\) =>\s*createEmergencyHold\(`).test(src);
+    expect(use("hold")).toBe(true);
+    expect(use("padEmergency")).toBe(true);
+    expect(src).not.toMatch(/Emergency[^\n]*1 s/);
+    expect(src).not.toMatch(/Hold Esc 1 s/);
+    expect(src).toMatch(/Hold Esc 0\.5 s/);
+    expect(src).toMatch(/Hold LB \+ RB 0\.5 s/);
+    expect(src).toMatch(/hold 0\.5 s · Esc/);
+    expect(src).toMatch(/Hold A 1 s/);
+  });
+});

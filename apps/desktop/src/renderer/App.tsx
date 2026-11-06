@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../main/controller";
 import type { Sticks } from "@gjallarhorn/tello-core";
-import { HoldToFire } from "./hold-to-fire";
+import { HoldToFire, createEmergencyHold } from "./hold-to-fire";
 import { StickSender } from "./stick-sender";
 import {
   StickArming,
@@ -116,7 +116,7 @@ const MAPPING: Array<[string, string, string]> = [
   ["Speed limit", "Slider", "D-pad up / down (10% steps)"],
   ["Take off", "Hold the button 1 s", "Hold A 1 s"],
   ["Land", "Space", "B"],
-  ["Emergency", "Hold Esc 1 s", "Hold LB + RB 1 s"],
+  ["Emergency", "Hold Esc 0.5 s", "Hold LB + RB 0.5 s"],
 ];
 
 function StickCircle({ label, x, y, rx, ry }: { label: string; x: number; y: number; rx: number; ry: number }) {
@@ -241,7 +241,7 @@ export function App() {
 
   const hold = useMemo(
     () =>
-      new HoldToFire({
+      createEmergencyHold({
         onFire: () => {
           if (shouldFire(vmRef.current)) {
             ui("emergency", holdSource.current);
@@ -339,7 +339,7 @@ export function App() {
 
   const padEmergency = useMemo(
     () =>
-      new HoldToFire({
+      createEmergencyHold({
         onFire: () => {
           const held = padHoldFires({
             pads: navigator.getGamepads?.() ?? [],
@@ -958,7 +958,7 @@ export function App() {
             <span className="fill" style={{ width: `${Math.round(progress * 100)}%` }} />
             <span className="text">
               Emergency stop
-              <span className="hint">hold 1 s · Esc</span>
+              <span className="hint">hold 0.5 s · Esc</span>
             </span>
           </button>
           <div className="inputpanel">

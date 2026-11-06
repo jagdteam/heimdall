@@ -55,3 +55,11 @@ export class HoldToFire {
     this.fireTimer = undefined;
   }
 }
+
+/** Emergency is held 0.5 s (the pilot let go of the old 1 s hold early in a real emergency). Takeoff, Reset and ground-confirm stay 1 s. */
+export const EMERGENCY_HOLD_MS = 500;
+
+/** The one way to build an Emergency hold: button, Esc and LB+RB all go through it. */
+export function createEmergencyHold(opts: Omit<HoldToFireOptions, "holdMs">): HoldToFire {
+  return new HoldToFire({ ...opts, holdMs: EMERGENCY_HOLD_MS });
+}

@@ -109,6 +109,8 @@ const TIMEOUT_HINT =
 
 const LAND_WHILE_TAKEOFF_HINT =
   "Land requested: the drone will land as soon as its takeoff finishes. Hold Emergency to stop the motors now.";
+/** Reply the session gives an emergency that the drone never answered but whose motors were seen to stop. */
+const CONFIRMED_BY_STATE = "confirmed by state";
 const TAKEOFF_LONG_HINT = "Takeoff is taking longer than usual. Hold Emergency if the drone is in trouble.";
 /** Refusals that never reached the drone and say nothing about the landing itself. */
 const QUIET_LAND_REFUSALS = new Set(["land retry not yet allowed", "invalid phase: landing", "no land in flight"]);
@@ -583,6 +585,16 @@ export class FlightController {
           this.opts.recorder?.record({ type: "phase", phase: session.phase, basePhase: session.basePhase });
           this.emit();
         }),
+        session.on("motorsStopped", ({ reason }) => {
+          this.opts.recorder?.record({ type: "motors-stopped", reason });
+          if (reason === "crash") {
+            this.addLog("Drone is down: motors stopped during flight", "error");
+            this.alert = "DRONE DOWN — motors stopped. Check the drone.";
+          }
+          // mayBeAirborne is left alone: h can be nonsense after a crash. It clears through the
+          // normal fresh h == 0 rule or the pilot's ground confirmation.
+          this.emit();
+        }),
         session.on("link", (status) => {
           this.opts.recorder?.record({ type: "link", status });
           this.emit();
@@ -672,7 +684,7 @@ export class FlightController {
     if (r.ok) {
       // The takeoff's own ok must not wipe the "landing after takeoff" warning; the land result does.
       if (this.hint !== LAND_WHILE_TAKEOFF_HINT) this.hint = null;
-      this.addLog("Drone said ok");
+      this.addLog(r.reply === CONFIRMED_BY_STATE ? "Emergency confirmed: motors stopped" : "Drone said ok");
     } else if (r.reason === "timeout") {
       if (text === "command" && this.mode === "real") {
         this.hint = s.link !== "lost" ? NO_REPLY_HINT : TIMEOUT_HINT;
