@@ -29,7 +29,7 @@ Only `packages/tello-core/` (defaults and the transport interface) exists today.
 - Video bytes never cross into JS on mobile. Commands and state do, at low rate, through the native module's generic UDP API, so `tello-core` runs unchanged on both platforms.
 - The NAL logic exists three times (TS, Kotlin, Swift), all tested against the same fixture capture (golden tests).
 - Drone IP and ports are configurable, so the fake drone works on localhost or an emulator.
-- Emergency (motors off, the drone drops) needs a 1 s hold so a stray tap never fires it. Land is one tap and always visible.
+- Emergency (motors off, the drone drops) needs a 0.5 s hold so a stray tap never fires it. Land is one tap and always visible.
 
 ## Protocol facts
 
