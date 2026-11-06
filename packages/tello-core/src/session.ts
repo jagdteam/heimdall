@@ -15,6 +15,8 @@ export interface SessionOptions {
   link?: LinkMonitorOptions;
   rc?: Omit<RcLoopOptions, "port">;
   minGapMs?: number;
+  /** Land with no reply for this long may be retried by the pilot (default 4000). */
+  landRetryAfterMs?: number;
 }
 
 export interface SessionEvents {
@@ -44,6 +46,10 @@ export class TelloSession {
   /** Bumped by close() so commands still in flight do not touch the phase afterwards. */
   private epoch = 0;
   private closed = false;
+  private readonly landRetryAfterMs: number;
+  /** A land asked for during takeoff, waiting for the takeoff to finish. */
+  private deferredLand: { promise: Promise<CommandResult>; resolve: (r: CommandResult) => void } | null = null;
+  private landSentAt: number | null = null;
 
   constructor(
     private readonly transport: UdpTransport,
@@ -52,6 +58,7 @@ export class TelloSession {
     const commandPort = opts.commandPort ?? TELLO_DEFAULTS.commandPort;
     const statePort = opts.statePort ?? TELLO_DEFAULTS.statePort;
     this.keepaliveMs = opts.keepaliveMs ?? TELLO_DEFAULTS.keepaliveMs;
+    this.landRetryAfterMs = opts.landRetryAfterMs ?? 4000;
     this.queue = new CommandQueue(transport, { port: commandPort, minGapMs: opts.minGapMs });
     this.linkMonitor = new LinkMonitor(opts.link);
     this.rcLoop = new RcLoop(transport, { port: commandPort, ...opts.rc });
@@ -77,6 +84,16 @@ export class TelloSession {
   /** Logical phase, never "lost". */
   get basePhase(): Phase {
     return this.base;
+  }
+
+  /** True while a land is deferred until the takeoff finishes. */
+  get landPending(): boolean {
+    return this.deferredLand !== null;
+  }
+
+  /** Ms since the current land was sent, null if no land is waiting for a reply. */
+  get landWaitingMs(): number | null {
+    return this.landSentAt === null ? null : Date.now() - this.landSentAt;
   }
 
   get videoOn(): boolean {
@@ -139,6 +156,19 @@ export class TelloSession {
     this.setBase("takingoff");
     const r = await this.enqueue(takeoff());
     if (epoch !== this.epoch) return r;
+    const deferred = this.deferredLand;
+    if (deferred) {
+      this.deferredLand = null;
+      if (!r.ok && r.reason === "cancelled") {
+        // an emergency pre-empted it; emergency() owns the phase
+        deferred.resolve(r);
+      } else {
+        // ok, timeout or error: the drone may be airborne, so land is safe to send
+        if (r.ok) this.rcLoop.start();
+        void this.runLand(epoch).then(deferred.resolve);
+      }
+      return r;
+    }
     if (r.ok) {
       this.setBase("flying");
       this.rcLoop.start();
@@ -157,16 +187,43 @@ export class TelloSession {
     if (this.base !== "sdk" && this.base !== "takingoff" && this.base !== "flying") {
       return this.invalidPhase();
     }
-    const epoch = this.epoch;
+    if (this.base === "takingoff") {
+      // the Tello ignores land while its takeoff runs: hold the sticks and wait
+      if (this.deferredLand) return this.deferredLand.promise;
+      this.rcLoop.hold(true);
+      let resolve!: (r: CommandResult) => void;
+      const promise = new Promise<CommandResult>((res) => {
+        resolve = res;
+      });
+      this.deferredLand = { promise, resolve };
+      return promise;
+    }
+    return this.runLand(this.epoch);
+  }
+
+  /** Pilot-initiated retry of a land that got no reply. Sends one new land. */
+  async retryLand(): Promise<CommandResult> {
+    if (this.base !== "landing") return this.invalidPhase();
+    const waited = this.landWaitingMs;
+    if (waited === null || waited < this.landRetryAfterMs) return invalid("land retry not yet allowed");
+    if (!this.queue.cancelInFlight()) return invalid("no land in flight");
+    return this.runLand(this.epoch);
+  }
+
+  private async runLand(epoch: number): Promise<CommandResult> {
     this.setBase("landing");
     this.rcLoop.hold(true);
+    this.landSentAt = Date.now();
     const r = await this.enqueue(land());
     if (epoch !== this.epoch) return r;
+    if (!r.ok && r.reason === "cancelled") {
+      // an emergency pre-empted it, or a retry replaced it; the new owner handles the phase
+      return r;
+    }
+    this.landSentAt = null;
     if (r.ok) {
       this.setBase("sdk");
       this.rcLoop.stop();
-    } else if (r.reason === "cancelled") {
-      // an emergency pre-empted it; emergency() owns the phase
     } else if (this.height() <= 0) {
       this.setBase("sdk");
       this.rcLoop.stop();
@@ -182,6 +239,10 @@ export class TelloSession {
     if (this.base === "idle" || this.base === "connecting") return this.invalidPhase();
     const epoch = this.epoch;
     const prev = this.base;
+    const deferred = this.deferredLand;
+    this.deferredLand = null;
+    this.landSentAt = null;
+    deferred?.resolve({ ok: false, reason: "cancelled" });
     this.rcLoop.stop();
     const r = await this.enqueue(emergency());
     if (epoch !== this.epoch) return r;
@@ -215,6 +276,9 @@ export class TelloSession {
     if (this.closed) return;
     this.closed = true;
     this.epoch++;
+    this.deferredLand?.resolve({ ok: false, reason: "cancelled" });
+    this.deferredLand = null;
+    this.landSentAt = null;
     this.stopKeepalive();
     this.rcLoop.stop();
     this.linkMonitor.stop();

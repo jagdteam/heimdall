@@ -86,6 +86,17 @@ export class CommandQueue {
     });
   }
 
+  /** Resolve the command in flight as cancelled and move on. False if nothing is in flight. */
+  cancelInFlight(): boolean {
+    const old = this.current;
+    if (!old) return false;
+    this.current = null;
+    this.clearTimeoutTimer();
+    old.resolve(CANCELLED);
+    this.pump();
+    return true;
+  }
+
   /** Unsubscribe, clear timers and resolve everything unsent or in flight as cancelled. */
   dispose(): void {
     if (this.disposed) return;

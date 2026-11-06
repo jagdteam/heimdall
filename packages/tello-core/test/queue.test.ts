@@ -200,4 +200,27 @@ describe("CommandQueue", () => {
     await vi.advanceTimersByTimeAsync(10000);
     expect(texts()).toEqual(["up 50"]);
   });
+
+  it("cancelInFlight resolves the in-flight command as cancelled and sends the next", async () => {
+    const p1 = q.enqueue(c.land());
+    await flush();
+    const p2 = q.enqueue(c.land());
+    expect(q.cancelInFlight()).toBe(true);
+    await expect(p1).resolves.toEqual({ ok: false, reason: "cancelled" });
+    await flush();
+    expect(texts()).toEqual(["land", "land"]);
+    t.emit(PORT, "ok");
+    await expect(p2).resolves.toEqual({ ok: true, reply: "ok" });
+  });
+
+  it("cancelInFlight clears the timeout and is false when idle", async () => {
+    expect(q.cancelInFlight()).toBe(false);
+    const p = q.enqueue(c.land());
+    await flush();
+    expect(q.cancelInFlight()).toBe(true);
+    await expect(p).resolves.toEqual({ ok: false, reason: "cancelled" });
+    expect(q.inFlight).toBeNull();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

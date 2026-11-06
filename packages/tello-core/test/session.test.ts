@@ -275,20 +275,115 @@ describe("TelloSession", () => {
     expect(rcCount()).toBe(n);
   });
 
-  it("land during takeoff that fails with h>0 is flying and rc frames flow", async () => {
+  it("land during takeoff is deferred: nothing sent until takeoff ok, then exactly one land", async () => {
+    await toSdk();
+    const tk = s.takeoff();
+    await vi.advanceTimersByTimeAsync(100);
+    const ln = s.land();
+    expect(s.landPending).toBe(true);
+    expect(s.basePhase).toBe("takingoff");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(cmdTexts()).toEqual(["command", "takeoff"]);
+    t.emit(CMD, "ok");
+    await expect(tk).resolves.toMatchObject({ ok: true });
+    await flush();
+    expect(s.landPending).toBe(false);
+    expect(s.basePhase).toBe("landing");
+    expect(cmdTexts()).toEqual(["command", "takeoff", "land"]);
+    t.emit(CMD, "ok");
+    await expect(ln).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+    expect(cmdTexts().filter((x) => x === "land")).toHaveLength(1);
+  });
+
+  it("a second land during takeoff returns the same deferred land", async () => {
+    await toSdk();
+    void s.takeoff();
+    await vi.advanceTimersByTimeAsync(100);
+    const a = s.land();
+    const b = s.land();
+    t.emit(CMD, "ok");
+    await flush();
+    t.emit(CMD, "ok");
+    await expect(a).resolves.toMatchObject({ ok: true });
+    await expect(b).resolves.toMatchObject({ ok: true });
+    expect(cmdTexts().filter((x) => x === "land")).toHaveLength(1);
+  });
+
+  it("takeoff timeout with land requested still sends land", async () => {
     await toSdk();
     st(50);
     const tk = s.takeoff();
     await vi.advanceTimersByTimeAsync(100);
     const ln = s.land();
-    await expect(tk).resolves.toEqual({ ok: false, reason: "cancelled" });
-    await flush();
+    await vi.advanceTimersByTimeAsync(20000);
+    await expect(tk).resolves.toMatchObject({ ok: false, reason: "timeout" });
+    expect(cmdTexts().at(-1)).toBe("land");
+    t.emit(CMD, "ok");
+    await expect(ln).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("land requested during takeoff that errors with h>0: land error leaves flying and rc frames flow", async () => {
+    await toSdk();
+    st(50);
+    const tk = s.takeoff();
+    await vi.advanceTimersByTimeAsync(100);
+    const ln = s.land();
+    t.emit(CMD, "error");
+    await tk;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(cmdTexts().at(-1)).toBe("land");
     t.emit(CMD, "error");
     await ln;
     expect(s.basePhase).toBe("flying");
     const n = rcCount();
     await vi.advanceTimersByTimeAsync(100);
     expect(rcCount()).toBe(n + 2);
+  });
+
+  it("emergency during a deferred land is sent at once, no land follows, land resolves cancelled", async () => {
+    await toSdk();
+    const tk = s.takeoff();
+    await vi.advanceTimersByTimeAsync(100);
+    const ln = s.land();
+    const em = s.emergency();
+    await expect(ln).resolves.toEqual({ ok: false, reason: "cancelled" });
+    expect(s.landPending).toBe(false);
+    await expect(tk).resolves.toEqual({ ok: false, reason: "cancelled" });
+    await flush();
+    expect(cmdTexts().at(-1)).toBe("emergency");
+    t.emit(CMD, "ok");
+    await expect(em).resolves.toMatchObject({ ok: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(cmdTexts()).not.toContain("land");
+  });
+
+  it("retryLand is refused before landRetryAfterMs, allowed after, and cancels the first land", async () => {
+    await toFlying();
+    const first = s.land();
+    await flush();
+    expect(s.landWaitingMs).toBe(0);
+    await vi.advanceTimersByTimeAsync(3900);
+    expect(s.landWaitingMs).toBe(3900);
+    await expect(s.retryLand()).resolves.toMatchObject({ ok: false, reason: "error" });
+    expect(cmdTexts().filter((x) => x === "land")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(100);
+    const second = s.retryLand();
+    await expect(first).resolves.toEqual({ ok: false, reason: "cancelled" });
+    await flush();
+    expect(cmdTexts().filter((x) => x === "land")).toHaveLength(2);
+    expect(s.basePhase).toBe("landing");
+    expect(s.landWaitingMs).toBe(0);
+    t.emit(CMD, "ok");
+    await expect(second).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+    expect(s.landWaitingMs).toBeNull();
+  });
+
+  it("retryLand outside landing is refused", async () => {
+    await toFlying();
+    await expect(s.retryLand()).resolves.toEqual(invalid("flying"));
   });
 
   it("land from sdk is allowed and stays sdk on ok", async () => {
