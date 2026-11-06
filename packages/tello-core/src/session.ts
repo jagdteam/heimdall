@@ -30,8 +30,8 @@ export interface SessionEvents {
   phase: Phase;
   state: TelloState;
   link: LinkStatus;
-  /** The motors stopped during flight or landing. "emergency" if an emergency was pending, else "crash". */
-  motorsStopped: { reason: "crash" | "emergency" };
+  /** The motors stopped during flight or landing: "emergency" if an emergency was pending, "landed" if a land was sent, else "crash". */
+  motorsStopped: { reason: "crash" | "emergency" | "landed" };
 }
 
 type Listeners = { [K in keyof SessionEvents]: Set<(v: SessionEvents[K]) => void> };
@@ -415,13 +415,15 @@ export class TelloSession {
     if (this.motorTime === null) return;
     if (Date.now() - this.motorTimeChangedAt < this.motorStopMs) return;
     if (this.motorPackets < MOTOR_STOP_MIN_PACKETS) return;
-    const reason = this.emergencyPending ? "emergency" : "crash";
+    // a land that was actually sent (base "landing"; a deferred land never is) makes this a landing
+    const landing = !this.emergencyPending && this.base === "landing";
+    const reason = this.emergencyPending ? "emergency" : landing ? "landed" : "crash";
     this.rcLoop.stop();
     this.landSentAt = null;
     const deferred = this.deferredLand;
     this.deferredLand = null;
     deferred?.resolve({ ok: false, reason: "cancelled" });
-    if (this.emergencyPending) {
+    if (this.emergencyPending || (landing && this.queue.inFlight?.text === "land")) {
       this.queue.resolveInFlight({ ok: true, reply: "confirmed by state" });
     } else {
       this.queue.cancelInFlight();

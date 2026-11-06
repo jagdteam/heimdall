@@ -109,7 +109,7 @@ const TIMEOUT_HINT =
 
 const LAND_WHILE_TAKEOFF_HINT =
   "Land requested: the drone will land as soon as its takeoff finishes. Hold Emergency to stop the motors now.";
-/** Reply the session gives an emergency that the drone never answered but whose motors were seen to stop. */
+/** Reply the session gives an emergency or land that the drone never answered but whose motors were seen to stop. */
 const CONFIRMED_BY_STATE = "confirmed by state";
 const TAKEOFF_LONG_HINT = "Takeoff is taking longer than usual. Hold Emergency if the drone is in trouble.";
 /** Refusals that never reached the drone and say nothing about the landing itself. */
@@ -587,7 +587,9 @@ export class FlightController {
         }),
         session.on("motorsStopped", ({ reason }) => {
           this.opts.recorder?.record({ type: "motors-stopped", reason });
-          if (reason === "crash") {
+          if (reason === "landed") {
+            this.addLog("Landed: motors stopped");
+          } else if (reason === "crash") {
             this.addLog("Drone is down: motors stopped during flight", "error");
             this.alert = "DRONE DOWN — motors stopped. Check the drone.";
           }
@@ -684,7 +686,9 @@ export class FlightController {
     if (r.ok) {
       // The takeoff's own ok must not wipe the "landing after takeoff" warning; the land result does.
       if (this.hint !== LAND_WHILE_TAKEOFF_HINT) this.hint = null;
-      this.addLog(r.reply === CONFIRMED_BY_STATE ? "Emergency confirmed: motors stopped" : "Drone said ok");
+      if (r.reply !== CONFIRMED_BY_STATE) this.addLog("Drone said ok");
+      else if (text === "emergency") this.addLog("Emergency confirmed: motors stopped");
+      // a land confirmed by state is logged once, as "Landed: motors stopped", by the motorsStopped handler
     } else if (r.reason === "timeout") {
       if (text === "command" && this.mode === "real") {
         this.hint = s.link !== "lost" ? NO_REPLY_HINT : TIMEOUT_HINT;

@@ -792,12 +792,12 @@ describe("TelloSession", () => {
       expect(rcCount()).toBe(n);
     });
 
-    it("a land in flight is cancelled by a motor stop", async () => {
+    it("a move in flight is cancelled by a crash", async () => {
       await toFlying();
-      const ln = s.land();
+      const mv = s.run(c.forward(20));
       await flush();
       await stepStates(30, () => 7);
-      await expect(ln).resolves.toMatchObject({ ok: false, reason: "cancelled" });
+      await expect(mv).resolves.toMatchObject({ ok: false, reason: "cancelled" });
       expect(s.basePhase).toBe("sdk");
       expect(stopped).toEqual(["crash"]);
     });
@@ -837,6 +837,27 @@ describe("TelloSession", () => {
       await expect(em).resolves.toEqual({ ok: true, reply: "confirmed by state" });
       expect(s.basePhase).toBe("sdk");
       expect(stopped).toEqual(["emergency"]);
+    });
+
+    it("a land with no reply followed by a motor stop is a landing: ok by state, reason landed", async () => {
+      await toFlying();
+      const ln = s.land();
+      await flush();
+      await stepStates(40, () => 7);
+      await expect(ln).resolves.toEqual({ ok: true, reply: "confirmed by state" });
+      expect(s.basePhase).toBe("sdk");
+      expect(stopped).toEqual(["landed"]);
+    });
+
+    it("a land that replies ok in time leaves no motors-stopped event afterwards", async () => {
+      await toFlying();
+      const ln = s.land();
+      await stepStates(5, () => 7);
+      t.emit(CMD, "ok");
+      await expect(ln).resolves.toMatchObject({ ok: true, reply: "ok" });
+      expect(s.basePhase).toBe("sdk");
+      await stepStates(50, () => 7);
+      expect(stopped).toEqual([]);
     });
 
     it("an emergency with no reply and no motor stop is still a failure", async () => {

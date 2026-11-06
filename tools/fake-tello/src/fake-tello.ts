@@ -27,6 +27,8 @@ export interface FakeTelloOptions {
    * sends NO reply. true: reply "ok" (seen on 2026-11-05).
    */
   emergencyReply?: boolean;
+  /** Default true. false: land completes (motors stop) but the drone sends no "ok", as seen on the real drone. */
+  landReply?: boolean;
   /** Raw H.264 Annex-B file replayed (looped) after "streamon". No video if unset. */
   videoFile?: string;
   /** Client port video datagrams go to; default 11111. */
@@ -97,6 +99,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   const moveDelayMs = opts.moveDelayMs ?? 500;
   const realBusy = opts.realBusy ?? true;
   const emergencyReply = opts.emergencyReply ?? false;
+  const landReply = opts.landReply ?? true;
   const videoTargetPort = opts.videoTargetPort ?? 11111;
   const videoFps = opts.videoFps ?? 30;
   const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
@@ -230,7 +233,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
       return later(landDelayMs, () => {
         flying = false;
         motorsOff();
-        reply("ok", port, address);
+        if (landReply) reply("ok", port, address);
       });
     }
     if (text === "streamon") {
