@@ -17,7 +17,7 @@ export const UI_ACTIONS = [
 ] as const;
 export type UiAction = (typeof UI_ACTIONS)[number];
 
-export const UI_SOURCES = ["button", "key", "pointer", "window", "app"] as const;
+export const UI_SOURCES = ["button", "key", "pointer", "window", "app", "gamepad"] as const;
 export type UiSource = (typeof UI_SOURCES)[number];
 
 export function isUiAction(v: unknown): v is UiAction {
@@ -25,6 +25,13 @@ export function isUiAction(v: unknown): v is UiAction {
 }
 export function isUiSource(v: unknown): v is UiSource {
   return typeof v === "string" && (UI_SOURCES as readonly string[]).includes(v);
+}
+
+/** Four finite numbers lr, fb, ud, yaw (range is clamped later). */
+export function isSticks(v: unknown): v is { lr: number; fb: number; ud: number; yaw: number } {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return [o.lr, o.fb, o.ud, o.yaw].every((x) => typeof x === "number" && Number.isFinite(x));
 }
 
 export type FlightEvent = {

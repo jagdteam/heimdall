@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../main/controller";
+import type { Sticks } from "@gjallarhorn/tello-core";
 import { HoldToFire } from "./hold-to-fire";
+import { StickSender } from "./stick-sender";
+import { combineSticks, diffButtons, gamepadSticks, isNeutral, keyboardSticks } from "./sticks";
 import {
   onBlur,
   onKeyDown,
@@ -33,6 +36,52 @@ const INITIAL: Snapshot = {
   pending: null,
 };
 
+const NEUTRAL: Sticks = { lr: 0, fb: 0, ud: 0, yaw: 0 };
+const KEY_CODES = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+const SPEED_KEY = "gj.maxPct";
+
+function loadMaxPct(): number {
+  try {
+    const n = Number(window.localStorage.getItem(SPEED_KEY));
+    if (Number.isInteger(n) && n >= 10 && n <= 100) return n;
+  } catch {
+    // storage unavailable: use the default
+  }
+  return 50;
+}
+
+/** The first connected pad that uses the standard mapping, or null. */
+function findPad(): Gamepad | null {
+  const pads = navigator.getGamepads?.() ?? [];
+  for (const p of pads) {
+    if (p && p.connected && p.mapping === "standard") return p;
+  }
+  return null;
+}
+
+const MAPPING: Array<[string, string, string]> = [
+  ["Forward / back", "W / S", "Right stick up / down"],
+  ["Left / right", "A / D", "Right stick left / right"],
+  ["Up / down", "Arrow up / down", "Left stick up / down"],
+  ["Turn", "Arrow left / right", "Left stick left / right"],
+  ["Faster", "Hold Shift", "Push the stick further"],
+  ["Take off", "Button only", "Hold A 1 s"],
+  ["Land", "Space", "B"],
+  ["Emergency", "Hold Esc 1 s", "Hold LB + RB 1 s"],
+];
+
+function StickCircle({ label, x, y }: { label: string; x: number; y: number }) {
+  return (
+    <svg className="stickcircle" viewBox="-110 -110 220 220" width="84" height="84" role="img" aria-label={label}>
+      <circle cx="0" cy="0" r="100" className="ring" />
+      <line x1="-100" y1="0" x2="100" y2="0" className="cross" />
+      <line x1="0" y1="-100" x2="0" y2="100" className="cross" />
+      <circle cx={x} cy={-y} r="10" className="knob" />
+    </svg>
+  );
+}
+
 /** Run an IPC call; log a failure instead of dropping it silently. */
 function report(what: string, p: Promise<unknown>): void {
   p.catch((err: unknown) => console.error(`${what} failed`, err));
@@ -51,6 +100,9 @@ export function App() {
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
   const [hasLogs, setHasLogs] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
+  const [maxPct, setMaxPct] = useState(loadMaxPct);
+  const [padId, setPadId] = useState<string | null>(null);
+  const [shown, setShown] = useState<Sticks>(NEUTRAL);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const waiting = pendingText(snap.pending, nowMs);
   const hasPending = snap.pending !== null;
@@ -66,6 +118,10 @@ export function App() {
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
   vmRef.current = vm;
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const maxPctRef = useRef(maxPct);
+  maxPctRef.current = maxPct;
   /** How the current emergency hold was started, for the flight log. */
   const holdSource = useRef<UiSource>("key");
 
@@ -112,6 +168,34 @@ export function App() {
           }
         },
         onCancel: () => ui("emergency-hold-cancel", holdSource.current),
+        onProgress: setProgress,
+      }),
+    [],
+  );
+
+  const padTakeoff = useMemo(
+    () =>
+      new HoldToFire({
+        onFire: () => {
+          if (vmRef.current.takeoffEnabled) {
+            ui("takeoff", "gamepad");
+            report("takeoff", window.gjallarhorn.takeoff());
+          }
+        },
+      }),
+    [],
+  );
+
+  const padEmergency = useMemo(
+    () =>
+      new HoldToFire({
+        onFire: () => {
+          if (shouldFire(vmRef.current)) {
+            ui("emergency", "gamepad");
+            report("emergency", window.gjallarhorn.emergency());
+          }
+        },
+        onCancel: () => ui("emergency-hold-cancel", "gamepad"),
         onProgress: setProgress,
       }),
     [],
@@ -177,6 +261,110 @@ export function App() {
       window.removeEventListener("blur", bl);
     };
   }, [deps, hold]);
+
+  // Keyboard + gamepad sticks, polled every animation frame.
+  useEffect(() => {
+    const down = new Set<string>();
+    let shift = false;
+    const sender = new StickSender((s) => report("setSticks", window.gjallarhorn.setSticks(s)));
+    let prevButtons: boolean[] = [];
+    let currentPad: string | null = null;
+    let lastShown: Sticks = NEUTRAL;
+
+    const clearKeys = () => {
+      down.clear();
+      shift = false;
+    };
+    const kd = (e: KeyboardEvent) => {
+      shift = e.shiftKey;
+      if (ARROWS.has(e.code)) e.preventDefault();
+      if (KEY_CODES.has(e.code) && !e.repeat) down.add(e.code);
+    };
+    const ku = (e: KeyboardEvent) => {
+      shift = e.shiftKey;
+      down.delete(e.code);
+    };
+    const refreshPad = () => {
+      const id = findPad()?.id ?? null;
+      if (id !== currentPad) {
+        currentPad = id;
+        setPadId(id);
+      }
+    };
+    window.addEventListener("keydown", kd);
+    window.addEventListener("keyup", ku);
+    window.addEventListener("blur", clearKeys);
+    window.addEventListener("gamepadconnected", refreshPad);
+    window.addEventListener("gamepaddisconnected", refreshPad);
+    refreshPad();
+
+    let raf = 0;
+    const frame = () => {
+      const pad = findPad();
+      const id = pad?.id ?? null;
+      if (id !== currentPad) {
+        currentPad = id;
+        setPadId(id);
+      }
+      const buttons = pad ? pad.buttons.map((b) => b.pressed) : [];
+      const { pressed, released } = diffButtons(prevButtons, buttons);
+      prevButtons = buttons;
+      const vmNow = vmRef.current;
+      if (pressed.includes(0) && vmNow.takeoffEnabled) padTakeoff.begin();
+      if (released.includes(0)) padTakeoff.end();
+      if (pressed.includes(1) && vmNow.landEnabled) {
+        ui("land", "gamepad");
+        report("land", window.gjallarhorn.land());
+      }
+      const bumpers = !!buttons[4] && !!buttons[5];
+      if (bumpers && vmNow.emergencyEnabled && !padEmergency.holding && (pressed.includes(4) || pressed.includes(5))) {
+        ui("emergency-hold-start", "gamepad");
+        padEmergency.begin();
+      }
+      if (!bumpers && padEmergency.holding) padEmergency.end();
+      if (!vmNow.emergencyEnabled && padEmergency.holding) padEmergency.end();
+      if (!vmNow.takeoffEnabled && padTakeoff.holding) padTakeoff.end();
+
+      let sticks = combineSticks(
+        keyboardSticks(down, shift, maxPctRef.current),
+        pad ? gamepadSticks(pad.axes, maxPctRef.current) : NEUTRAL,
+      );
+      if (snapRef.current.basePhase !== "flying") sticks = NEUTRAL;
+      sender.update(sticks);
+      if (
+        sticks.lr !== lastShown.lr ||
+        sticks.fb !== lastShown.fb ||
+        sticks.ud !== lastShown.ud ||
+        sticks.yaw !== lastShown.yaw
+      ) {
+        lastShown = sticks;
+        setShown(sticks);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", kd);
+      window.removeEventListener("keyup", ku);
+      window.removeEventListener("blur", clearKeys);
+      window.removeEventListener("gamepadconnected", refreshPad);
+      window.removeEventListener("gamepaddisconnected", refreshPad);
+      padTakeoff.end();
+      padEmergency.end();
+      if (!isNeutral(lastShown)) report("setSticks", window.gjallarhorn.setSticks(NEUTRAL));
+    };
+  }, [padTakeoff, padEmergency]);
+
+  const changeSpeed = (n: number) => {
+    setMaxPct(n);
+    try {
+      window.localStorage.setItem(SPEED_KEY, String(n));
+    } catch {
+      // storage unavailable: the setting just won't persist
+    }
+  };
 
   return (
     <div className="app">
@@ -380,6 +568,49 @@ export function App() {
               <span className="hint">hold 1 s · Esc</span>
             </span>
           </button>
+          <div className="inputpanel">
+            <div className="label">CONTROLS</div>
+            <div className="inputsource">{padId ? `Controller: ${padId}` : "No controller (keyboard)"}</div>
+            <div className="sticks">
+              <div>
+                <StickCircle label="Left stick" x={shown.yaw} y={shown.ud} />
+                <div className="muted">turn / up-down</div>
+              </div>
+              <div>
+                <StickCircle label="Right stick" x={shown.lr} y={shown.fb} />
+                <div className="muted">left-right / fwd-back</div>
+              </div>
+            </div>
+            <label className="speed">
+              Speed limit {maxPct}%
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={10}
+                value={maxPct}
+                onChange={(e) => changeSpeed(Number(e.target.value))}
+              />
+            </label>
+            <table className="mapping">
+              <thead>
+                <tr>
+                  <th />
+                  <th>Keyboard</th>
+                  <th>Xbox</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MAPPING.map(([a, k, x]) => (
+                  <tr key={a}>
+                    <td>{a}</td>
+                    <td>{k}</td>
+                    <td>{x}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       </main>
     </div>

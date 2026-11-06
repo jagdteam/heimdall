@@ -423,3 +423,49 @@ body {
   text-decoration: underline;
   cursor: pointer;
 }
+
+.inputpanel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.inputsource {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+.sticks {
+  display: flex;
+  gap: 16px;
+}
+.stickcircle .ring {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+}
+.stickcircle .cross {
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.stickcircle .knob {
+  fill: var(--accent);
+}
+.speed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mapping {
+  border-collapse: collapse;
+  color: var(--muted);
+}
+.mapping th,
+.mapping td {
+  text-align: left;
+  padding: 1px 6px 1px 0;
+  font-weight: 400;
+}

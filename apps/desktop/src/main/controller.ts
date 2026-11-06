@@ -152,6 +152,16 @@ export class FlightController {
     };
   }
 
+  /** Stick input from the pilot. Four finite numbers, rounded and clamped to -100..100; anything else, or no session, is ignored. */
+  setSticks(s: unknown): void {
+    if (!this.session || typeof s !== "object" || s === null) return;
+    const o = s as Record<string, unknown>;
+    const v = [o.lr, o.fb, o.ud, o.yaw];
+    if (!v.every((x) => typeof x === "number" && Number.isFinite(x))) return;
+    const c = (x: unknown) => Math.max(-100, Math.min(100, Math.round(x as number))) + 0;
+    this.session.setSticks({ lr: c(o.lr), fb: c(o.fb), ud: c(o.ud), yaw: c(o.yaw) });
+  }
+
   /** True while a session (and so a flight log) is open. */
   hasSession(): boolean {
     return this.session !== undefined;

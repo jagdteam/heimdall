@@ -5,7 +5,7 @@ import { FlightController, type Snapshot } from "./controller";
 import { buildTargets, isTrustedUrl } from "./config";
 import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
-import { isUiAction, isUiSource } from "./flight-types";
+import { isSticks, isUiAction, isUiSource } from "./flight-types";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
 const env = process.env;
@@ -102,6 +102,9 @@ handle("gj:disconnect", () => controller.disconnect());
 handle("gj:dismissAlert", () => controller.dismissAlert());
 handle("gj:uiEvent", (_e, action, source) => {
   if (isUiAction(action) && isUiSource(source)) controller.uiEvent(action, source);
+});
+handle("gj:sticks", (_e, s) => {
+  if (isSticks(s)) controller.setSticks(s);
 });
 handle("gj:hasLogs", () => newestLog(logDir) !== null);
 handle("gj:openLastReport", async () => {
