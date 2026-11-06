@@ -337,20 +337,22 @@ describe("mayBeAirborne", () => {
     expect(h.ctl.snapshot().mayBeAirborne).toBe(true);
   });
 
-  it("clears on an acknowledged land", async () => {
+  it("an acknowledged land does not clear it at once; fresh h == 0 samples do", async () => {
     const h = await harness();
     await connectOnGround(h);
     await h.ctl.takeoff();
     expect((await h.ctl.land()).ok).toBe(true);
-    expect(h.ctl.snapshot().mayBeAirborne).toBe(false);
+    expect(h.ctl.snapshot().mayBeAirborne).toBe(true);
+    await vi.waitFor(() => expect(h.ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
   });
 
-  it("clears on an acknowledged emergency", async () => {
+  it("an acknowledged emergency does not clear it at once; fresh h == 0 samples do", async () => {
     const h = await harness();
     await connectOnGround(h);
     await h.ctl.takeoff();
     expect((await h.ctl.emergency()).ok).toBe(true);
-    expect(h.ctl.snapshot().mayBeAirborne).toBe(false);
+    expect(h.ctl.snapshot().mayBeAirborne).toBe(true);
+    await vi.waitFor(() => expect(h.ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
   });
 
   it("clears on a fresh h == 0, not on a raw send that nobody acknowledged", async () => {
@@ -365,7 +367,7 @@ describe("mayBeAirborne", () => {
     expect((await h.ctl.land()).ok).toBe(true);
     expect(h.ctl.snapshot().mayBeAirborne).toBe(true); // sent, not acknowledged, drone still up
     await vi.waitFor(() => expect(h.ctl.snapshot().heightCm).toBe(0), { timeout: 2000 });
-    expect(h.ctl.snapshot().mayBeAirborne).toBe(false);
+    await vi.waitFor(() => expect(h.ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 2000 });
     h.dropCommand = false;
     await r;
   }, 20000);

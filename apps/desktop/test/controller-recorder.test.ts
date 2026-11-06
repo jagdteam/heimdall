@@ -71,6 +71,7 @@ describe("FlightController flight recording", () => {
     expect((await ctl.land()).ok).toBe(true);
     const path = ctl.snapshot().logPath!;
     expect(path).toMatch(/flight-.*\.jsonl$/);
+    await vi.waitFor(() => expect(ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
     expect((await ctl.disconnect()).ok).toBe(true);
 
     const ev = read(path);

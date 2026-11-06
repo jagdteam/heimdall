@@ -159,6 +159,7 @@ describe("FlightController against fake-tello", () => {
     await ctl.takeoff();
     expect(await ctl.disconnect()).toEqual({ ok: false, message: "Only on the ground" });
     await ctl.land();
+    await vi.waitFor(() => expect(ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
     expect((await ctl.disconnect()).ok).toBe(true);
     await connected();
     expect(ctl.snapshot().basePhase).toBe("sdk");

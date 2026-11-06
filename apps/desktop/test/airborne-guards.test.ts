@@ -121,6 +121,7 @@ describe("disconnect and mode switch while the drone may be airborne", () => {
     expect((await h.ctl.reset()).ok).toBe(true);
     await vi.waitFor(() => expect(h.ctl.snapshot().heightCm).toBe(80), { timeout: 1000 });
     expect((await h.ctl.land()).ok).toBe(true);
+    await vi.waitFor(() => expect(h.ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
     expect((await h.ctl.disconnect()).ok).toBe(true);
   });
 
