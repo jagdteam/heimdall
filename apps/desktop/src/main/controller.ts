@@ -56,8 +56,10 @@ export interface Snapshot {
   pending: { command: string; sinceMs: number } | null;
   /** True while a land is deferred until the takeoff finishes. */
   landPending: boolean;
-  /** Ms since the current land was sent; null when no land is waiting for a reply. */
-  landWaitingMs: number | null;
+  /** Epoch ms when the current land was sent; null when no land is waiting for a reply. The renderer times the wait itself. */
+  landSentAtMs: number | null;
+  /** Bumped whenever the sticks must be re-armed (the renderer resets its arming on every change). */
+  stickArmEpoch: number;
 }
 
 export interface ControllerOptions {
@@ -74,6 +76,8 @@ export interface ControllerOptions {
   appVersion?: string;
   /** Called with the log path after a session's recorder has stopped. */
   onSessionEnd?: (logPath: string) => void;
+  /** A takeoff running longer than this shows a hint. Default 8000. */
+  takeoffLongHintMs?: number;
 }
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
@@ -98,6 +102,9 @@ const TIMEOUT_HINT =
 
 const LAND_WHILE_TAKEOFF_HINT =
   "Land requested: the drone will land as soon as its takeoff finishes. Hold Emergency to stop the motors now.";
+const TAKEOFF_LONG_HINT = "Takeoff is taking longer than usual. Hold Emergency if the drone is in trouble.";
+/** Refusals that never reached the drone and say nothing about the landing itself. */
+const QUIET_LAND_REFUSALS = new Set(["land retry not yet allowed", "invalid phase: landing", "no land in flight"]);
 const NO_REPLY_HINT =
   "The drone is sending status but not answering commands. Turn the drone off and on, rejoin its Wi-Fi, then Connect.";
 
@@ -137,6 +144,8 @@ export class FlightController {
   private pending: Array<{ command: string; sinceMs: number }> = [];
   /** Identifies the running hop test while its takeoff is pending; null otherwise. */
   private hopToken: object | null = null;
+  /** Date.now() when the session entered takingoff; null otherwise. */
+  private takeoffSince: number | null = null;
 
   constructor(
     private readonly opts: ControllerOptions,
@@ -158,15 +167,28 @@ export class FlightController {
       droneIp: this.opts.targets[this.mode].droneIp,
       mode: this.mode,
       wifi: { ...this.wifi },
-      hint: this.netHint ?? this.hint,
+      hint: this.netHint ?? this.hint ?? this.takeoffHint(),
       stale: this.latest !== null && link === "lost",
       nonStandardIp: this.opts.targets.real.droneIp !== STANDARD_IP,
       alert: this.alert,
       logPath: this.opts.recorder?.path ?? null,
       pending: this.pending.length > 0 ? { ...this.pending[this.pending.length - 1]! } : null,
       landPending: s?.landPending ?? false,
-      landWaitingMs: s?.landWaitingMs ?? null,
+      landSentAtMs: s?.landSentAtMs ?? null,
+      stickArmEpoch: s?.stickArmEpoch ?? 0,
     };
+  }
+
+  private takeoffHint(): string | null {
+    this.noteTakeoff();
+    const since = this.takeoffSince;
+    if (since === null) return null;
+    return Date.now() - since > (this.opts.takeoffLongHintMs ?? 8000) ? TAKEOFF_LONG_HINT : null;
+  }
+
+  private noteTakeoff(): void {
+    if (this.session?.basePhase === "takingoff") this.takeoffSince ??= Date.now();
+    else this.takeoffSince = null;
   }
 
   /** Stick input from the pilot. Four finite numbers, rounded and clamped to -100..100; anything else, or no session, is ignored. */
@@ -266,7 +288,8 @@ export class FlightController {
   /** Pilot-initiated retry of a land that got no answer. The session refuses it before its wait is over. */
   retryLand(): Promise<CommandResult> {
     this.hopToken = null;
-    const waited = Math.round((this.session?.landWaitingMs ?? 0) / 1000);
+    const sentAt = this.session?.landSentAtMs ?? null;
+    const waited = sentAt === null ? 0 : Math.round((Date.now() - sentAt) / 1000);
     return this.act("land", (s) => s.retryLand(), `Land again (no answer for ${waited} s)`);
   }
 
@@ -437,6 +460,7 @@ export class FlightController {
       this.session = session;
       this.unsubs.push(
         session.on("phase", () => {
+          this.noteTakeoff();
           this.opts.recorder?.record({ type: "phase", phase: session.phase, basePhase: session.basePhase });
           this.emit();
         }),
@@ -505,7 +529,7 @@ export class FlightController {
     this.opts.recorder?.record(result);
     if (text === "land" || text === "emergency") {
       if (r.ok) this.alert = null;
-      else if (r.reason !== "cancelled") {
+      else if (r.reason !== "cancelled" && !(r.reason === "error" && QUIET_LAND_REFUSALS.has(r.reply ?? ""))) {
         const why = r.reply ?? r.reason;
         this.alert =
           text === "emergency"

@@ -116,7 +116,7 @@ describe("FlightController hop test, takeoff-land warning and pending", () => {
     expect(fake.received.filter((c) => c === "takeoff" || c === "land")).toEqual(["takeoff", "land"]);
     expect(ctl.snapshot().basePhase).toBe("sdk");
     expect(ctl.snapshot().landPending).toBe(false);
-    expect(ctl.snapshot().landWaitingMs).toBeNull();
+    expect(ctl.snapshot().landSentAtMs).toBeNull();
   });
 
   it("land on the ground or in flight shows no warning", async () => {

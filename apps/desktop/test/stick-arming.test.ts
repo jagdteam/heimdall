@@ -63,4 +63,17 @@ describe("StickArming", () => {
     expect(a.update(true, none, [1, 0, 0, 0]).padOk).toBe(false);
     expect(a.update(true, none, rest).padOk).toBe(true);
   });
+
+  it("rearm() while flying ignores held keys and the pad again, as on entering flying", () => {
+    const a = new StickArming();
+    a.update(true, none, rest);
+    expect(a.update(true, keysW, rest).keys.has("KeyW")).toBe(true);
+    a.rearm();
+    let r = a.update(true, keysW, rest);
+    expect(r.keys.size).toBe(0);
+    expect(r.armed).toBe(false);
+    r = a.update(true, none, rest);
+    expect(r.armed).toBe(true);
+    expect(a.update(true, keysW, rest).keys.has("KeyW")).toBe(true);
+  });
 });

@@ -20,7 +20,8 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   logPath: null,
   pending: null,
   landPending: false,
-  landWaitingMs: null,
+  landSentAtMs: null,
+  stickArmEpoch: 0,
   ...o,
 });
 
@@ -56,9 +57,14 @@ describe("viewModel", () => {
 
   it("land retry and deferred land rules", () => {
     const land = (o: Partial<Snapshot>) => viewModel(snap({ phase: "landing", basePhase: "landing", link: "ok", ...o }));
-    expect(land({ landWaitingMs: 3999 })).toMatchObject({ landEnabled: false, landLabel: "Land", landIsRetry: false });
-    expect(land({ landWaitingMs: 4000 })).toMatchObject({ landEnabled: true, landLabel: "Land again", landIsRetry: true });
-    expect(land({ landWaitingMs: null }).landEnabled).toBe(false);
+    const now = 1_000_000;
+    const vmAt = (o: Partial<Snapshot>, at: number) =>
+      viewModel(snap({ phase: "landing", basePhase: "landing", link: "ok", ...o }), at);
+    expect(vmAt({ landSentAtMs: now - 3999 }, now)).toMatchObject({ landEnabled: false, landLabel: "Land", landIsRetry: false });
+    expect(vmAt({ landSentAtMs: now - 4000 }, now)).toMatchObject({ landEnabled: true, landLabel: "Land again", landIsRetry: true });
+    // no new snapshot, only the renderer clock moved on: Land again enables at 4 s
+    expect(vmAt({ landSentAtMs: now - 3000 }, now + 1000).landIsRetry).toBe(true);
+    expect(land({ landSentAtMs: null }).landEnabled).toBe(false);
     const pend = viewModel(snap({ phase: "takingoff", basePhase: "takingoff", link: "ok", landPending: true }));
     expect(pend).toMatchObject({ landEnabled: false, landLabel: "Landing after takeoff…", emergencyEnabled: true });
     expect(viewModel(snap({ phase: "flying", basePhase: "flying", link: "ok" })).landLabel).toBe("Land");

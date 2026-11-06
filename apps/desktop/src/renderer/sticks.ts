@@ -79,6 +79,12 @@ export class StickArming {
   private flying = false;
   private ignored = new Set<string>();
   private padArmed = true;
+  private rearmRequested = false;
+
+  /** Treat the next flying frame like an entry into flying: ignore held keys, wait for the pad to rest. */
+  rearm(): void {
+    this.rearmRequested = true;
+  }
 
   update(
     flying: boolean,
@@ -86,12 +92,14 @@ export class StickArming {
     axes: readonly number[] | null,
     deadzone = 0.15,
   ): { keys: Set<string>; padOk: boolean; armed: boolean } {
-    if (flying && !this.flying) {
+    if (flying && (!this.flying || this.rearmRequested)) {
+      this.rearmRequested = false;
       this.ignored = new Set(down);
       this.padArmed = false;
     }
     this.flying = flying;
     if (!flying) {
+      this.rearmRequested = false;
       this.ignored.clear();
       this.padArmed = true;
       return { keys: new Set(down), padOk: true, armed: true };

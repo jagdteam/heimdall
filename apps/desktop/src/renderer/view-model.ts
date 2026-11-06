@@ -93,12 +93,14 @@ export function pendingText(
   };
 }
 
-export function viewModel(s: Snapshot): ViewModel {
+/** nowMs is the renderer's own clock, so "Land again" enables on time even when no new snapshot arrives. */
+export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
   const base = s.basePhase;
   const w = wifi(s);
   const aloft = (s.heightCm ?? 0) > 0;
   const old = s.stale ? " (old)" : "";
-  const landIsRetry = !s.landPending && base === "landing" && s.landWaitingMs !== null && s.landWaitingMs >= LAND_RETRY_MS;
+  const landWaitMs = s.landSentAtMs === null ? null : Math.max(0, nowMs - s.landSentAtMs);
+  const landIsRetry = !s.landPending && base === "landing" && landWaitMs !== null && landWaitMs >= LAND_RETRY_MS;
   return {
     stageLabel: LABELS[s.phase],
     stageTone: TONES[s.phase],

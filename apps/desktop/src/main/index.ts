@@ -11,6 +11,17 @@ import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wif
 const env = process.env;
 const targets = buildTargets(env);
 
+// Keep the renderer's timers and input loop running at full speed when the window is hidden,
+// covered or in the background: the stick loop must keep sending neutral.
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+{
+  const existing = app.commandLine.getSwitchValue("disable-features");
+  const features = existing ? existing.split(",") : [];
+  if (!features.includes("CalculateNativeWinOcclusion")) features.push("CalculateNativeWinOcclusion");
+  app.commandLine.appendSwitch("disable-features", features.join(","));
+}
+
 let win: BrowserWindow | undefined;
 /** Set once the drone is on the ground (or we gave up waiting), so close/quit can go through. */
 let landedForClose = false;
@@ -65,6 +76,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,
       preload: join(__dirname, "../preload/index.cjs"),
     },
   });

@@ -105,6 +105,11 @@ export class TelloSession {
     return this.landSentAt === null ? null : Date.now() - this.landSentAt;
   }
 
+  /** Epoch ms when the current land was sent, null if no land is waiting for a reply. */
+  get landSentAtMs(): number | null {
+    return this.landSentAt;
+  }
+
   /** Bumped whenever the sticks must be re-armed (any entry into flying, a failed emergency). */
   get stickArmEpoch(): number {
     return this.armEpoch;

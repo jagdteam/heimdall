@@ -45,7 +45,8 @@ const INITIAL: Snapshot = {
   logPath: null,
   pending: null,
   landPending: false,
-  landWaitingMs: null,
+  landSentAtMs: null,
+  stickArmEpoch: 0,
 };
 
 const NEUTRAL: Sticks = { lr: 0, fb: 0, ud: 0, yaw: 0 };
@@ -141,7 +142,8 @@ function ui(action: UiAction, source: UiSource): void {
 export function App() {
   const [snap, setSnap] = useState<Snapshot>(INITIAL);
   const [progress, setProgress] = useState(0);
-  const vm = viewModel(snap);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const vm = viewModel(snap, nowMs);
   const [scan, setScan] = useState<ScanResult | "scanning" | null>(null);
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
   const [hasLogs, setHasLogs] = useState(false);
@@ -157,17 +159,16 @@ export function App() {
   const [padIndex, setPadIndex] = useState<number | null>(null);
   const [lit, setLit] = useState<boolean[]>([false, false, false, false]);
   const preferredPad = useRef<number | null>(loadPadIndex());
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const waiting = pendingText(snap.pending, nowMs);
-  const hasPending = snap.pending !== null;
+  const needsTick = snap.pending !== null || snap.landSentAtMs !== null;
 
-  // Tick every 100 ms, only while an action waits for the drone.
+  // Tick every 100 ms, only while an action waits for the drone or a land awaits its reply.
   useEffect(() => {
-    if (!hasPending) return;
+    if (!needsTick) return;
     setNowMs(Date.now());
     const id = setInterval(() => setNowMs(Date.now()), 100);
     return () => clearInterval(id);
-  }, [hasPending]);
+  }, [needsTick]);
 
   // Keep the latest view model for the long-lived key handlers.
   const vmRef = useRef(vm);
@@ -331,6 +332,7 @@ export function App() {
     let lastShown: Sticks = NEUTRAL;
     const arming = new StickArming();
     let lastArmed = true;
+    let lastEpoch = snapRef.current.stickArmEpoch;
 
     const clearKeys = () => {
       down.clear();
@@ -396,6 +398,10 @@ export function App() {
       if (!vmNow.takeoffEnabled && padTakeoff.holding) padTakeoff.end();
 
       const flying = snapRef.current.basePhase === "flying";
+      if (snapRef.current.stickArmEpoch !== lastEpoch) {
+        lastEpoch = snapRef.current.stickArmEpoch;
+        arming.rearm();
+      }
       const arm = arming.update(flying, down, pad ? pad.axes : null);
       if (arm.armed !== lastArmed) {
         lastArmed = arm.armed;
