@@ -22,6 +22,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   landPending: false,
   landSentAtMs: null,
   stickArmEpoch: 0,
+  mayBeAirborne: false,
   ...o,
 });
 
