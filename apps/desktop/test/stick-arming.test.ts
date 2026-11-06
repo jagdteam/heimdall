@@ -95,4 +95,17 @@ describe("StickArming", () => {
     a.update(false, none, rest, 0.15, "0:Xbox");
     expect(a.update(false, none, rest, 0.15, "1:Xbox").padOk).toBe(true);
   });
+
+  it("a pressed trigger blocks arming until both triggers are at most 0.05", () => {
+    const a = new StickArming();
+    a.update(false, none, rest);
+    let r = a.update(true, none, rest, 0.15, undefined, [0, 0.8]);
+    expect(r.padOk).toBe(false);
+    expect(r.armed).toBe(false);
+    r = a.update(true, none, rest, 0.15, undefined, [0.06, 0]);
+    expect(r.padOk).toBe(false);
+    r = a.update(true, none, rest, 0.15, undefined, [0.05, 0.05]);
+    expect(r.padOk).toBe(true);
+    expect(r.armed).toBe(true);
+  });
 });
