@@ -8,6 +8,7 @@ Here now:
 - `include/pins.h`: every pin the node uses, one comment per pin, taken from the team brain's kit pinout.
 - `src/`: `main.cpp` prints one reading every 5 s; `PressureSensor` wraps the BMP280 (0x76) and `TiltSensor` wraps the MPU-6050 (0x68), both on I2C D21/D22.
 - `lib/tilt_math/`: the tilt angle math, free of Arduino code so it is tested on the host; `test/test_tilt_math/` holds its tests.
+- `lib/banner_art/`: the HEIMDALL banner art (block letters, colors, pixel glyphs), free of Arduino code and tested on the host; `SerialBanner` animates it on serial and `OledSplash` on the OLED at boot.
 - `include/secrets.example.h`: the template for the node's Wi-Fi and MQTT credentials. Copy it to `include/secrets.h`, which git ignores, and put the real values there.
 
 Filled in by step:
@@ -31,7 +32,7 @@ pio run -e esp32 -t upload                 # build and flash; add --upload-port 
 pio device monitor                         # watch the output at 115200 baud; Ctrl+C to quit
 ```
 
-Expected output, one line every 5 s:
+At boot a colored HEIMDALL banner prints first and the OLED shows a splash. If the OLED does not answer, the node prints a warning and goes on. After that, one line every 5 s:
 
 ```
 heimdall node: sensors ready
