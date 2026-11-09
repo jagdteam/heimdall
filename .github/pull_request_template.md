@@ -3,6 +3,7 @@
 
 ## Checklist
 
+- [ ] The title is `[TAG] : Description (HMDL-N)` and the branch is `feature/HMDL-N-...` or `fix/HMDL-N-...`, with the ticket's key.
 - [ ] Tests for the new behavior were written first, seen failing, and now pass.
 - [ ] The secret check passes locally: `bash scripts/check-no-secrets.sh --tree` exits 0.
 - [ ] No credentials, no `.env`, and no `secrets.h` in the diff.
