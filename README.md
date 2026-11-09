@@ -7,11 +7,11 @@ Heimdall is a signed barometric ground reference for an indoor drone with no GPS
 Step 1 of 7: repo scaffold and secret check. There is no firmware, server, or dashboard code yet; only the secret check and its tests run. The order of work, which the folder guides refer to by number:
 
 1. Repo scaffold, example config files, secret check, ADRs 0001 to 0004 (this step).
-2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt).
-3. The node publishes unsigned JSON to a local Mosquitto broker; the server subscribes and prints it.
+2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt), with the arm button and a tamper flag that stays set until re-armed, saved in flash so it survives a reboot.
+3. The node sets its clock with NTP, keeps a boot counter in flash, and publishes the reading from `docs/data-schema.md`, unsigned, to a local Mosquitto broker; the server subscribes and prints it.
 4. The node signs every reading with the ATECC608A (ECDSA P-256); the server verifies it and drops and counts unsigned messages.
 5. The server writes to InfluxDB, Grafana shows one live value and one history graph, and the node's OLED and LEDs show the server's ack. This is the vertical slice: one real reading from the node to the dashboard.
-6. Flash buffering, reconnect, watchdog, NTP, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
+6. Flash buffering, reconnect, watchdog, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
 7. The drone demo, only after the vertical slice passes.
 
 Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
