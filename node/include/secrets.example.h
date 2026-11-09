@@ -14,8 +14,8 @@
 // Password for that Wi-Fi network.
 #define WIFI_PASSWORD "change-me"
 
-// Hostname of the MQTT broker the node publishes to: the HiveMQ Cloud cluster host,
-// or the laptop running Mosquitto during local dev.
+// Hostname of the MQTT broker the node publishes to: the machine running Mosquitto
+// from infra/, as the node reaches it on its Wi-Fi network.
 #define MQTT_HOST "<your-broker-hostname>"
 
 // Broker port. 8883 is MQTT over TLS; the plaintext port 1883 is not used.
