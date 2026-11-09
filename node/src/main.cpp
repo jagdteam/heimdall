@@ -3,8 +3,10 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "oled_splash.h"
 #include "pins.h"
 #include "pressure_sensor.h"
+#include "serial_banner.h"
 #include "tilt_sensor.h"
 
 static const uint32_t kSerialBaud = 115200;
@@ -12,6 +14,7 @@ static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
+static OledSplash oledSplash;
 static uint32_t lastReadingMs = 0;
 
 // Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
@@ -31,6 +34,15 @@ static void printReading(const PressureReading& pressure, float tiltDegrees) {
 // Starts serial and the I2C bus, then both sensors; halts with a reason if one is missing.
 void setup() {
   Serial.begin(kSerialBaud);
+  delay(300);  // let the serial monitor attach so the banner is not cut off
+  SerialBanner(Serial).play();
+
+  if (!oledSplash.begin()) {
+    Serial.println("WARNING: OLED not found; skipping splash");
+  } else {
+    oledSplash.play();
+  }
+
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
 
   if (!pressureSensor.begin()) {
