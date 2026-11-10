@@ -10,6 +10,4 @@ Nothing here is touched until the vertical slice (step 5) passes. Then step 7 ad
 4. `slam/`: monocular ORB-SLAM3 in Docker for the drone's pose, scaled by the Tello's range sensor.
 5. `perception/`: YOLOv8 people detection, with each person placed on the floor plane.
 
-Since HMDL-14, `gjallarhorn/` is the only program that connects to the Tello. The recorder and everything else here read the drone's data and video from Gjallarhorn instead of connecting with djitellopy. How they connect is still being agreed with giuseppi.
-
 Step 7 also gives this folder its own Python 3.11+ virtualenv and `pyproject.toml`, like `server/`.
