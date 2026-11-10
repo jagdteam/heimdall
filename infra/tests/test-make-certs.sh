@@ -12,13 +12,13 @@
 # shellcheck source-path=SCRIPTDIR source=helpers.sh
 source "$(dirname "$0")/helpers.sh" || exit 1
 
-MAKE_CERTS="$INFRA_DIR/make-certs.sh"
-
-# Runs make-certs.sh into ./certs with the given extra hosts. Its exit code
-# goes in $status and its output in the file $OUT.
+# Runs a copy of make-certs.sh from the test's scratch folder, with the given
+# extra hosts, so it writes ./certs there and never touches infra/certs. Its
+# exit code goes in $status and its output in the file $OUT.
 run_make_certs() {
   ran="make-certs $*"
-  BROKER_CERTS_DIR="$PWD/certs" bash "$MAKE_CERTS" "$@" > "$OUT" 2>&1
+  cp "$INFRA_DIR/make-certs.sh" .
+  bash ./make-certs.sh "$@" > "$OUT" 2>&1
   status=$?
 }
 
@@ -40,11 +40,14 @@ assert_names() {
 }
 
 # Prints a file's permission bits as three octal digits, such as 600, on
-# macOS (stat -f) and on Linux and Git for Windows (stat -c).
+# Linux and Git for Windows (stat -c) and on macOS (stat -f). stat -c goes
+# first: macOS refuses it, but Linux reads stat -f as "file-system status"
+# and prints a block of file-system details instead of failing.
 mode_of() {
-  stat -f '%Lp' "$1" 2> /dev/null || stat -c '%a' "$1"
+  stat -c '%a' "$1" 2> /dev/null || stat -f '%Lp' "$1"
 }
 
+# The CA signed the broker certificate, so a client that trusts ca.crt accepts the broker.
 test_makes_a_ca_and_a_broker_certificate_it_signed() {
   run_make_certs
   assert_status 0
@@ -54,6 +57,7 @@ test_makes_a_ca_and_a_broker_certificate_it_signed() {
   assert_status 0
 }
 
+# The broker certificate names the hosts every setup uses, with no extra arguments.
 test_broker_certificate_names_local_and_compose_hosts() {
   run_make_certs
   assert_status 0
@@ -64,6 +68,7 @@ test_broker_certificate_names_local_and_compose_hosts() {
   assert_names "DNS:mosquitto"
 }
 
+# Each extra argument is named: a dotted number as an IP address, anything else as a DNS name.
 test_broker_certificate_names_each_extra_host() {
   run_make_certs 192.168.1.50 heimdall-box.local
   assert_status 0
@@ -71,6 +76,7 @@ test_broker_certificate_names_each_extra_host() {
   assert_names "DNS:heimdall-box.local"
 }
 
+# The broker's key can prove a server's identity and nothing else.
 test_broker_certificate_is_for_servers_only() {
   run_make_certs
   assert_status 0
@@ -82,6 +88,7 @@ test_broker_certificate_is_for_servers_only() {
   assert_output_has "TLS Web Server Authentication"
 }
 
+# Both private keys are mode 600, so no other user on the machine can read them.
 test_private_keys_are_readable_only_by_their_owner() {
   run_make_certs
   assert_status 0
@@ -94,6 +101,7 @@ test_private_keys_are_readable_only_by_their_owner() {
   done
 }
 
+# A second run keeps the CA, so nodes that trust it keep working, and names the new host.
 test_running_again_keeps_the_ca_and_adds_the_new_host() {
   run_make_certs
   assert_status 0
@@ -110,6 +118,19 @@ test_running_again_keeps_the_ca_and_adds_the_new_host() {
   openssl verify -CAfile certs/ca.crt certs/broker.crt > "$OUT" 2>&1
   status=$?
   assert_status 0
+}
+
+# The CA and the broker certificate each carry their own name, set in the
+# OpenSSL config rather than by a -subj argument.
+test_certificates_are_named_for_what_they_are() {
+  run_make_certs
+  assert_status 0
+  ran="openssl x509 -subject"
+  {
+    openssl x509 -in certs/ca.crt -noout -subject
+    openssl x509 -in certs/broker.crt -noout -subject
+  } | sed 's/ = /=/g' > "$OUT"
+  assert_output "subject=CN=heimdall local CA" "subject=CN=heimdall broker"
 }
 
 run_all_tests
