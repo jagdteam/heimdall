@@ -27,7 +27,7 @@ Test it: `npm test` and `npm run typecheck` from this folder.
 - `apps/desktop/` : Electron app
 - `tools/fake-tello/` : Node UDP simulator of the drone for testing without hardware
 - `tools/tello-binary-probe/` : probe for the drone's binary protocol (see its README)
-- `fixtures/` : real captures (video and state logs)
+- `fixtures/` : one synthetic test video clip (no real captures yet)
 
 See `ARCHITECTURE.md` for how the parts fit together.
 

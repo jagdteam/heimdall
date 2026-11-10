@@ -966,7 +966,7 @@ export function App() {
             <div className="label">CONTROLS</div>
             {padList.length === 0 && (
               <div className="inputsource wrap">
-                No controller found. Click this window, then press any button on the controller (Windows hides
+                No controller found. Click this window, then press any button on the controller (some systems hide
                 controllers until a button is pressed).
               </div>
             )}

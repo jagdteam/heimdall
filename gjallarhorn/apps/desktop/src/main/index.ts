@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, ipcMain, screen, shell, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import { FlightController, type Snapshot } from "./controller";
 import { buildEndpoints, isTrustedUrl } from "./config";
@@ -70,7 +70,8 @@ function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknow
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1000,
-    height: 640,
+    useContentSize: true,
+    height: Math.min(1000, screen.getPrimaryDisplay().workAreaSize.height - 80),
     title: "Gjallarhorn",
     webPreferences: {
       contextIsolation: true,
