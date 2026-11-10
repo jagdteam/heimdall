@@ -21,5 +21,5 @@ Mosquitto, InfluxDB, and Grafana run together in Docker Compose (`infra/`) on a 
 
 - The team makes its own certificate authority for TLS, and the node trusts it (step 3).
 - The broker's machine stays on and awake through the 72 h run, on a network the node can join (step 6).
-- Moving to a hosted broker later changes only the broker host in `.env` and the node's `secrets.h`.
-- Anyone with the repo starts the whole stack with one `docker compose up`.
+- Moving to a hosted broker later needs new node firmware, since the node trusts only our certificate authority, plus a new `MQTT_CA_FILE` and the logins and topic rules rebuilt there.
+- Anyone with the repo starts the whole stack with the steps in `infra/README.md`.

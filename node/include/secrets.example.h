@@ -21,8 +21,9 @@
 // Broker port. 8883 is MQTT over TLS; the plaintext port 1883 is not used.
 #define MQTT_PORT 8883
 
-// Broker username for this node, created in the broker's access settings.
-#define MQTT_USERNAME "<your-mqtt-username>"
+// Broker username for this node. Always node-01 for the first node: the broker in infra/ only
+// has a login by that name, and its topic rules let it publish only node-01's readings.
+#define MQTT_USERNAME "node-01"
 
 // Password for that broker username, set when the broker user is created.
 #define MQTT_PASSWORD "change-me"
