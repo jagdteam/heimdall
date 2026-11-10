@@ -222,7 +222,16 @@ test_plaintext_port_1883_is_closed() {
     -t heimdall/v1/node/node-01/ack -m nope > "$OUT" 2>&1
   status=$?
   assert_failed
-  assert_output_has "Connection refused"
+  # The client's error wording varies by version ("Connection refused", "Bad
+  # file descriptor"), so the proof is the broker's own log: every socket it
+  # opened to listen on is port 8883.
+  ran="broker log"
+  compose logs mosquitto | grep "listen socket on port" > "$OUT"
+  if [ ! -s "$OUT" ] || grep -qv "port 8883\.$" "$OUT"; then
+    echo "  the broker listens on a port other than 8883, or logged no listener:"
+    sed 's/^/    /' "$OUT"
+    exit 1
+  fi
 }
 
 test_port_8883_refuses_plaintext() {
@@ -244,6 +253,21 @@ test_placeholder_password_stops_the_broker_at_start() {
   docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" down -v > /dev/null 2>&1
   assert_failed
   assert_output_has "MQTT_PASSWORD"
+}
+
+test_missing_certificates_stop_the_broker_at_start() {
+  # Real passwords but an empty certificate folder, as when make-certs.sh was skipped.
+  local bad_env="$TEST_ROOT/no-certs.env"
+  write_env_file "$SERVER_PW" "$bad_env"
+  mkdir -p "$TEST_ROOT/empty-certs"
+  printf '%s=%s\n' BROKER_CERTS_DIR "$TEST_ROOT/empty-certs" >> "$bad_env"
+  ran="start with no certificates"
+  docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" \
+    run --rm mosquitto > "$OUT" 2>&1
+  status=$?
+  docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" down -v > /dev/null 2>&1
+  assert_failed
+  assert_output_has "make-certs.sh"
 }
 
 # ---- Holding readings for an offline server ----
