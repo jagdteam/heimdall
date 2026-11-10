@@ -60,6 +60,12 @@ ARRAY_FORM="char[[:space:]]+($NAME_PATTERN)[[:space:]]*\[[^]]*\][[:space:]]*=[[:
 # A value without the spaces and quotes around it, as group 1, for comparing.
 TRIM_PATTERN="^[[:space:]\"']*(.*[^[:space:]\"'])[[:space:]\"']*$"
 
+# A whole value that is an npm or semver version or range, such as ^4.0.0, ~1.2.3,
+# >=2.0.0, v1.2, or 1.x: optional operators, optional v, a number, then one or two
+# .number parts (x, X, or * allowed in any part), then an optional -prerelease and +build. Lockfiles hold
+# these under package names like js-tokens, which would otherwise read as a TOKEN name.
+VERSION_PATTERN='^[~^<>=]*v?([0-9]+|[xX*])(\.([0-9]+|[xX*])){1,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+
 hit_count=0      # hits reported so far
 commit_note=""   # " (commit <short sha>)" while push mode scans a commit
 
@@ -137,7 +143,9 @@ literal_rule() {
     *KEY*) kind=long-key ;;
   esac
   shopt -u nocasematch   # back to exact matching: placeholders and patterns are case-sensitive
-  if [ "$kind" = password-literal ] && ! is_placeholder "$value"; then echo password-literal; fi
+  if [ "$kind" = password-literal ] && ! is_placeholder "$value" && ! [[ $value =~ $VERSION_PATTERN ]]; then
+    echo password-literal
+  fi
   if [ "$kind" = long-key ] && [[ $value =~ $LONG_VALUE_PATTERN ]]; then echo long-key; fi
 }
 

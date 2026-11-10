@@ -174,5 +174,20 @@ test_env_example_allowed() {
   expect_allowed
 }
 
+# npm version ranges pass even under a TOKEN-ish package name, as in a lockfile.
+test_version_ranges_allowed() {
+  add_file package-lock.json "    \"js-tokens\": \"^4.0.0\"," "    \"token-stream\": \"~1.2.3\"" \
+    "    \"tokenizer\": \"3.1.3\"" "    \"some-token\": \">=2.0.0\"" "    \"tokenizer\": \"1.x\""
+  expect_allowed
+}
+
+# A secret that only looks like a version is still blocked: letters before the digits.
+test_version_lookalikes_blocked() {
+  add_file conf.json "{ \"api_token\": \"$(fake_password)\" }" "{ \"api_token\": \"^$(fake_password)\" }"
+  add_file lookalike.env "MQTT_PASSWORD=$(printf '%s' "s3cret" "-1.2")"
+  expect_blocked password-literal "conf.json:1: password-literal" "conf.json:2: password-literal" \
+    "lookalike.env:1: password-literal"
+}
+
 # Keep this call last: test_* functions defined below it would never run.
 run_all_tests
