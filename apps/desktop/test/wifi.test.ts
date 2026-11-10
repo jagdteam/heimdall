@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import {
+  isTelloSsid,
+  needsLocationPermission,
+  parseCurrentWifi,
+  parseTelloNetworks,
+  telloProfileXml,
+} from "../src/main/wifi";
+
+const CONNECTED = `
+There is 1 interface on the system:
+
+    Name                   : Wi-Fi
+    Description            : Intel(R) Wi-Fi 6 AX201 160MHz
+    GUID                   : 11111111-2222-3333-4444-555555555555
+    Physical address       : aa:bb:cc:dd:ee:ff
+    State                  : connected
+    BSSID                  : 12:34:56:78:9a:bc
+    SSID                   : TELLO-5A2B1C
+    Network type           : Infrastructure
+    Radio type             : 802.11n
+    Signal                 : 88%
+`;
+
+const BSSID_FIRST = `
+    State                  : connected
+    BSSID                  : 12:34:56:78:9a:bc
+    SSID                   : HomeNet
+`;
+
+const DISCONNECTED = `
+    Name                   : Wi-Fi
+    State                  : disconnected
+`;
+
+const NETWORKS = `
+Interface name : Wi-Fi
+There are 4 networks currently visible.
+
+SSID 1 : HomeNet
+    Network type            : Infrastructure
+    Authentication          : WPA2-Personal
+
+SSID 2 : TELLO-5A2B1C
+    Network type            : Infrastructure
+    Authentication          : Open
+
+SSID 3 : TELLO-5A2B1C
+    Network type            : Infrastructure
+
+SSID 4 : TELLO-FFEE00
+    Network type            : Infrastructure
+
+SSID 5 : TELLO-bad name
+`;
+
+describe("parseCurrentWifi", () => {
+  it("reads the SSID, not the BSSID", () => {
+    expect(parseCurrentWifi(CONNECTED)).toEqual({ connected: true, ssid: "TELLO-5A2B1C", signalPct: 88 });
+  });
+  it("handles BSSID before SSID", () => {
+    expect(parseCurrentWifi(BSSID_FIRST)).toEqual({ connected: true, ssid: "HomeNet", signalPct: null });
+  });
+  it("reports disconnected", () => {
+    expect(parseCurrentWifi(DISCONNECTED)).toEqual({ connected: false, ssid: null, signalPct: null });
+  });
+  it("treats connected without an SSID as not connected", () => {
+    expect(parseCurrentWifi("    State                  : connected\n")).toEqual({ connected: false, ssid: null, signalPct: null });
+  });
+  it("handles empty output", () => {
+    expect(parseCurrentWifi("")).toEqual({ connected: false, ssid: null, signalPct: null });
+  });
+});
+
+describe("parseTelloNetworks", () => {
+  it("returns de-duplicated Tello SSIDs in order", () => {
+    expect(parseTelloNetworks(NETWORKS)).toEqual(["TELLO-5A2B1C", "TELLO-FFEE00"]);
+  });
+  it("returns empty when none", () => {
+    expect(parseTelloNetworks("SSID 1 : HomeNet\n")).toEqual([]);
+  });
+});
+
+describe("needsLocationPermission", () => {
+  it("detects the Windows location message", () => {
+    expect(
+      needsLocationPermission(
+        "The requested operation requires elevation or Location permission. Turn on Location services.",
+      ),
+    ).toBe(true);
+    expect(needsLocationPermission(NETWORKS)).toBe(false);
+  });
+});
+
+describe("isTelloSsid", () => {
+  it("accepts only TELLO-alphanumerics", () => {
+    expect(isTelloSsid("TELLO-5A2B1C")).toBe(true);
+    expect(isTelloSsid("TELLO-")).toBe(false);
+    expect(isTelloSsid("HomeNet")).toBe(false);
+    expect(isTelloSsid('TELLO-A"><x')).toBe(false);
+  });
+});
+
+describe("telloProfileXml", () => {
+  it("builds an open-network profile", () => {
+    const xml = telloProfileXml("TELLO-5A2B1C");
+    expect(xml).toContain("http://www.microsoft.com/networking/WLAN/profile/v1");
+    expect(xml).toContain("<name>TELLO-5A2B1C</name>");
+    expect(xml).toContain("<authentication>open</authentication>");
+    expect(xml).toContain("<encryption>none</encryption>");
+    expect(xml).toContain("<connectionMode>manual</connectionMode>");
+  });
+  it("throws on an invalid SSID", () => {
+    expect(() => telloProfileXml("evil</name>")).toThrow();
+  });
+});

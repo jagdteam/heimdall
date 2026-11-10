@@ -11,7 +11,7 @@ Monorepo using npm workspaces, TypeScript strict.
     rc-loop.ts           50 ms rc sender, stale-input neutral, keepalive
     state.ts             tolerant key:val parser -> TelloState
     link.ts              degraded at 500 ms / lost at 2 s without state
-    session.ts           state machine: idle > connecting > sdk > streaming > flying > landing, + lost
+    session.ts           state machine: idle > connecting > sdk > takingoff > flying > landing; shows "lost" while the link is lost; video on/off is a separate flag
     script.ts            scripted moves: list of commands, await each "ok", abort = land
     h264/                Annex-B NAL splitter, access-unit assembler, keyframe gate
   apps/desktop/          Electron 45: main = dgram transport; renderer = React UI, WebCodecs VideoDecoder -> canvas,
@@ -29,7 +29,7 @@ Only `packages/tello-core/` (defaults and the transport interface) exists today.
 - Video bytes never cross into JS on mobile. Commands and state do, at low rate, through the native module's generic UDP API, so `tello-core` runs unchanged on both platforms.
 - The NAL logic exists three times (TS, Kotlin, Swift), all tested against the same fixture capture (golden tests).
 - Drone IP and ports are configurable, so the fake drone works on localhost or an emulator.
-- Emergency (motors off, the drone drops) needs a 1 s hold so a stray tap never fires it. Land is one tap and always visible.
+- Emergency (motors off, the drone drops) needs a 0.5 s hold so a stray tap never fires it. Land is one tap and always visible.
 
 ## Protocol facts
 
@@ -47,6 +47,8 @@ Only `packages/tello-core/` (defaults and the transport interface) exists today.
 3. Send rc at a fixed 50 ms. Go neutral when input is older than 250 ms or the link is lost. Keepalive well inside 15 s.
 4. `land` and `emergency` jump the command queue. Never blind-retry flight commands.
 5. Keep latency low: drop the oldest packets and frames (otherwise 3-4 s lag), 1 MiB socket buffer. Parse state tolerantly; decode replies as bytes (firmware 01.04.92 can send 0xCC).
+6. The Tello ignores commands while its takeoff runs (no reply, takeoff ok also dropped): defer land until takeoff ok.
+7. While the drone may be airborne, Emergency is always available and a way to land (Land / Land again / deferred land) is available within a few seconds.
 
 ## Known risks
 

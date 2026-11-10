@@ -1,0 +1,34 @@
+{
+  "name": "@gjallarhorn/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "dev": "electron-vite dev",
+    "dev:fake": "cross-env GJALLARHORN_MODE=pretend electron-vite dev",
+    "build": "electron-vite build",
+    "flight-report": "tsx scripts/flight-report.ts"
+  },
+  "dependencies": {
+    "@gjallarhorn/tello-core": "*",
+    "@gjallarhorn/transport-node": "*"
+  },
+  "devDependencies": {
+    "@gjallarhorn/fake-tello": "*",
+    "@types/node": "^22",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "cross-env": "^10.1.0",
+    "electron": "^45.2.3",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4",
+    "typescript": "^5.6.0",
+    "vitest": "^5.1.0"
+  },
+  "main": "./out/main/index.js"
+}
