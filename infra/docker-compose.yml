@@ -1,0 +1,41 @@
+# Services heimdall runs on one team machine (docs/adr/0005-broker-influxdb-grafana-in-docker.md).
+# Step 3: the Mosquitto broker. Step 5 adds InfluxDB and Grafana, step 7 FreeTAKServer.
+#
+# Every password comes from .env at the repo root; none is written here. Start
+# from this folder (infra/README.md has the full steps):
+#   docker compose --env-file ../.env up -d
+
+name: heimdall
+
+services:
+  mosquitto:
+    # Pinned by version and by digest, so the image cannot change under the
+    # same name. The digest covers every CPU type (Mac, Linux, Windows).
+    image: eclipse-mosquitto:2.1.2-alpine@sha256:75d6662dee52c947dc9dd9c29f1d8d7ffef78ddaf38001caa09755681e8bbc98
+    restart: unless-stopped
+    # start.sh checks the passwords and writes the password file, then starts the broker.
+    entrypoint: ["/bin/sh", "/start.sh"]
+    # Only the TLS port, on every network interface of this machine, so the
+    # node can reach it over Wi-Fi. MQTT_PORT is 8883 unless .env says otherwise.
+    ports:
+      - "${MQTT_PORT:-8883}:8883"
+    # Only the broker's own passwords, not the rest of .env. A missing required
+    # password stops docker compose before anything starts.
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
+      MQTT_NODE_01_PASSWORD: ${MQTT_NODE_01_PASSWORD:?set MQTT_NODE_01_PASSWORD in .env}
+      MQTT_TELLO_01_PASSWORD: ${MQTT_TELLO_01_PASSWORD:-}
+    volumes:
+      - ./mosquitto/start.sh:/start.sh:ro
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      # TLS files from make-certs.sh: infra/certs unless .env sets BROKER_CERTS_DIR.
+      - ${BROKER_CERTS_DIR:-./certs}:/certs:ro
+      # Saved sessions and queued messages, kept across restarts and upgrades.
+      - mosquitto-data:/mosquitto/data
+    # The password file and the copied key live in memory only.
+    tmpfs:
+      - /mosquitto/run
+
+volumes:
+  mosquitto-data:
