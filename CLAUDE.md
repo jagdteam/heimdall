@@ -7,6 +7,7 @@ Read `README.md` first. Follow `CONTRIBUTING.md`; every rule in it applies to ag
 ## Rules for AI coding agents
 
 - Follow the order of work in `README.md` (Status) in sequence; never start a step before the previous one is done. Never touch `drone/` before the vertical slice (step 5) passes.
+- Only `gjallarhorn/` talks to the Tello. Never add code elsewhere that sends drone commands or opens the drone's state or video ports (8890, 11111); read from Gjallarhorn instead.
 - Never guess pins. The kit pinout lives in the team brain (`architecture/kit-pinout.md` there). If a pin is missing or marked unconfirmed there, stop and ask giuseppi, who owns that note.
 - Never commit credentials, and never put a real token in an example file, even for testing.
 - No AI attribution, no co-author trailers, and no em dashes, in commits, pull requests, issues, code, or docs.

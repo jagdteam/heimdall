@@ -34,12 +34,13 @@ Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 
 | `dashboard/` | Grafana dashboard exports (JSON) | Steps 5 and 6 |
 | `infra/` | Docker Compose for Mosquitto, InfluxDB, Grafana, and the TAK server | Steps 3, 5, and 7 |
 | `drone/` | The ungraded Tello demo | Step 7 |
+| `gjallarhorn/` | Gjallarhorn, the desktop app (Electron, TypeScript) that flies the Tello from a laptop; the drone demo's only connection to the drone | Merged with its history (HMDL-14) |
 | `docs/adr/` | Architecture decision records | Step 1, then one per new decision |
 | `scripts/` | The secret check and its tests | Step 1 |
 | `.githooks/` | pre-commit and pre-push hooks that run the secret check | Step 1 |
 | `.github/` | CI workflow for the secret check, pull request template | Step 1 |
 
-Each of the first seven folders has a README.md that says what goes there.
+Each of the first eight folders has a README.md that says what goes there.
 
 ## Setup
 

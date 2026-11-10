@@ -19,7 +19,7 @@ It never sends a flight command: no takeoff (`0x54`), land (`0x55`), flip/throw 
 2. Join the `TELLO-xxxx` Wi-Fi network.
 3. `npm start -w @gjallarhorn/tello-binary-probe`
 4. **Slide test:** hold the drone about 50 cm above a patterned floor in good light. Slide it slowly 1 m sideways, then 1 m forward. Watch `pos_a`, `pos_b`, `pos_c` and `down_visual`.
-5. Press Ctrl+C. The probe prints a summary (packet counts, MVO range per component). Send the log file path (printed at start, under `tools/tello-binary-probe/logs/`) to Claude.
+5. Press Ctrl+C. The probe prints a summary (packet counts, MVO range per component). Send the log file path (printed at start, under `tools/tello-binary-probe/logs/`) to Johnny.
 
 ## Flags
 

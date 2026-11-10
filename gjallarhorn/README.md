@@ -1,20 +1,35 @@
 # Gjallarhorn
 
-Gjallarhorn is a controller app for the Ryze Tello drone, built from scratch. It talks to the drone over its Wi-Fi network using the text SDK (the drone's simple command language). The goal is live video, flight controls, a heads-up display, photo and video recording, gamepad support and scripted moves, on Android, desktop and later iOS. It is for internal test builds only, not for any app store.
+Gjallarhorn lives in heimdall as the drone demo's only connection to the Ryze Tello. It is a desktop app (Electron, TypeScript) that flies the Tello from a laptop with an Xbox controller or keyboard. It is for internal test builds only, not for any app store.
 
 ## Status
 
-C0 scaffold; nothing flies yet.
+What works now:
 
-## Layout (planned)
+- Connect over the drone's Wi-Fi.
+- Hold-to-takeoff (1 s), land, and emergency stop (0.5 s hold).
+- Reset after a lost link.
+- Crash detection (motors stopped mid-flight).
+- A fake drone for testing without flying.
+- A JSONL flight log per flight (every command, reply, state packet at about 10 Hz, stick frame and pilot action) and an HTML flight report.
+- A binary probe tool in `tools/tello-binary-probe/`.
+
+The Android and iOS apps from the old plan are not built.
+
+Run it: `npm install`, then `npm run dev -w @gjallarhorn/desktop`. For the fake drone, run `npm run fake-tello` in one terminal and `npm run desktop:fake` in another.
+
+Test it: `npm test` and `npm run typecheck` from this folder.
+
+## Layout
 
 - `packages/tello-core/` : platform-free TypeScript: commands, queue, rc loop, state parser, session, H.264 helpers
+- `packages/transport-node/` : the Node UDP transport that carries those commands to the drone
 - `apps/desktop/` : Electron app
-- `apps/mobile/` : Expo app with a local native module for sockets, video and gamepad
 - `tools/fake-tello/` : Node UDP simulator of the drone for testing without hardware
+- `tools/tello-binary-probe/` : probe for the drone's binary protocol (see its README)
 - `fixtures/` : real captures (video and state logs)
 
-Only `packages/tello-core/` exists so far. See `ARCHITECTURE.md`.
+See `ARCHITECTURE.md` for how the parts fit together.
 
 ## Setup
 
