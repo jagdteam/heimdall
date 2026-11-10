@@ -6,9 +6,8 @@ Filled in by step:
 
 - Step 3: subscribe to the broker and print each message; `pyproject.toml` and `tests/` are added.
 - Step 4: verify every signature against the node's public key (`NODE_PUBLIC_KEY_PATH` in `.env`); drop and count messages without a valid signature.
-- Step 5: write the readings to InfluxDB (part of the vertical slice).
-
-The server also computes drone altitude (drone barometer minus node reference) and raises a ceiling alert. The order of work does not yet say which step adds these.
+- Step 5: write the readings to InfluxDB; compute drone altitude (drone barometer minus node reference, as in `docs/data-schema.md`) and raise the ceiling alert, using drone readings replayed from recorded Tello flights (part of the vertical slice).
+- Step 7: take the drone's live, signed state instead of the replayed readings.
 
 Host-side logic such as the signature check and the altitude math is tested off the device, in `tests/`.
 
