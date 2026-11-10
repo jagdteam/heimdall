@@ -600,7 +600,7 @@ export class FlightController {
             this.addLog("Landed: motors stopped");
           } else if (reason === "crash") {
             this.addLog("Drone is down: motors stopped during flight", "error");
-            this.alert = "DRONE DOWN — motors stopped. Check the drone.";
+            this.alert = "DRONE DOWN: motors stopped. Check the drone.";
           }
           // mayBeAirborne is left alone: h can be nonsense after a crash. It clears through the
           // normal fresh h == 0 rule or the pilot's ground confirmation.

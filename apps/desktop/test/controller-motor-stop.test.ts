@@ -79,7 +79,7 @@ describe("FlightController motor stop", () => {
     fake.crash();
     await vi.waitFor(() => expect(ctl.snapshot().basePhase).toBe("sdk"), { timeout: 5000 });
     const snap = ctl.snapshot();
-    expect(snap.alert).toBe("DRONE DOWN — motors stopped. Check the drone.");
+    expect(snap.alert).toBe("DRONE DOWN: motors stopped. Check the drone.");
     expect(snap.log[0]!.text).toBe("Drone is down: motors stopped during flight");
     const ev = events();
     expect(ev).toContainEqual(expect.objectContaining({ type: "motors-stopped", reason: "crash" }));
@@ -87,7 +87,7 @@ describe("FlightController motor stop", () => {
       expect.objectContaining({ type: "log", level: "error", text: "Drone is down: motors stopped during flight" }),
     );
     expect(ev).toContainEqual(
-      expect.objectContaining({ type: "alert", text: "DRONE DOWN — motors stopped. Check the drone." }),
+      expect.objectContaining({ type: "alert", text: "DRONE DOWN: motors stopped. Check the drone." }),
     );
     // the view no longer says Flying, and no rc frames (sticks) go out any more
     expect(viewModel(snap).stageLabel).not.toBe("Flying");
