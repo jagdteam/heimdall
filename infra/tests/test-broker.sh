@@ -19,116 +19,12 @@
 
 # shellcheck source-path=SCRIPTDIR source=helpers.sh
 source "$(dirname "$0")/helpers.sh" || exit 1
-
-if ! docker info > /dev/null 2>&1; then
-  echo "FAIL test-broker: Docker is not running; these tests start a broker in Docker"
-  exit 1
-fi
-
-COMPOSE_FILE="$INFRA_DIR/docker-compose.yml"
-PROJECT=heimdall-test
-NETWORK="${PROJECT}_default"
-CERTS="$TEST_ROOT/certs"
-ENV_FILE="$TEST_ROOT/test.env"
-
-# The client tools come from the same image as the broker, read from the
-# compose file so the two can never differ.
-IMAGE=$(awk '$1 == "image:" && $2 ~ /^eclipse-mosquitto/ { print $2 }' "$COMPOSE_FILE")
-
-# One random password per login for this run only, never written outside the scratch folder.
-SERVER_PW=$(openssl rand -hex 16)
-NODE_PW=$(openssl rand -hex 16)
-TELLO_PW=$(openssl rand -hex 16)
-
-# ---- Running the broker and its clients ----
-
-# Writes the env file the test broker reads, with the given value for the
-# server's password. A host port other than 8883 keeps a real broker on this
-# machine running untouched.
-write_env_file() {
-  {
-    printf '%s=%s\n' MQTT_PORT 18883
-    printf '%s=%s\n' BROKER_CERTS_DIR "$CERTS"
-    printf '%s=%s\n' MQTT_PASSWORD "$1"
-    printf '%s=%s\n' MQTT_NODE_01_PASSWORD "$NODE_PW"
-    printf '%s=%s\n' MQTT_TELLO_01_PASSWORD "$TELLO_PW"
-  } > "$2"
-}
-
-# Runs docker compose for the test project with the test env file.
-compose() {
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
-}
-
-# Prints the password of the given login; any other name gets a wrong one.
-password_for() {
-  case $1 in
-    server) printf '%s' "$SERVER_PW" ;;
-    node-01) printf '%s' "$NODE_PW" ;;
-    tello-01) printf '%s' "$TELLO_PW" ;;
-    *) printf '%s' "not-the-password" ;;
-  esac
-}
-
-# Runs one Mosquitto command-line client in a throwaway container on the test
-# broker's network, where the broker's name is mosquitto, with the test CA mounted.
-client() {
-  docker run --rm --network "$NETWORK" -v "$CERTS:/certs:ro" "$IMAGE" "$@"
-}
-
-# Publishes one message at QoS 1 over TLS as the given login. Its exit code
-# goes in $status and its output in the file $OUT.
-publish() {
-  local login=$1 topic=$2 message=$3
-  ran="publish as $login to $topic"
-  client mosquitto_pub -h mosquitto -p 8883 --cafile /certs/ca.crt \
-    -u "$login" -P "$(password_for "$login")" -q 1 -t "$topic" -m "$message" > "$OUT" 2>&1
-  status=$?
-}
-
-# Starts a persistent session for the given login and client id, subscribed
-# at QoS 1 to each topic given, then disconnects. The broker keeps the
-# session and queues what arrives for it until the client comes back.
-subscribe() {
-  local login=$1 id=$2 topic topics=()
-  shift 2
-  for topic in "$@"; do topics+=(-t "$topic"); done
-  client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
-    -u "$login" -P "$(password_for "$login")" -i "$id" -c -q 1 -E "${topics[@]}" > /dev/null 2>&1
-}
-
-# Reconnects the session started by subscribe and writes each message it
-# receives in 3 s to the file $OUT as "topic payload". It asks for one more
-# message than the test expects, so an extra one that should have been
-# refused shows up instead of being cut off.
-receive() {
-  local login=$1 id=$2 expected=$3 topic topics=()
-  shift 3
-  for topic in "$@"; do topics+=(-t "$topic"); done
-  ran="receive as $login ($id)"
-  client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
-    -u "$login" -P "$(password_for "$login")" -i "$id" -c -q 1 \
-    -C $((expected + 1)) -W 3 -v "${topics[@]}" > "$OUT" 2> /dev/null
-}
-
-# Waits up to 30 s for the broker to take a login over TLS, so tests never
-# run against a broker that is still starting.
-wait_until_ready() {
-  local tries
-  for tries in $(seq 30); do
-    if client mosquitto_pub -h mosquitto -p 8883 --cafile /certs/ca.crt \
-      -u server -P "$SERVER_PW" -t heimdall/v1/node/ready-check/ack -m ready > /dev/null 2>&1; then
-      return 0
-    fi
-    sleep 1
-  done
-  echo "FAIL test-broker: the broker did not accept a login within $tries s"
-  compose logs mosquitto
-  exit 1
-}
+# shellcheck source-path=SCRIPTDIR source=broker-helpers.sh
+source "$(dirname "$0")/broker-helpers.sh" || exit 1
 
 # ---- Delivery between the logins, as docs/adr/0005 lists them ----
 
+# The node's reading reaches the server.
 test_node_reading_reaches_the_server() {
   subscribe server srv-reading heimdall/v1/node/+/reading
   publish node-01 heimdall/v1/node/node-01/reading reading-1
@@ -136,6 +32,7 @@ test_node_reading_reaches_the_server() {
   assert_output "heimdall/v1/node/node-01/reading reading-1"
 }
 
+# The server's ack reaches the node it is for.
 test_server_ack_reaches_its_node() {
   subscribe node-01 node-ack heimdall/v1/node/node-01/ack
   publish server heimdall/v1/node/node-01/ack ack-1
@@ -143,6 +40,7 @@ test_server_ack_reaches_its_node() {
   assert_output "heimdall/v1/node/node-01/ack ack-1"
 }
 
+# The drone laptop's drone state reaches the server.
 test_drone_state_reaches_the_server() {
   subscribe server srv-drone heimdall/v1/drone/+/state
   publish tello-01 heimdall/v1/drone/tello-01/state state-1
@@ -150,6 +48,7 @@ test_drone_state_reaches_the_server() {
   assert_output "heimdall/v1/drone/tello-01/state state-1"
 }
 
+# The drone laptop receives the node's readings.
 test_drone_laptop_reads_node_readings() {
   subscribe tello-01 tello-readings heimdall/v1/node/+/reading
   publish node-01 heimdall/v1/node/node-01/reading reading-2
@@ -159,6 +58,7 @@ test_drone_laptop_reads_node_readings() {
 
 # ---- What each login must not do ----
 
+# node-01 cannot publish a reading under another node's id.
 test_node_cannot_publish_as_another_node() {
   subscribe server srv-other-node heimdall/v1/node/+/reading
   publish node-01 heimdall/v1/node/node-02/reading forged
@@ -167,6 +67,7 @@ test_node_cannot_publish_as_another_node() {
   assert_output "heimdall/v1/node/node-01/reading genuine"
 }
 
+# node-01 receives only its own acks.
 test_node_cannot_read_another_nodes_acks() {
   subscribe node-01 node-other-ack heimdall/v1/node/node-02/ack heimdall/v1/node/node-01/ack
   publish server heimdall/v1/node/node-02/ack not-yours
@@ -175,6 +76,7 @@ test_node_cannot_read_another_nodes_acks() {
   assert_output "heimdall/v1/node/node-01/ack yours"
 }
 
+# node-01 cannot publish its own ack; only the server acks.
 test_node_cannot_ack_itself() {
   subscribe node-01 node-self-ack heimdall/v1/node/node-01/ack
   publish node-01 heimdall/v1/node/node-01/ack self-made
@@ -183,6 +85,7 @@ test_node_cannot_ack_itself() {
   assert_output "heimdall/v1/node/node-01/ack from-server"
 }
 
+# The server cannot publish a reading, so it cannot forge one.
 test_server_cannot_publish_readings() {
   subscribe server srv-forge heimdall/v1/node/+/reading
   publish server heimdall/v1/node/node-01/reading forged
@@ -191,6 +94,7 @@ test_server_cannot_publish_readings() {
   assert_output "heimdall/v1/node/node-01/reading genuine"
 }
 
+# The drone laptop cannot publish a reading, so it cannot forge one.
 test_drone_laptop_cannot_publish_readings() {
   subscribe server srv-tello-forge heimdall/v1/node/+/reading
   publish tello-01 heimdall/v1/node/node-01/reading forged
@@ -201,12 +105,14 @@ test_drone_laptop_cannot_publish_readings() {
 
 # ---- Logins and transport the broker must refuse ----
 
+# A login with the wrong password is refused.
 test_wrong_password_is_refused() {
   publish intruder heimdall/v1/node/node-01/ack nope
   assert_failed
   assert_output_has "not authori"
 }
 
+# A client with no login at all is refused.
 test_login_without_password_is_refused() {
   ran="publish with no login"
   client mosquitto_pub -h mosquitto -p 8883 --cafile /certs/ca.crt \
@@ -216,6 +122,7 @@ test_login_without_password_is_refused() {
   assert_output_has "not authori"
 }
 
+# Nothing listens on the plaintext port 1883.
 test_plaintext_port_1883_is_closed() {
   ran="publish in plaintext on 1883"
   client mosquitto_pub -h mosquitto -p 1883 -u server -P "$SERVER_PW" \
@@ -234,6 +141,7 @@ test_plaintext_port_1883_is_closed() {
   fi
 }
 
+# The TLS port refuses a client that does not speak TLS.
 test_port_8883_refuses_plaintext() {
   ran="publish in plaintext on 8883"
   client mosquitto_pub -h mosquitto -p 8883 -u server -P "$SERVER_PW" \
@@ -242,36 +150,94 @@ test_port_8883_refuses_plaintext() {
   assert_failed
 }
 
+# Starts the broker once as a second, throwaway project, so the running test
+# broker is not touched, with the given env file and certificate folder. Its
+# exit code goes in $status and its output in the file $OUT. A broker that
+# should have been refused but is still running after 30 s is stopped and
+# counts as exit 0, so the test fails rather than hangs.
+start_bad_broker() {
+  local pid waited=0
+  compose_as heimdall-test-bad "$1" "$2" run --rm mosquitto > "$OUT" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 30 ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2> /dev/null; then
+    status=0
+    docker ps -q --filter label=com.docker.compose.project=heimdall-test-bad | xargs docker rm -f > /dev/null 2>&1
+  else
+    wait "$pid"
+    status=$?
+  fi
+  wait "$pid" 2> /dev/null
+  compose_as heimdall-test-bad "$1" "$2" down -v > /dev/null 2>&1
+}
+
+# The .env.example placeholder is never accepted as a password.
 test_placeholder_password_stops_the_broker_at_start() {
-  # A second, throwaway project, so the running test broker is not touched.
   local bad_env="$TEST_ROOT/bad.env"
   write_env_file change-me "$bad_env"
   ran="start with MQTT_PASSWORD=change-me"
-  docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" \
-    run --rm mosquitto > "$OUT" 2>&1
-  status=$?
-  docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" down -v > /dev/null 2>&1
+  start_bad_broker "$bad_env" "$CERTS"
   assert_failed
   assert_output_has "MQTT_PASSWORD"
 }
 
+# A password with a $ is refused. Compose reads $ in .env as the start of a
+# variable and the server does not, so the two would disagree on the password;
+# $$ in .env is how a $ reaches the broker at all.
+test_password_with_a_dollar_sign_stops_the_broker_at_start() {
+  local bad_env="$TEST_ROOT/dollar.env"
+  # A literal $$, for Compose to turn into one $ (SC2016: no expansion meant).
+  # shellcheck disable=SC2016
+  write_env_file 'abc$$def' "$bad_env"
+  ran="start with a \$ in MQTT_PASSWORD"
+  start_bad_broker "$bad_env" "$CERTS"
+  assert_failed
+  assert_output_has "MQTT_PASSWORD"
+}
+
+# Real passwords but an empty certificate folder, as when make-certs.sh was
+# skipped, stops the broker with a message saying what to run.
 test_missing_certificates_stop_the_broker_at_start() {
-  # Real passwords but an empty certificate folder, as when make-certs.sh was skipped.
-  local bad_env="$TEST_ROOT/no-certs.env"
-  write_env_file "$SERVER_PW" "$bad_env"
-  mkdir -p "$TEST_ROOT/empty-certs"
-  printf '%s=%s\n' BROKER_CERTS_DIR "$TEST_ROOT/empty-certs" >> "$bad_env"
+  mkdir -p "$TEST_ROOT/empty/certs"
   ran="start with no certificates"
-  docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" \
-    run --rm mosquitto > "$OUT" 2>&1
-  status=$?
-  docker compose -p heimdall-test-bad -f "$COMPOSE_FILE" --env-file "$bad_env" down -v > /dev/null 2>&1
+  start_bad_broker "$ENV_FILE" "$TEST_ROOT/empty/certs"
   assert_failed
   assert_output_has "make-certs.sh"
 }
 
+# Variables exported in the shell, such as a real .env loaded with set -a,
+# never reach the test broker: Compose lets them override --env-file.
+test_shell_variables_do_not_reach_the_test_broker() {
+  export MQTT_PORT=8883 MQTT_PASSWORD=change-me
+  ran="compose config"
+  compose config > "$OUT" 2>&1
+  status=$?
+  assert_status 0
+  assert_output_has 'published: "18883"'
+  if grep -qF change-me "$OUT"; then
+    echo "  the shell's MQTT_PASSWORD reached the test broker's settings"
+    exit 1
+  fi
+}
+
+# The broker starts without warnings. Mosquitto 2.1 warns that future versions
+# will refuse to load a file, such as acl, that other users can read.
+test_broker_starts_without_warnings() {
+  ran="broker log"
+  compose logs mosquitto | grep -i "warning" > "$OUT"
+  if [ -s "$OUT" ]; then
+    echo "  the broker logged warnings:"
+    sed 's/^/    /' "$OUT"
+    exit 1
+  fi
+}
+
 # ---- Holding readings for an offline server ----
 
+# Readings queued for an offline server survive a broker restart.
 test_queued_readings_survive_a_broker_restart() {
   subscribe server srv-restart heimdall/v1/node/+/reading
   publish node-01 heimdall/v1/node/node-01/reading before-restart-1
@@ -283,6 +249,7 @@ test_queued_readings_survive_a_broker_restart() {
     "heimdall/v1/node/node-01/reading before-restart-2"
 }
 
+# The queue limit holds every reading of a server down for the whole 72 h run.
 test_queue_holds_a_72_hour_outage_of_readings() {
   # One reading every 5 s for 72 h is 72 * 3600 / 5 = 51840 messages, which
   # the broker must be allowed to queue for one offline client.
@@ -294,18 +261,5 @@ test_queue_holds_a_72_hour_outage_of_readings() {
   fi
 }
 
-# ---- Start the test broker, run the tests, always remove the broker ----
-
-trap 'compose down -v > /dev/null 2>&1; rm -rf "$TEST_ROOT"' EXIT
-if ! BROKER_CERTS_DIR="$CERTS" bash "$INFRA_DIR/make-certs.sh" > /dev/null 2>&1; then
-  echo "FAIL test-broker: make-certs.sh failed; run bash infra/tests/test-make-certs.sh"
-  exit 1
-fi
-write_env_file "$SERVER_PW" "$ENV_FILE"
-if ! compose up -d > "$TEST_ROOT/up.out" 2>&1; then
-  echo "FAIL test-broker: docker compose up failed:"
-  sed 's/^/  /' "$TEST_ROOT/up.out"
-  exit 1
-fi
-wait_until_ready
+start_test_broker
 run_all_tests

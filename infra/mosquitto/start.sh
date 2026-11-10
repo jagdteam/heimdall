@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs inside the Mosquitto container each time it starts, before the broker:
 # refuses missing or placeholder passwords, writes the hashed password file
-# from the passwords compose passes in from .env, copies the TLS files where
-# the broker's own user can read them, then starts the broker without the
+# from the passwords compose passes in from .env, copies the access rules and
+# the TLS files where only the broker's own user can read them, then starts the broker without the
 # passwords in its environment. Everything it writes goes to /mosquitto/run,
 # a tmpfs (memory only) mount, so nothing is left on disk when the container stops.
 set -eu
@@ -11,8 +11,12 @@ RUN_DIR=/mosquitto/run
 
 # Stops the container with a message naming the variable unless the given
 # value is a usable password: not empty, not the .env.example placeholder
-# change-me (no default credentials), and without a colon or a line break,
-# which would break the password file's one "name:password" line per login.
+# change-me (no default credentials), without a colon or a line break, which
+# would break the password file's one "name:password" line per login, and
+# without a $. Compose reads a $ in .env as the start of a variable and the
+# server's .env reader does not, so the broker and the server would end up
+# with different passwords. A single $ never arrives here (Compose has already
+# replaced it), so .env.example also asks for letters and digits only.
 require_password() {
   name=$1
   value=$2
@@ -24,6 +28,10 @@ require_password() {
     *:* | *'
 '*)
       echo "start: $name contains a colon or a line break, which the password file cannot hold" >&2
+      exit 1
+      ;;
+    *'$'*)
+      echo "start: $name contains a \$, which Docker Compose and the server read differently; use letters and digits only" >&2
       exit 1
       ;;
   esac
@@ -59,9 +67,12 @@ for file in ca.crt broker.crt broker.key; do
   fi
 done
 
-# The certificates arrive read-only and owned by the host user, whom the
-# broker's own user (mosquitto) may not be able to read as; copies it owns fix that.
-cp /certs/ca.crt /certs/broker.crt /certs/broker.key "$RUN_DIR/"
+# The access rules and certificates arrive read-only, owned by the host user
+# and often readable by everyone. Copies that only the broker's own user
+# (mosquitto) can read fix both; Mosquitto 2.1 warns that later versions will
+# refuse to load an access rules file other users can read.
+cp /acl /certs/ca.crt /certs/broker.crt /certs/broker.key "$RUN_DIR/"
+chmod 600 "$RUN_DIR"/*
 chown mosquitto:mosquitto "$RUN_DIR"/*
 
 # The broker never needs the plain passwords again.
