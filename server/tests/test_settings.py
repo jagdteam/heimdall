@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from heimdall_server.__main__ import load_settings
 from heimdall_server.settings import Settings, SettingsError
 
 BASE_DIR = Path("/repo")
@@ -20,7 +21,6 @@ def valid_env(**changes: str) -> dict[str, str]:
     env = {
         "MQTT_HOST": "localhost",
         "MQTT_PORT": "8883",
-        "MQTT_USERNAME": "server",
         "MQTT_PASSWORD": TEST_PASSWORD,
         "MQTT_CA_FILE": "infra/certs/ca.crt",
     }
@@ -29,24 +29,26 @@ def valid_env(**changes: str) -> dict[str, str]:
 
 
 def test_reads_every_setting():
+    """Each key in .env lands in its setting, the port as a number."""
     settings = Settings.from_env(valid_env(MQTT_CA_FILE="/etc/heimdall/ca.crt"), BASE_DIR)
     assert settings.mqtt_host == "localhost"
     assert settings.mqtt_port == 8883
-    assert settings.mqtt_username == "server"
     assert settings.mqtt_password == TEST_PASSWORD
     assert settings.ca_file == Path("/etc/heimdall/ca.crt")
 
 
 def test_relative_ca_file_is_resolved_from_the_env_files_folder():
+    """A relative MQTT_CA_FILE is taken from the .env file's folder, not the current one."""
     settings = Settings.from_env(valid_env(), BASE_DIR)
     assert settings.ca_file == Path("/repo/infra/certs/ca.crt")
 
 
-ALL_KEYS = ["MQTT_HOST", "MQTT_PORT", "MQTT_USERNAME", "MQTT_PASSWORD", "MQTT_CA_FILE"]
+ALL_KEYS = ["MQTT_HOST", "MQTT_PORT", "MQTT_PASSWORD", "MQTT_CA_FILE"]
 
 
 @pytest.mark.parametrize("key", ALL_KEYS)
 def test_missing_or_empty_setting_is_refused_by_name(key):
+    """A key that is missing or empty is refused with an error naming it."""
     env = valid_env()
     del env[key]
     with pytest.raises(SettingsError, match=key):
@@ -59,22 +61,50 @@ def test_missing_or_empty_setting_is_refused_by_name(key):
     ("key", "placeholder"),
     [
         ("MQTT_HOST", "<your-broker-hostname>"),
-        ("MQTT_USERNAME", "<your-mqtt-username>"),
         ("MQTT_PASSWORD", "change-me"),
     ],
 )
 def test_placeholder_from_env_example_is_refused_by_name(key, placeholder):
+    """A value left as its .env.example placeholder is refused with an error naming the key."""
     with pytest.raises(SettingsError, match=key):
         Settings.from_env(valid_env(**{key: placeholder}), BASE_DIR)
 
 
-@pytest.mark.parametrize("port", ["eighty", "0", "65536"])
+# "²" and "٨٨٨٣" (Arabic-Indic digits) are digits to Python's isdigit(), but
+# not plain ASCII numbers, so they must be refused like any other non-number.
+@pytest.mark.parametrize("port", ["eighty", "0", "65536", "²", "٨٨٨٣"])
 def test_port_must_be_a_number_from_1_to_65535(port):
+    """MQTT_PORT is refused, with a SettingsError, unless it is a whole number from 1 to 65535."""
     with pytest.raises(SettingsError, match="MQTT_PORT"):
         Settings.from_env(valid_env(MQTT_PORT=port), BASE_DIR)
 
 
 def test_password_never_shows_when_settings_are_printed():
+    """Printing or logging the settings never shows the password."""
     settings = Settings.from_env(valid_env(), BASE_DIR)
     assert TEST_PASSWORD not in repr(settings)
     assert TEST_PASSWORD not in str(settings)
+
+
+def test_password_with_a_dollar_sign_is_refused():
+    """A $ in MQTT_PASSWORD is refused: Docker Compose reads it as the start of
+    a variable when it hands the password to the broker, so the broker and the
+    server would end up with different passwords."""
+    with pytest.raises(SettingsError, match=r"MQTT_PASSWORD.*\$"):
+        Settings.from_env(valid_env(MQTT_PASSWORD=TEST_PASSWORD + "$x"), BASE_DIR)
+
+
+def test_env_file_values_are_read_as_written(tmp_path, monkeypatch):
+    """The .env file is read without filling in ${...}, so the server sees the
+    password exactly as written there and refuses one with a $ in it."""
+    for key in ALL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "MQTT_HOST=localhost\n"
+        "MQTT_PORT=8883\n"
+        f"MQTT_PASSWORD={TEST_PASSWORD}${{HOME}}\n"
+        "MQTT_CA_FILE=ca.crt\n"
+    )
+    with pytest.raises(SettingsError, match="MQTT_PASSWORD"):
+        load_settings(env_file)
