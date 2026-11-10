@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFakeTello, type FakeTello } from "@gjallarhorn/fake-tello";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import type { UdpTransport } from "@gjallarhorn/tello-core";
-import { FlightController, type DroneTarget } from "../src/main/controller";
+import { FlightController, type DroneEndpoint } from "../src/main/controller";
 import { viewModel } from "../src/renderer/view-model";
 
 const STATE_PORT = 18996;
@@ -30,13 +30,13 @@ describe("airborne invariant: Emergency always, a way to land within a few secon
     fake = await startFakeTello({
       host: "127.0.0.1",
       commandPort: 0,
-      stateTargetPort: STATE_PORT,
+      stateSendPort: STATE_PORT,
       stateIntervalMs: 50,
       takeoffDelayMs: 700,
       landDelayMs: 200,
       realBusy: true,
     });
-    const target = (mode: "pretend" | "real"): DroneTarget => ({
+    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
       mode,
       droneIp: "127.0.0.1",
       commandPort: fake.port,
@@ -45,7 +45,7 @@ describe("airborne invariant: Emergency always, a way to land within a few secon
     });
     ctl = new FlightController(
       {
-        targets: { pretend: target("pretend"), real: target("real") },
+        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
         initialMode: "pretend",
         createTransport: async () => {
           const inner = await createNodeUdpTransport({

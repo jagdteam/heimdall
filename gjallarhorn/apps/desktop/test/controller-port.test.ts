@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UdpTransport } from "@gjallarhorn/tello-core";
-import { FlightController, type DroneMode, type DroneTarget } from "../src/main/controller";
+import { FlightController, type DroneMode, type DroneEndpoint } from "../src/main/controller";
 
 const STATE = 10;
 const NO_REPLY_HINT =
@@ -8,7 +8,7 @@ const NO_REPLY_HINT =
 const GENERIC_HINT =
   "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
 
-const target = (mode: DroneMode): DroneTarget => ({
+const endpoint = (mode: DroneMode): DroneEndpoint => ({
   mode,
   droneIp: "1.2.3.4",
   commandPort: 9,
@@ -45,7 +45,7 @@ describe("FlightController reconnect hints", () => {
 
   function make(mode: DroneMode, createTransport: () => Promise<UdpTransport>) {
     return new FlightController(
-      { targets: { pretend: target("pretend"), real: target("real") }, initialMode: mode, createTransport },
+      { endpoints: { pretend: endpoint("pretend"), real: endpoint("real") }, initialMode: mode, createTransport },
       () => {},
     );
   }

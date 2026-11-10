@@ -88,7 +88,7 @@ export class TelloSession {
     this.unsubState = transport.onMessage(statePort, (data) => {
       const st = parseState(data);
       this.lastState = st;
-      this.trackMotorTime(st);
+      this.countMotorTime(st);
       this.emit("state", st);
       this.linkMonitor.heartbeat();
       this.checkStuckTakeoff();
@@ -190,7 +190,7 @@ export class TelloSession {
     const epoch = this.epoch;
     this.takeoffStartedAt = Date.now();
     this.takeoffReleased = false;
-    this.resetMotorTracking();
+    this.resetMotorCounting();
     this.setBase("takingoff");
     const r = await this.enqueue(takeoff());
     if (epoch !== this.epoch) return r;
@@ -357,7 +357,7 @@ export class TelloSession {
   }
 
   private enterFlying(): void {
-    this.resetMotorTracking();
+    this.resetMotorCounting();
     this.armEpoch++;
     this.setBase("flying");
     this.rcLoop.start();
@@ -389,14 +389,14 @@ export class TelloSession {
     }
   }
 
-  private resetMotorTracking(): void {
+  private resetMotorCounting(): void {
     this.motorTime = null;
     this.motorTimeChangedAt = Date.now();
     this.motorPackets = 0;
   }
 
   /** Follow the state `time` field (motor-on seconds): when it last changed and how many packets since. */
-  private trackMotorTime(st: TelloState): void {
+  private countMotorTime(st: TelloState): void {
     const time = st.time;
     if (typeof time !== "number") return;
     this.motorPackets++;
@@ -429,7 +429,7 @@ export class TelloSession {
     } else {
       this.queue.cancelInFlight();
     }
-    this.resetMotorTracking();
+    this.resetMotorCounting();
     this.setBase("sdk");
     this.emit("motorsStopped", { reason });
   }

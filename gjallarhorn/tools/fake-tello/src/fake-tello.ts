@@ -7,7 +7,7 @@ export interface FakeTelloOptions {
   /** Default 8889; 0 = any free port. */
   commandPort?: number;
   /** Client port state is sent to; default 8890. */
-  stateTargetPort?: number;
+  stateSendPort?: number;
   /** Default 100. */
   stateIntervalMs?: number;
   /** Default 1500. */
@@ -32,7 +32,7 @@ export interface FakeTelloOptions {
   /** Raw H.264 Annex-B file replayed (looped) after "streamon". No video if unset. */
   videoFile?: string;
   /** Client port video datagrams go to; default 11111. */
-  videoTargetPort?: number;
+  videoSendPort?: number;
   /** Access units sent per second; default 30. */
   videoFps?: number;
 }
@@ -92,7 +92,7 @@ function splitFrames(data: Uint8Array): Uint8Array[] {
 
 export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeTello> {
   const host = opts.host ?? "127.0.0.1";
-  const stateTargetPort = opts.stateTargetPort ?? 8890;
+  const stateSendPort = opts.stateSendPort ?? 8890;
   const stateIntervalMs = opts.stateIntervalMs ?? 100;
   const takeoffDelayMs = opts.takeoffDelayMs ?? 1500;
   const landDelayMs = opts.landDelayMs ?? 1500;
@@ -100,7 +100,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
   const realBusy = opts.realBusy ?? true;
   const emergencyReply = opts.emergencyReply ?? false;
   const landReply = opts.landReply ?? true;
-  const videoTargetPort = opts.videoTargetPort ?? 11111;
+  const videoSendPort = opts.videoSendPort ?? 11111;
   const videoFps = opts.videoFps ?? 30;
   const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
 
@@ -140,7 +140,7 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
       const frame = videoFrames[videoIndex]!;
       videoIndex = (videoIndex + 1) % videoFrames.length;
       for (let off = 0; off < frame.length; off += VIDEO_DATAGRAM) {
-        sock.send(frame.subarray(off, Math.min(off + VIDEO_DATAGRAM, frame.length)), videoTargetPort, address);
+        sock.send(frame.subarray(off, Math.min(off + VIDEO_DATAGRAM, frame.length)), videoSendPort, address);
       }
     }, 1000 / videoFps);
   };
@@ -174,11 +174,11 @@ export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeT
     stateAddress = address;
     if (stateTimer) return;
     stateTimer = setInterval(() => {
-      if (stateEnabled && !closed) sock.send(stateText(), stateTargetPort, stateAddress);
+      if (stateEnabled && !closed) sock.send(stateText(), stateSendPort, stateAddress);
     }, stateIntervalMs);
   };
 
-  /** Run a delayed action; the drone is busy until it fires. */
+  /** Run a delayed action; the drone is busy until it runs. */
   const later = (ms: number, act: () => void) => {
     pending = setTimeout(() => {
       pending = undefined;

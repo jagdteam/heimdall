@@ -40,7 +40,7 @@ describe("fake-tello", () => {
   async function setup(extra: { realBusy?: boolean; emergencyReply?: boolean } = {}) {
     const state = await bind();
     const cmd = await bind();
-    fake = await startFakeTello({ commandPort: 0, stateTargetPort: state.address().port, ...delays, ...extra });
+    fake = await startFakeTello({ commandPort: 0, stateSendPort: state.address().port, ...delays, ...extra });
     c = new Client(cmd, state, fake);
   }
   afterEach(async () => {
@@ -267,10 +267,10 @@ describe("fake-tello video", () => {
     cmd.on("message", (m) => replies.push(m.toString("ascii")));
     fake = await startFakeTello({
       commandPort: 0,
-      stateTargetPort: video.address().port + 1,
+      stateSendPort: video.address().port + 1,
       stateIntervalMs: 1000,
       videoFile: clipPath,
-      videoTargetPort: video.address().port,
+      videoSendPort: video.address().port,
       videoFps: 60,
     });
   }

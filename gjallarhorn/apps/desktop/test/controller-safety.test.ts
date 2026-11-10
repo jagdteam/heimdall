@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFakeTello, type FakeTello } from "@gjallarhorn/fake-tello";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import type { UdpTransport } from "@gjallarhorn/tello-core";
-import { FlightController, type DroneMode, type DroneTarget } from "../src/main/controller";
+import { FlightController, type DroneMode, type DroneEndpoint } from "../src/main/controller";
 
 const STATE_PORT = 18993;
 
@@ -15,12 +15,12 @@ describe("FlightController landing before close and telemetry hint", () => {
       emergencyReply: true,
       host: "127.0.0.1",
       commandPort: 0,
-      stateTargetPort: STATE_PORT,
+      stateSendPort: STATE_PORT,
       takeoffDelayMs: 50,
       landDelayMs: 100,
       moveDelayMs: 50,
     });
-    const target = (m: DroneMode): DroneTarget => ({
+    const endpoint = (m: DroneMode): DroneEndpoint => ({
       mode: m,
       droneIp: "127.0.0.1",
       commandPort: fake.port,
@@ -29,7 +29,7 @@ describe("FlightController landing before close and telemetry hint", () => {
     });
     ctl = new FlightController(
       {
-        targets: { pretend: target("pretend"), real: target("real") },
+        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
         initialMode: mode,
         createTransport: () =>
           createNodeUdpTransport({
@@ -148,7 +148,7 @@ describe("FlightController landing before close and telemetry hint", () => {
 });
 
 describe("FlightController transport errors and cancelled connects", () => {
-  const target = (mode: DroneMode, ip = "192.168.10.1"): DroneTarget => ({
+  const endpoint = (mode: DroneMode, ip = "192.168.10.1"): DroneEndpoint => ({
     mode,
     droneIp: ip,
     commandPort: 9,
@@ -157,26 +157,26 @@ describe("FlightController transport errors and cancelled connects", () => {
   });
 
   function double() {
-    let fire: (e: Error) => void = () => {};
+    let emit: (e: Error) => void = () => {};
     const t: UdpTransport & { onError(h: (e: Error) => void): () => void; closed: number } = {
       closed: 0,
       send: async () => {},
       onMessage: () => () => {},
       onError(h) {
-        fire = h;
+        emit = h;
         return () => {};
       },
       close: async () => {
         t.closed++;
       },
     };
-    return { t, fire: (e: Error) => fire(e) };
+    return { t, emit: (e: Error) => emit(e) };
   }
 
   function make(createTransport: () => Promise<UdpTransport>, realIp = "192.168.10.1") {
     return new FlightController(
       {
-        targets: { pretend: target("pretend", "127.0.0.1"), real: target("real", realIp) },
+        endpoints: { pretend: endpoint("pretend", "127.0.0.1"), real: endpoint("real", realIp) },
         initialMode: "real",
         createTransport,
       },
@@ -194,7 +194,7 @@ describe("FlightController transport errors and cancelled connects", () => {
     const ctl = make(async () => d.t);
     const p = ctl.connect();
     await vi.advanceTimersByTimeAsync(0);
-    d.fire(Object.assign(new Error("bind EADDRINUSE 0.0.0.0:8890"), { code: "EADDRINUSE" }));
+    d.emit(Object.assign(new Error("bind EADDRINUSE 0.0.0.0:8890"), { code: "EADDRINUSE" }));
     const s = ctl.snapshot();
     expect(s.log[0]?.text).toBe("Network error: bind EADDRINUSE 0.0.0.0:8890");
     expect(s.hint).toBe(
@@ -212,7 +212,7 @@ describe("FlightController transport errors and cancelled connects", () => {
     const ctl = make(async () => d.t);
     const p = ctl.connect();
     await vi.advanceTimersByTimeAsync(0);
-    d.fire(new Error("boom"));
+    d.emit(new Error("boom"));
     expect(ctl.snapshot().hint).toBe("Network error: boom");
     expect(ctl.snapshot().log[0]?.text).toBe("Network error: boom");
     await vi.advanceTimersByTimeAsync(8000);

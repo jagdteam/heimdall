@@ -5,7 +5,7 @@ import {
   holdButtonKeyDown,
   inputActive,
   onHoldButtonDown,
-  padHoldFires,
+  padHoldConfirms,
   showUnfocusedBanner,
 } from "../src/renderer/input-gate";
 
@@ -38,26 +38,26 @@ describe("R3: focus gate", () => {
   });
 });
 
-describe("R4: pad hold re-check at fire time", () => {
+describe("R4: pad hold re-check at confirm time", () => {
   const chosen = { index: 0, id: "Xbox" };
-  it("fires when the chosen pad still holds every button and the view model allows it", () => {
+  it("confirms when the chosen pad still holds every button and the view model allows it", () => {
     expect(
-      padHoldFires({ pads: [pad(0, "Xbox", [false, false, false, false, true, true])], chosen, buttons: [4, 5], allowed: true }),
+      padHoldConfirms({ pads: [pad(0, "Xbox", [false, false, false, false, true, true])], chosen, buttons: [4, 5], allowed: true }),
     ).toBe(true);
   });
-  it("does not fire when a button was released", () => {
+  it("does not confirm when a button was released", () => {
     expect(
-      padHoldFires({ pads: [pad(0, "Xbox", [false, false, false, false, true, false])], chosen, buttons: [4, 5], allowed: true }),
+      padHoldConfirms({ pads: [pad(0, "Xbox", [false, false, false, false, true, false])], chosen, buttons: [4, 5], allowed: true }),
     ).toBe(false);
   });
-  it("does not fire when the view model no longer allows it", () => {
-    expect(padHoldFires({ pads: [pad(0, "Xbox", [true])], chosen, buttons: [0], allowed: false })).toBe(false);
+  it("does not confirm when the view model no longer allows it", () => {
+    expect(padHoldConfirms({ pads: [pad(0, "Xbox", [true])], chosen, buttons: [0], allowed: false })).toBe(false);
   });
-  it("does not fire when the pad is gone, disconnected, replaced or nothing is chosen", () => {
-    expect(padHoldFires({ pads: [null], chosen, buttons: [0], allowed: true })).toBe(false);
-    expect(padHoldFires({ pads: [pad(0, "Xbox", [true], false)], chosen, buttons: [0], allowed: true })).toBe(false);
-    expect(padHoldFires({ pads: [pad(0, "Other", [true])], chosen, buttons: [0], allowed: true })).toBe(false);
-    expect(padHoldFires({ pads: [pad(0, "Xbox", [true])], chosen: null, buttons: [0], allowed: true })).toBe(false);
+  it("does not confirm when the pad is gone, disconnected, replaced or nothing is chosen", () => {
+    expect(padHoldConfirms({ pads: [null], chosen, buttons: [0], allowed: true })).toBe(false);
+    expect(padHoldConfirms({ pads: [pad(0, "Xbox", [true], false)], chosen, buttons: [0], allowed: true })).toBe(false);
+    expect(padHoldConfirms({ pads: [pad(0, "Other", [true])], chosen, buttons: [0], allowed: true })).toBe(false);
+    expect(padHoldConfirms({ pads: [pad(0, "Xbox", [true])], chosen: null, buttons: [0], allowed: true })).toBe(false);
   });
 });
 

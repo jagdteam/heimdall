@@ -47,7 +47,7 @@ export function onVmChange(vm: ViewModelLike, d: InputDeps): void {
   if (!vm.emergencyEnabled && d.hold.holding) d.hold.end();
 }
 
-/** HoldToFire's onFire re-checks this so a stale hold never fires. */
-export function shouldFire(vm: ViewModelLike): boolean {
+/** HoldToConfirm's onConfirm re-checks this so a stale hold never confirms. */
+export function shouldConfirm(vm: ViewModelLike): boolean {
   return vm.emergencyEnabled;
 }

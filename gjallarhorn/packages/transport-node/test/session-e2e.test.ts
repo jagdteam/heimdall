@@ -13,7 +13,7 @@ describe("TelloSession over real UDP against fake-tello", () => {
     fake = await startFakeTello({
       host: "127.0.0.1",
       commandPort: 0,
-      stateTargetPort: STATE_PORT,
+      stateSendPort: STATE_PORT,
       takeoffDelayMs: 100,
       landDelayMs: 100,
       moveDelayMs: 50,

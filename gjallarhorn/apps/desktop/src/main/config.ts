@@ -1,10 +1,10 @@
-import type { DroneMode, DroneTarget } from "./controller";
+import type { DroneMode, DroneEndpoint } from "./controller";
 
-/** Builds the real and pretend drone targets from environment variables. */
-export function buildTargets(
+/** Builds the real and pretend drone endpoints from environment variables. */
+export function buildEndpoints(
   env: Record<string, string | undefined>,
   warn: (msg: string) => void = console.warn,
-): Record<DroneMode, DroneTarget> {
+): Record<DroneMode, DroneEndpoint> {
   return {
     real: {
       mode: "real",

@@ -121,11 +121,11 @@ describe("CommandQueue", () => {
 
   it("land cancels in-flight and waiting non-priority commands", async () => {
     const results: CommandResult[] = [];
-    const track = (p: Promise<CommandResult>) => void p.then((r) => results.push(r));
-    track(q.enqueue(c.forward(100)));
+    const collect = (p: Promise<CommandResult>) => void p.then((r) => results.push(r));
+    collect(q.enqueue(c.forward(100)));
     await flush();
-    track(q.enqueue(c.left(30)));
-    track(q.enqueue(c.right(30)));
+    collect(q.enqueue(c.left(30)));
+    collect(q.enqueue(c.right(30)));
     const land = q.enqueue(c.land());
     await flush();
     expect(results).toEqual([

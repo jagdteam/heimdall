@@ -32,7 +32,7 @@ export interface ViewModel {
   wifiText: string;
   wifiTone: StageTone;
   showJoinWifi: boolean;
-  /** 0..1 of the 0 to 200 cm height track. */
+  /** 0..1 of the 0 to 200 cm height rail. */
   heightPct: number;
 }
 

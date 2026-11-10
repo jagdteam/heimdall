@@ -20,7 +20,7 @@ describe("FlightController landing without a land reply", () => {
     fake = await startFakeTello({
       host: "127.0.0.1",
       commandPort: 0,
-      stateTargetPort: STATE_PORT,
+      stateSendPort: STATE_PORT,
       stateIntervalMs: 20,
       takeoffDelayMs: 50,
       landDelayMs: 100,
@@ -28,7 +28,7 @@ describe("FlightController landing without a land reply", () => {
     });
     ctl = new FlightController(
       {
-        targets: {
+        endpoints: {
           pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
           real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         },

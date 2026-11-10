@@ -2,14 +2,14 @@ import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import { FlightController, type Snapshot } from "./controller";
-import { buildTargets, isTrustedUrl } from "./config";
+import { buildEndpoints, isTrustedUrl } from "./config";
 import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
 import { isSticks, isUiAction, isUiSource } from "./flight-types";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
 const env = process.env;
-const targets = buildTargets(env);
+const endpoints = buildEndpoints(env);
 
 // Keep the renderer's timers and input loop running at full speed when the window is hidden,
 // covered or in the background: the stick loop must keep sending neutral.
@@ -32,7 +32,7 @@ const recorder = new FlightRecorder({ dir: logDir });
 
 const controller = new FlightController(
   {
-    targets,
+    endpoints,
     recorder,
     appVersion: app.getVersion(),
     onSessionEnd: (path) => {

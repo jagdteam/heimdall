@@ -39,7 +39,7 @@ async function harness(o: { takeoffDelayMs?: number } = {}): Promise<H> {
     emergencyReply: true,
     host: "127.0.0.1",
     commandPort: 0,
-    stateTargetPort: STATE_PORT,
+    stateSendPort: STATE_PORT,
     stateIntervalMs: 50,
     takeoffDelayMs: o.takeoffDelayMs ?? 100,
     landDelayMs: 100,
@@ -47,7 +47,7 @@ async function harness(o: { takeoffDelayMs?: number } = {}): Promise<H> {
   const h = { fake, dir, ended: [], transports: 0, closes: 0, localPorts: [], dropCommand: false } as unknown as H;
   h.ctl = new FlightController(
     {
-      targets: {
+      endpoints: {
         pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
       },

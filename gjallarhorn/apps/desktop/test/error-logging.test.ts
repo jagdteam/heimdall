@@ -27,10 +27,10 @@ afterEach(() => {
 
 describe("controller log lines in the flight log", () => {
   it("records error lines with level error and others with level info", async () => {
-    const fake = await startFakeTello({ host: "127.0.0.1", commandPort: 0, stateTargetPort: STATE_PORT, stateIntervalMs: 50 });
+    const fake = await startFakeTello({ host: "127.0.0.1", commandPort: 0, stateSendPort: STATE_PORT, stateIntervalMs: 50 });
     const ctl = new FlightController(
       {
-        targets: {
+        endpoints: {
           pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
           real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         },

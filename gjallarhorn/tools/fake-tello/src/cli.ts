@@ -22,17 +22,17 @@ function strFlag(name: string): string | undefined {
   return v;
 }
 
-const stateTargetPort = flag("--state-port") ?? 8890;
+const stateSendPort = flag("--state-port") ?? 8890;
 const videoFile = strFlag("--video");
-const videoTargetPort = flag("--video-port") ?? 11111;
+const videoSendPort = flag("--video-port") ?? 11111;
 const fake = await startFakeTello({
   commandPort: flag("--port"),
-  stateTargetPort,
+  stateSendPort,
   videoFile,
-  videoTargetPort,
+  videoSendPort,
 });
-console.log(`fake-tello listening on 127.0.0.1:${fake.port}, state to port ${stateTargetPort}`);
-if (videoFile) console.log(`video ${videoFile} to port ${videoTargetPort} after streamon`);
+console.log(`fake-tello listening on 127.0.0.1:${fake.port}, state to port ${stateSendPort}`);
+if (videoFile) console.log(`video ${videoFile} to port ${videoSendPort} after streamon`);
 
 let seen = 0;
 const log = setInterval(() => {

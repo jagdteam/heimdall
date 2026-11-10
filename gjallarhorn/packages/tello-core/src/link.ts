@@ -8,7 +8,7 @@ export interface LinkMonitorOptions {
   checkIntervalMs?: number;
 }
 
-/** Tracks link health from the arrival times of state packets. */
+/** Watches link health from the arrival times of state packets. */
 export class LinkMonitor {
   private readonly degradedMs: number;
   private readonly lostMs: number;

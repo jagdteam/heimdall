@@ -6,7 +6,7 @@ import {
   onPointerDown,
   onPointerEnd,
   onVmChange,
-  shouldFire,
+  shouldConfirm,
   type InputDeps,
 } from "../src/renderer/flight-input";
 
@@ -99,8 +99,8 @@ describe("flight-input vm changes", () => {
     expect(b.hold.end).not.toHaveBeenCalled();
   });
 
-  it("shouldFire re-checks emergencyEnabled", () => {
-    expect(shouldFire(on)).toBe(true);
-    expect(shouldFire(off)).toBe(false);
+  it("shouldConfirm re-checks emergencyEnabled", () => {
+    expect(shouldConfirm(on)).toBe(true);
+    expect(shouldConfirm(off)).toBe(false);
   });
 });

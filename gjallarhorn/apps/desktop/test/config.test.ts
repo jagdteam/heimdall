@@ -1,28 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildTargets, isTrustedUrl, parsePort } from "../src/main/config";
+import { buildEndpoints, isTrustedUrl, parsePort } from "../src/main/config";
 
-describe("buildTargets local command port", () => {
+describe("buildEndpoints local command port", () => {
   it("real defaults to 8889 and pretend uses 0", () => {
-    const t = buildTargets({});
+    const t = buildEndpoints({});
     expect(t.real.localCommandPort).toBe(8889);
     expect(t.pretend.localCommandPort).toBe(0);
   });
 
   it("real takes GJALLARHORN_LOCAL_COMMAND_PORT; pretend stays 0", () => {
-    const t = buildTargets({ GJALLARHORN_LOCAL_COMMAND_PORT: "28889" });
+    const t = buildEndpoints({ GJALLARHORN_LOCAL_COMMAND_PORT: "28889" });
     expect(t.real.localCommandPort).toBe(28889);
     expect(t.pretend.localCommandPort).toBe(0);
   });
 
   it("an invalid value falls back to 8889 with a warning", () => {
     const warn = vi.fn();
-    const t = buildTargets({ GJALLARHORN_LOCAL_COMMAND_PORT: "abc" }, warn);
+    const t = buildEndpoints({ GJALLARHORN_LOCAL_COMMAND_PORT: "abc" }, warn);
     expect(t.real.localCommandPort).toBe(8889);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the other target fields", () => {
-    const t = buildTargets({ GJALLARHORN_DRONE_IP: "10.0.0.5" });
+  it("keeps the other endpoint fields", () => {
+    const t = buildEndpoints({ GJALLARHORN_DRONE_IP: "10.0.0.5" });
     expect(t.real).toMatchObject({ mode: "real", droneIp: "10.0.0.5", commandPort: 8889, statePort: 8890 });
     expect(t.pretend).toMatchObject({ mode: "pretend", droneIp: "127.0.0.1" });
   });

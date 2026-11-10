@@ -19,7 +19,7 @@ export function showUnfocusedBanner(mayBeAirborne: boolean, active: boolean): bo
   return mayBeAirborne && !active;
 }
 
-/** The parts of a Gamepad the fire-time check reads (a real Gamepad fits). */
+/** The parts of a Gamepad the confirm-time check reads (a real Gamepad fits). */
 export interface PadSnapshot {
   index: number;
   id: string;
@@ -28,10 +28,10 @@ export interface PadSnapshot {
 }
 
 /**
- * A pad hold (takeoff, emergency) may fire only if, right now, the chosen pad is still connected
+ * A pad hold (takeoff, emergency) may confirm only if, right now, the chosen pad is still connected
  * and every button of the combination is physically held, and the view model still allows it.
  */
-export function padHoldFires(a: {
+export function padHoldConfirms(a: {
   pads: ReadonlyArray<PadSnapshot | null>;
   chosen: { index: number; id: string } | null;
   buttons: readonly number[];

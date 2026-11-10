@@ -382,7 +382,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-.heightbar .track {
+.heightbar .rail {
   position: relative;
   flex: 1;
   width: 8px;

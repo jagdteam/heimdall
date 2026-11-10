@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "types": ["node"] },
-  "include": ["src/main", "src/preload", "src/renderer/view-model.ts", "src/renderer/hold-to-fire.ts", "src/renderer/flight-input.ts", "test", "electron.vite.config.ts"]
+  "include": ["src/main", "src/preload", "src/renderer/view-model.ts", "src/renderer/hold-to-confirm.ts", "src/renderer/flight-input.ts", "test", "electron.vite.config.ts"]
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../main/controller";
 import type { Sticks } from "@gjallarhorn/tello-core";
-import { HoldToFire, createEmergencyHold } from "./hold-to-fire";
+import { HoldToConfirm, createEmergencyHold } from "./hold-to-confirm";
 import { StickSender } from "./stick-sender";
 import {
   StickArming,
@@ -26,7 +26,7 @@ import {
   onPointerDown,
   onPointerEnd,
   onVmChange,
-  shouldFire,
+  shouldConfirm,
   type InputDeps,
 } from "./flight-input";
 import type { UiAction, UiSource } from "../main/flight-types";
@@ -38,7 +38,7 @@ import {
   holdButtonKeyDown,
   inputActive,
   onHoldButtonDown,
-  padHoldFires,
+  padHoldConfirms,
   showUnfocusedBanner,
 } from "./input-gate";
 
@@ -243,8 +243,8 @@ export function App() {
   const hold = useMemo(
     () =>
       createEmergencyHold({
-        onFire: () => {
-          if (shouldFire(vmRef.current)) {
+        onConfirm: () => {
+          if (shouldConfirm(vmRef.current)) {
             ui("emergency", holdSource.current);
             report("emergency", window.gjallarhorn.emergency());
           }
@@ -257,8 +257,8 @@ export function App() {
 
   const takeoffBtn = useMemo(
     () =>
-      new HoldToFire({
-        onFire: () => {
+      new HoldToConfirm({
+        onConfirm: () => {
           takeoffBtnRef.current?.blur();
           if (vmRef.current.takeoffEnabled) {
             ui("takeoff", "pointer");
@@ -273,8 +273,8 @@ export function App() {
 
   const groundBtn = useMemo(
     () =>
-      new HoldToFire({
-        onFire: () => {
+      new HoldToConfirm({
+        onConfirm: () => {
           groundBtnRef.current?.blur();
           if (vmRef.current.showConfirmGround) {
             ui("confirm-ground", "pointer");
@@ -288,8 +288,8 @@ export function App() {
 
   const resetBtn = useMemo(
     () =>
-      new HoldToFire({
-        onFire: () => {
+      new HoldToConfirm({
+        onConfirm: () => {
           resetBtnRef.current?.blur();
           if (vmRef.current.canReset) {
             ui("reset", "pointer");
@@ -303,8 +303,8 @@ export function App() {
 
   const hopBtn = useMemo(
     () =>
-      new HoldToFire({
-        onFire: () => {
+      new HoldToConfirm({
+        onConfirm: () => {
           hopBtnRef.current?.blur();
           if (vmRef.current.takeoffEnabled) {
             ui("hop", "pointer");
@@ -319,10 +319,10 @@ export function App() {
 
   const padTakeoff = useMemo(
     () =>
-      new HoldToFire({
-        onFire: () => {
+      new HoldToConfirm({
+        onConfirm: () => {
           // re-read the pad: the hold must still be physically true, not just remembered
-          const held = padHoldFires({
+          const held = padHoldConfirms({
             pads: navigator.getGamepads?.() ?? [],
             chosen: chosenPad.current,
             buttons: [0],
@@ -341,12 +341,12 @@ export function App() {
   const padEmergency = useMemo(
     () =>
       createEmergencyHold({
-        onFire: () => {
-          const held = padHoldFires({
+        onConfirm: () => {
+          const held = padHoldConfirms({
             pads: navigator.getGamepads?.() ?? [],
             chosen: chosenPad.current,
             buttons: [4, 5],
-            allowed: shouldFire(vmRef.current),
+            allowed: shouldConfirm(vmRef.current),
           });
           if (held) {
             ui("emergency", "gamepad");
@@ -803,7 +803,7 @@ export function App() {
         <section className="heightbar" aria-label="Height">
           <div className="label">HEIGHT</div>
           <div className="scale">200 cm</div>
-          <div className="track">
+          <div className="rail">
             <span className="tick" style={{ bottom: `${(80 / 200) * 100}%` }}>
               <span className="tick-label">hover</span>
             </span>

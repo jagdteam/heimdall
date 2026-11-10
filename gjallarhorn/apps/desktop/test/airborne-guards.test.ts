@@ -27,7 +27,7 @@ async function harness(): Promise<H> {
   const fake = await startFakeTello({
     host: "127.0.0.1",
     commandPort: 0,
-    stateTargetPort: STATE_PORT,
+    stateSendPort: STATE_PORT,
     stateIntervalMs: 50,
     takeoffDelayMs: 100,
     landDelayMs: 100,
@@ -35,7 +35,7 @@ async function harness(): Promise<H> {
   const h = { fake, dir, closes: 0, dropCommand: false } as unknown as H;
   h.ctl = new FlightController(
     {
-      targets: {
+      endpoints: {
         pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
       },

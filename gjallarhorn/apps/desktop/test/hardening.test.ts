@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UdpTransport } from "@gjallarhorn/tello-core";
 import { startFakeTello, type FakeTello } from "@gjallarhorn/fake-tello";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
-import { FlightController, type DroneTarget } from "../src/main/controller";
+import { FlightController, type DroneEndpoint } from "../src/main/controller";
 import { FlightRecorder } from "../src/main/flight-recorder";
 import { viewModel } from "../src/renderer/view-model";
 
@@ -48,10 +48,10 @@ function scripted() {
 
 function scriptedController() {
   const s = scripted();
-  const target: DroneTarget = { mode: "pretend", droneIp: "127.0.0.1", commandPort: 8889, localCommandPort: 0, statePort: STATE_PORT };
+  const endpoint: DroneEndpoint = { mode: "pretend", droneIp: "127.0.0.1", commandPort: 8889, localCommandPort: 0, statePort: STATE_PORT };
   const ctl = new FlightController(
     {
-      targets: { pretend: target, real: { ...target, mode: "real" } },
+      endpoints: { pretend: endpoint, real: { ...endpoint, mode: "real" } },
       initialMode: "pretend",
       createTransport: async () => s.transport,
       session: { link: { degradedMs: 5000, lostMs: 10000 } },
@@ -154,7 +154,7 @@ async function harness(): Promise<H> {
   const fake = await startFakeTello({
     host: "127.0.0.1",
     commandPort: 0,
-    stateTargetPort: STATE_PORT,
+    stateSendPort: STATE_PORT,
     stateIntervalMs: 50,
     takeoffDelayMs: 100,
     landDelayMs: 100,
@@ -162,7 +162,7 @@ async function harness(): Promise<H> {
   const h = { fake, dir, closes: 0, dropCommand: false, failSend: false, errorHandlers: new Set() } as unknown as H;
   h.ctl = new FlightController(
     {
-      targets: {
+      endpoints: {
         pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
       },

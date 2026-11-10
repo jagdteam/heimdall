@@ -82,14 +82,14 @@ export class RcLoop {
       this.sendNeutral();
       return;
     }
-    this.fire(rc(s.lr, s.fb, s.ud, s.yaw));
+    this.sendRc(rc(s.lr, s.fb, s.ud, s.yaw));
   }
 
   private sendNeutral(): void {
-    this.fire(rc(0, 0, 0, 0));
+    this.sendRc(rc(0, 0, 0, 0));
   }
 
-  private fire(cmd: ReturnType<typeof rc>): void {
+  private sendRc(cmd: ReturnType<typeof rc>): void {
     this.transport.send(this.port, encodeCommand(cmd)).then(
       () => undefined,
       () => {

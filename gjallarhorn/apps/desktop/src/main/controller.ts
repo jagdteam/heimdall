@@ -17,7 +17,7 @@ import { wrapTransport } from "./recording-transport";
 
 export type DroneMode = "pretend" | "real";
 
-export interface DroneTarget {
+export interface DroneEndpoint {
   mode: DroneMode;
   droneIp: string;
   commandPort: number;
@@ -46,7 +46,7 @@ export interface Snapshot {
   hint: string | null;
   /** True while the link is lost: battery and height are the last values we saw. */
   stale: boolean;
-  /** True when the real drone target is not the standard Tello IP. */
+  /** True when the real drone endpoint is not the standard Tello IP. */
   nonStandardIp: boolean;
   /** Loud, persistent failure message for land or emergency; null when clear. */
   alert: string | null;
@@ -67,10 +67,10 @@ export interface Snapshot {
 }
 
 export interface ControllerOptions {
-  targets: Record<DroneMode, DroneTarget>;
+  endpoints: Record<DroneMode, DroneEndpoint>;
   initialMode: DroneMode;
-  createTransport: (t: DroneTarget) => Promise<UdpTransport>;
-  /** Ports come from the target. */
+  createTransport: (t: DroneEndpoint) => Promise<UdpTransport>;
+  /** Ports come from the endpoint. */
   session?: Omit<SessionOptions, "commandPort" | "statePort">;
   /** How long to wait for the first status message after connecting. Default 3000. */
   noStateHintMs?: number;
@@ -192,12 +192,12 @@ export class FlightController {
       battery: this.latest?.bat ?? null,
       heightCm: this.latest?.h ?? null,
       log: [...this.log],
-      droneIp: this.opts.targets[this.mode].droneIp,
+      droneIp: this.opts.endpoints[this.mode].droneIp,
       mode: this.mode,
       wifi: { ...this.wifi },
       hint: this.netHint ?? this.hint ?? this.takeoffHint(),
       stale: this.latest !== null && link === "lost",
-      nonStandardIp: this.opts.targets.real.droneIp !== STANDARD_IP,
+      nonStandardIp: this.opts.endpoints.real.droneIp !== STANDARD_IP,
       alert: this.alert,
       logPath: this.opts.recorder?.path ?? null,
       pending: this.pending.length > 0 ? { ...this.pending[this.pending.length - 1]! } : null,
@@ -366,7 +366,7 @@ export class FlightController {
     if (!t) return { ok: false, reason: "send-failed", reply: "not connected" };
     this.addLog(`${COMMAND_NAMES[text]} (sent directly, no session)`);
     try {
-      await t.send(this.opts.targets[this.mode].commandPort, new TextEncoder().encode(text));
+      await t.send(this.opts.endpoints[this.mode].commandPort, new TextEncoder().encode(text));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.alert =
@@ -533,15 +533,15 @@ export class FlightController {
 
   private async doConnect(): Promise<CommandResult> {
     if (!this.session) {
-      const target = this.opts.targets[this.mode];
+      const endpoint = this.opts.endpoints[this.mode];
       if (!this.transport) {
         let created: UdpTransport;
         try {
-          created = await this.opts.createTransport(target);
+          created = await this.opts.createTransport(endpoint);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
-            this.hint = `Local port ${target.localCommandPort} is busy (another Gjallarhorn, fake-tello or Tello app?). Close it and try again.`;
+            this.hint = `Local port ${endpoint.localCommandPort} is busy (another Gjallarhorn, fake-tello or Tello app?). Close it and try again.`;
           }
           this.addLog(`Connection failed: ${message}`, "error");
           return { ok: false, reason: "send-failed", reply: message };
@@ -550,16 +550,16 @@ export class FlightController {
           await created.close().catch(() => {});
           return { ok: false, reason: "cancelled" };
         }
-        this.transport = this.opts.recorder ? wrapTransport(created, this.opts.recorder, target.commandPort) : created;
+        this.transport = this.opts.recorder ? wrapTransport(created, this.opts.recorder, endpoint.commandPort) : created;
       }
       const transport = this.transport;
       const rec = this.opts.recorder;
       if (rec) {
         rec.start({
           mode: this.mode,
-          droneIp: target.droneIp,
-          commandPort: target.commandPort,
-          statePort: target.statePort,
+          droneIp: endpoint.droneIp,
+          commandPort: endpoint.commandPort,
+          statePort: endpoint.statePort,
           appVersion: this.opts.appVersion ?? "dev",
         });
         this.recording = true;
@@ -567,7 +567,7 @@ export class FlightController {
         this.lastAlert = this.alert;
         if (this.wifi.supported) this.recordWifi();
         this.unsubs.push(
-          transport.onMessage(target.statePort, (data) => {
+          transport.onMessage(endpoint.statePort, (data) => {
             const { extra: _extra, ...fields } = parseState(data);
             rec.record({ type: "state", raw: decodeReply(data), ...fields });
           }),
@@ -580,8 +580,8 @@ export class FlightController {
       this.zeroStates = 0;
       const session = new TelloSession(keepOpen(transport), {
         ...this.opts.session,
-        commandPort: target.commandPort,
-        statePort: target.statePort,
+        commandPort: endpoint.commandPort,
+        statePort: endpoint.statePort,
       });
       this.session = session;
       this.unsubs.push(

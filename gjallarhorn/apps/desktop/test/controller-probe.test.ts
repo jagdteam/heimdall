@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFakeTello, type FakeTello } from "@gjallarhorn/fake-tello";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import type { UdpTransport } from "@gjallarhorn/tello-core";
-import { FlightController, type DroneTarget } from "../src/main/controller";
+import { FlightController, type DroneEndpoint } from "../src/main/controller";
 
 const STATE_PORT = 18984;
 
@@ -15,11 +15,11 @@ describe("FlightController.probe", () => {
     fake = await startFakeTello({
       host: "127.0.0.1",
       commandPort: 0,
-      stateTargetPort: STATE_PORT,
+      stateSendPort: STATE_PORT,
       takeoffDelayMs: 50,
       landDelayMs: 50,
     });
-    const target = (mode: "pretend" | "real"): DroneTarget => ({
+    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
       mode,
       droneIp: "127.0.0.1",
       commandPort: fake.port,
@@ -28,7 +28,7 @@ describe("FlightController.probe", () => {
     });
     ctl = new FlightController(
       {
-        targets: { pretend: target("pretend"), real: target("real") },
+        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
         initialMode: "pretend",
         createTransport: async (): Promise<UdpTransport> => {
           const inner = await createNodeUdpTransport({
@@ -108,7 +108,7 @@ describe("FlightController.probe", () => {
     fake = { close: async () => {} } as unknown as FakeTello;
     ctl = new FlightController(
       {
-        targets: {
+        endpoints: {
           pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: 1, localCommandPort: 0, statePort: STATE_PORT },
           real: { mode: "real", droneIp: "127.0.0.1", commandPort: 1, localCommandPort: 0, statePort: STATE_PORT },
         },

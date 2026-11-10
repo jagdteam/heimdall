@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UdpTransport } from "@gjallarhorn/tello-core";
-import { FlightController, type DroneTarget } from "../src/main/controller";
+import { FlightController, type DroneEndpoint } from "../src/main/controller";
 
 const CMD = 9;
 const STATE = 10;
@@ -40,7 +40,7 @@ describe("FlightController alert", () => {
   const extra: { takeoffLongHintMs?: number } = {};
 
   async function flying() {
-    const target = (mode: "pretend" | "real"): DroneTarget => ({
+    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
       mode,
       droneIp: "127.0.0.1",
       commandPort: CMD,
@@ -49,7 +49,7 @@ describe("FlightController alert", () => {
     });
     ctl = new FlightController(
       {
-        targets: { pretend: target("pretend"), real: target("real") },
+        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
         initialMode: "pretend",
         ...extra,
         createTransport: async () => scripted(fail, silent),

@@ -1,22 +1,22 @@
 const TICK_MS = 16;
 
-export interface HoldToFireOptions {
+export interface HoldToConfirmOptions {
   /** Default 1000. */
   holdMs?: number;
-  onFire: () => void;
+  onConfirm: () => void;
   onProgress?: (p: number) => void;
   onCancel?: () => void;
 }
 
-/** Fires once when begin() has been held for holdMs without end(). */
-export class HoldToFire {
+/** Confirms once when begin() has been held for holdMs without end(). */
+export class HoldToConfirm {
   private readonly holdMs: number;
   private startedAt = 0;
   private tick: ReturnType<typeof setInterval> | undefined;
-  private fireTimer: ReturnType<typeof setTimeout> | undefined;
+  private confirmTimer: ReturnType<typeof setTimeout> | undefined;
   private active = false;
 
-  constructor(private readonly opts: HoldToFireOptions) {
+  constructor(private readonly opts: HoldToConfirmOptions) {
     this.holdMs = opts.holdMs ?? 1000;
   }
 
@@ -32,10 +32,10 @@ export class HoldToFire {
       const p = Math.min(1, (Date.now() - this.startedAt) / this.holdMs);
       this.opts.onProgress?.(p);
     }, TICK_MS);
-    this.fireTimer = setTimeout(() => {
+    this.confirmTimer = setTimeout(() => {
       this.stopTimers();
       this.active = false;
-      this.opts.onFire();
+      this.opts.onConfirm();
       this.opts.onProgress?.(0);
     }, this.holdMs);
   }
@@ -50,9 +50,9 @@ export class HoldToFire {
 
   private stopTimers(): void {
     if (this.tick !== undefined) clearInterval(this.tick);
-    if (this.fireTimer !== undefined) clearTimeout(this.fireTimer);
+    if (this.confirmTimer !== undefined) clearTimeout(this.confirmTimer);
     this.tick = undefined;
-    this.fireTimer = undefined;
+    this.confirmTimer = undefined;
   }
 }
 
@@ -60,6 +60,6 @@ export class HoldToFire {
 export const EMERGENCY_HOLD_MS = 500;
 
 /** The one way to build an Emergency hold: button, Esc and LB+RB all go through it. */
-export function createEmergencyHold(opts: Omit<HoldToFireOptions, "holdMs">): HoldToFire {
-  return new HoldToFire({ ...opts, holdMs: EMERGENCY_HOLD_MS });
+export function createEmergencyHold(opts: Omit<HoldToConfirmOptions, "holdMs">): HoldToConfirm {
+  return new HoldToConfirm({ ...opts, holdMs: EMERGENCY_HOLD_MS });
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HoldToFire } from "../src/renderer/hold-to-fire";
+import { HoldToConfirm } from "../src/renderer/hold-to-confirm";
 
-describe("HoldToFire", () => {
+describe("HoldToConfirm", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -9,25 +9,25 @@ describe("HoldToFire", () => {
     vi.useRealTimers();
   });
 
-  it("fires at 1000 ms, not 999", () => {
-    const onFire = vi.fn();
-    const h = new HoldToFire({ onFire });
+  it("confirms at 1000 ms, not 999", () => {
+    const onConfirm = vi.fn();
+    const h = new HoldToConfirm({ onConfirm });
     h.begin();
     expect(h.holding).toBe(true);
     vi.advanceTimersByTime(999);
-    expect(onFire).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(onFire).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(h.holding).toBe(false);
   });
 
-  it("fires exactly once per hold and resets progress", () => {
-    const onFire = vi.fn();
+  it("confirms exactly once per hold and resets progress", () => {
+    const onConfirm = vi.fn();
     const onProgress = vi.fn();
-    const h = new HoldToFire({ onFire, onProgress });
+    const h = new HoldToConfirm({ onConfirm, onProgress });
     h.begin();
     vi.advanceTimersByTime(3000);
-    expect(onFire).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onProgress).toHaveBeenLastCalledWith(0);
     const mid = onProgress.mock.calls.map((c) => c[0] as number).filter((p) => p > 0);
     expect(mid.length).toBeGreaterThan(0);
@@ -36,7 +36,7 @@ describe("HoldToFire", () => {
 
   it("reports progress rising towards 1", () => {
     const onProgress = vi.fn();
-    const h = new HoldToFire({ onFire: () => {}, onProgress });
+    const h = new HoldToConfirm({ onConfirm: () => {}, onProgress });
     h.begin();
     vi.advanceTimersByTime(500);
     const p = onProgress.mock.calls[onProgress.mock.calls.length - 1]![0] as number;
@@ -44,11 +44,11 @@ describe("HoldToFire", () => {
     expect(p).toBeLessThan(0.6);
   });
 
-  it("cancels on early end and never fires", () => {
-    const onFire = vi.fn();
+  it("cancels on early end and never confirms", () => {
+    const onConfirm = vi.fn();
     const onCancel = vi.fn();
     const onProgress = vi.fn();
-    const h = new HoldToFire({ onFire, onCancel, onProgress });
+    const h = new HoldToConfirm({ onConfirm, onCancel, onProgress });
     h.begin();
     vi.advanceTimersByTime(500);
     h.end();
@@ -56,49 +56,49 @@ describe("HoldToFire", () => {
     expect(onProgress).toHaveBeenLastCalledWith(0);
     expect(h.holding).toBe(false);
     vi.advanceTimersByTime(2000);
-    expect(onFire).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it("ignores end after fire and end when not holding", () => {
-    const onFire = vi.fn();
+  it("ignores end after confirm and end when not holding", () => {
+    const onConfirm = vi.fn();
     const onCancel = vi.fn();
-    const h = new HoldToFire({ onFire, onCancel });
+    const h = new HoldToConfirm({ onConfirm, onCancel });
     h.end();
     h.begin();
     vi.advanceTimersByTime(1000);
     h.end();
     expect(onCancel).not.toHaveBeenCalled();
-    expect(onFire).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it("ignores repeated begin", () => {
-    const onFire = vi.fn();
-    const h = new HoldToFire({ onFire });
+    const onConfirm = vi.fn();
+    const h = new HoldToConfirm({ onConfirm });
     h.begin();
     vi.advanceTimersByTime(600);
     h.begin();
     vi.advanceTimersByTime(400);
-    expect(onFire).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("fires again on a second hold", () => {
-    const onFire = vi.fn();
-    const h = new HoldToFire({ onFire });
+  it("confirms again on a second hold", () => {
+    const onConfirm = vi.fn();
+    const h = new HoldToConfirm({ onConfirm });
     h.begin();
     vi.advanceTimersByTime(1000);
     h.begin();
     vi.advanceTimersByTime(1000);
-    expect(onFire).toHaveBeenCalledTimes(2);
+    expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 
   it("honours a custom holdMs", () => {
-    const onFire = vi.fn();
-    const h = new HoldToFire({ holdMs: 200, onFire });
+    const onConfirm = vi.fn();
+    const h = new HoldToConfirm({ holdMs: 200, onConfirm });
     h.begin();
     vi.advanceTimersByTime(199);
-    expect(onFire).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(onFire).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -110,16 +110,16 @@ describe("emergency hold", () => {
     vi.useRealTimers();
   });
 
-  it("is 0.5 s: fires at 500 ms, not 499", async () => {
-    const { createEmergencyHold, EMERGENCY_HOLD_MS } = await import("../src/renderer/hold-to-fire");
+  it("is 0.5 s: confirms at 500 ms, not 499", async () => {
+    const { createEmergencyHold, EMERGENCY_HOLD_MS } = await import("../src/renderer/hold-to-confirm");
     expect(EMERGENCY_HOLD_MS).toBe(500);
-    const onFire = vi.fn();
-    const h = createEmergencyHold({ onFire });
+    const onConfirm = vi.fn();
+    const h = createEmergencyHold({ onConfirm });
     h.begin();
     vi.advanceTimersByTime(499);
-    expect(onFire).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(onFire).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it("the button, Esc (both share `hold`) and LB+RB (`padEmergency`) all use it; other holds stay 1 s", async () => {

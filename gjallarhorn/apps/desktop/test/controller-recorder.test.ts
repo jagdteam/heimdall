@@ -22,14 +22,14 @@ describe("FlightController flight recording", () => {
     fake = await startFakeTello({
       host: "127.0.0.1",
       commandPort: 0,
-      stateTargetPort: STATE_PORT,
+      stateSendPort: STATE_PORT,
       takeoffDelayMs: 100,
       landDelayMs: 100,
       moveDelayMs: 100,
     });
     ctl = new FlightController(
       {
-        targets: {
+        endpoints: {
           pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
           real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
         },
