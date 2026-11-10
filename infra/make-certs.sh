@@ -12,7 +12,8 @@
 # broker's name on the compose network); give each address the node or the
 # server uses to reach this machine as an extra argument.
 #
-# Writes to infra/certs/ (gitignored), or to $BROKER_CERTS_DIR when set:
+# Always writes to certs/ next to this script, infra/certs/ (gitignored),
+# which is the folder docker-compose.yml mounts into the broker:
 #   ca.crt      the CA certificate; public, given to the node and the server
 #   ca.key      the CA's private key; never leaves this machine
 #   broker.crt  the broker's certificate, signed by the CA
@@ -23,7 +24,7 @@ set -euo pipefail
 # so nothing expires during the 72 h run or the checkoff.
 DAYS=825
 
-out=${BROKER_CERTS_DIR:-"$(cd "$(dirname "$0")" && pwd)/certs"}
+out="$(cd "$(dirname "$0")" && pwd)/certs"
 mkdir -p "$out"
 cd "$out"
 
@@ -31,11 +32,14 @@ cd "$out"
 # readable by others, even for a moment.
 umask 077
 
-# One OpenSSL config file for both certificates, written fresh each run and
-# deleted on exit. A config file, rather than -addext, works the same with
-# OpenSSL 3 (Linux, Git for Windows) and LibreSSL (macOS's built-in openssl).
-config=$(mktemp)
-trap 'rm -f "$config" broker.csr' EXIT
+# One OpenSSL config file per certificate, written fresh each run and deleted
+# on exit. A config file, rather than -addext or -subj, works the same with
+# OpenSSL 3 (Linux, Git for Windows) and LibreSSL (macOS's built-in openssl),
+# and Git for Windows bash cannot rewrite it the way it rewrites a -subj
+# argument that starts with /.
+ca_config=$(mktemp)
+broker_config=$(mktemp)
+trap 'rm -f "$ca_config" "$broker_config" broker.csr' EXIT
 
 # Prints the subjectAltName entries: the fixed names, then one per extra
 # argument, as IP for a dotted number and DNS for anything else.
@@ -53,14 +57,17 @@ alt_names() {
   done
 }
 
+# Prints an OpenSSL config for a certificate whose common name (CN) is the
+# first argument, naming the extra hosts that follow in [alt].
 # ca: may sign certificates and nothing else.
 # broker: may only prove a server's identity, for the names in [alt].
-cat > "$config" <<EOF
+config_for() {
+  cat <<EOF
 [req]
 distinguished_name = dn
 prompt = no
 [dn]
-CN = heimdall broker
+CN = $1
 [ca]
 basicConstraints = critical, CA:TRUE
 keyUsage = critical, keyCertSign, cRLSign
@@ -71,8 +78,12 @@ keyUsage = critical, digitalSignature
 extendedKeyUsage = serverAuth
 subjectAltName = @alt
 [alt]
-$(alt_names "$@")
+$(alt_names "${@:2}")
 EOF
+}
+
+config_for "heimdall local CA" "$@" > "$ca_config"
+config_for "heimdall broker" "$@" > "$broker_config"
 
 # The CA is made once. Replacing it would lock out every node that has the
 # old one built in, so an existing CA is always kept.
@@ -81,17 +92,17 @@ if [ -f ca.crt ] && [ -f ca.key ]; then
 else
   # P-256 keys: the curve the ATECC608A and the ESP32's TLS library both use.
   openssl ecparam -name prime256v1 -genkey -noout -out ca.key
-  openssl req -x509 -new -key ca.key -sha256 -days "$DAYS" -subj "/CN=heimdall local CA" \
-    -config "$config" -extensions ca -out ca.crt
+  openssl req -x509 -new -key ca.key -sha256 -days "$DAYS" \
+    -config "$ca_config" -extensions ca -out ca.crt
   echo "make-certs: made a new CA in $out"
 fi
 
 # A new broker key and certificate every run, so a new address takes effect.
 # A random 16-byte serial number, so no two broker certificates share one.
 openssl ecparam -name prime256v1 -genkey -noout -out broker.key
-openssl req -new -key broker.key -config "$config" -out broker.csr
+openssl req -new -key broker.key -config "$broker_config" -out broker.csr
 openssl x509 -req -in broker.csr -CA ca.crt -CAkey ca.key -set_serial "0x$(openssl rand -hex 16)" \
-  -sha256 -days "$DAYS" -extfile "$config" -extensions broker -out broker.crt
+  -sha256 -days "$DAYS" -extfile "$broker_config" -extensions broker -out broker.crt
 
 # Certificates are public; only the keys stay owner-only.
 chmod 600 ca.key broker.key

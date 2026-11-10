@@ -34,7 +34,7 @@ You need Docker running. From the repo root:
 
    This writes `infra/certs/` (gitignored). `ca.crt` is public: the node and the server need a copy to trust the broker. The `.key` files never leave this machine.
 
-2. In `.env`, set `MQTT_PASSWORD` (the server's login) and `MQTT_NODE_01_PASSWORD` (the node's login) to new random values, one each from `openssl rand -hex 24`. The broker refuses to start while either is empty or `change-me`.
+2. In `.env`, set `MQTT_PASSWORD` (the server's login) and `MQTT_NODE_01_PASSWORD` (the node's login) to new random values, one each from `openssl rand -hex 24`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. The broker refuses to start while either is empty or `change-me`, or holds a `$`.
 
 3. Start the broker and check it is running:
 
@@ -57,4 +57,4 @@ bash infra/tests/test-make-certs.sh
 bash infra/tests/test-broker.sh
 ```
 
-The broker tests start their own broker (project `heimdall-test`, host port 18883) with throwaway certificates and passwords, and remove it when done. They take about 45 s and need Docker running.
+The broker tests start their own broker (project `heimdall-test`, host port 18883) with throwaway certificates and passwords, and remove it when done. Variables exported in your shell, such as a loaded `.env`, never reach it. They take about 45 s and need Docker running.

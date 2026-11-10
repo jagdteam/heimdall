@@ -28,12 +28,13 @@ services:
     volumes:
       - ./mosquitto/start.sh:/start.sh:ro
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-      - ./mosquitto/acl:/mosquitto/config/acl:ro
-      # TLS files from make-certs.sh: infra/certs unless .env sets BROKER_CERTS_DIR.
-      - ${BROKER_CERTS_DIR:-./certs}:/certs:ro
+      # start.sh copies acl and the TLS files to /mosquitto/run before the broker reads them.
+      - ./mosquitto/acl:/acl:ro
+      # TLS files from make-certs.sh, which always writes infra/certs.
+      - ./certs:/certs:ro
       # Saved sessions and queued messages, kept across restarts and upgrades.
       - mosquitto-data:/mosquitto/data
-    # The password file and the copied key live in memory only.
+    # The password file and the copied acl and TLS files live in memory only.
     tmpfs:
       - /mosquitto/run
 
