@@ -189,5 +189,19 @@ test_version_lookalikes_blocked() {
     "lookalike.env:1: password-literal"
 }
 
+# Version-looking secrets in a source file are blocked: the skip is for npm manifests only.
+test_version_lookalikes_in_source_blocked() {
+  add_file config.py "MQTT_PASSWORD = \"$(printf '%s' "0.0-" "Xk3pQ7" "mZr9Tw")\""     "api_token = \"$(printf '%s' "2.1+" "9f8e7d" "6c5b4a")\""     "PIN_SECRET = \"$(printf '%s' "2026." "11." "10")\""
+  expect_blocked password-literal "config.py:1: password-literal" "config.py:2: password-literal"     "config.py:3: password-literal"
+}
+
+# The same version range passes in package-lock.json and is blocked in config.py.
+test_version_range_only_in_manifest() {
+  add_file package-lock.json "    \"js-tokens\": \"^4.0.0\""
+  expect_allowed
+  add_file config.py "    \"js-tokens\": \"^4.0.0\""
+  expect_blocked password-literal "config.py:1: password-literal"
+}
+
 # Keep this call last: test_* functions defined below it would never run.
 run_all_tests

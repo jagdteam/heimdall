@@ -64,6 +64,7 @@ TRIM_PATTERN="^[[:space:]\"']*(.*[^[:space:]\"'])[[:space:]\"']*$"
 # >=2.0.0, v1.2, or 1.x: optional operators, optional v, a number, then one or two
 # .number parts (x, X, or * allowed in any part), then an optional -prerelease and +build. Lockfiles hold
 # these under package names like js-tokens, which would otherwise read as a TOKEN name.
+# literal_rule skips them only in files named package.json or package-lock.json.
 VERSION_PATTERN='^[~^<>=]*v?([0-9]+|[xX*])(\.([0-9]+|[xX*])){1,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
 
 hit_count=0      # hits reported so far
@@ -132,9 +133,10 @@ find_literals() {
 # Prints the rule a name and literal value break, or nothing when they are fine.
 # The value is compared without the spaces and quotes around it ([[:space:]]
 # covers \r). The name matches in any case, and a name with both words, like
-# TOKEN_KEY, gets the stricter password-literal rule.
+# TOKEN_KEY, gets the stricter password-literal rule. A version-looking value is
+# skipped only when the file (third argument) is package.json or package-lock.json.
 literal_rule() {
-  local kind="" value=""   # value stays empty when it is only spaces or quotes
+  local kind="" value="" file_name=${3##*/}   # value stays empty when it is only spaces or quotes
   if [[ $2 =~ $TRIM_PATTERN ]]; then value=${BASH_REMATCH[1]}; fi
   if [[ $value == \$* ]]; then return 0; fi   # $X or ${X}: a reference to a value kept elsewhere
   shopt -s nocasematch   # only for this case: password, Password, and PASSWORD all match
@@ -143,7 +145,7 @@ literal_rule() {
     *KEY*) kind=long-key ;;
   esac
   shopt -u nocasematch   # back to exact matching: placeholders and patterns are case-sensitive
-  if [ "$kind" = password-literal ] && ! is_placeholder "$value" && ! [[ $value =~ $VERSION_PATTERN ]]; then
+  if [ "$kind" = password-literal ] && ! is_placeholder "$value" && ! { [[ $value =~ $VERSION_PATTERN ]] && [[ $file_name == package.json || $file_name == package-lock.json ]]; }; then
     echo password-literal
   fi
   if [ "$kind" = long-key ] && [[ $value =~ $LONG_VALUE_PATTERN ]]; then echo long-key; fi
@@ -181,7 +183,7 @@ scan_line() {
   done
   find_literals "$path" "$text"
   for ((i = 0; i < ${#literal_names[@]}; i++)); do
-    pair_rule=$(literal_rule "${literal_names[i]}" "${literal_values[i]}")
+    pair_rule=$(literal_rule "${literal_names[i]}" "${literal_values[i]}" "$path")
     if [ -n "$pair_rule" ]; then
       rule=${rule:-$pair_rule}
       flagged+=("${literal_values[i]}")
