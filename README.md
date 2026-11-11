@@ -1,17 +1,26 @@
 # heimdall
 
-Heimdall is a signed barometric ground reference for an indoor drone with no GPS: a fixed ESP32 node at the edge of the flight area reads air pressure every 5 s, signs each reading with an ATECC608A chip, and publishes it over MQTT with TLS, so a server can work out the drone's altitude from the drone's barometer minus the node's reference. The node and its data path (server, InfluxDB, Grafana) are the graded CS244P project. A Ryze Tello demo on a self-hosted TAK map rides on top, ungraded: its code lives in `drone/` and its TAK server in `infra/`.
+Heimdall helps a drone know how high it is indoors, where GPS doesn't work. A small sensor node sits at the edge of the flight area and reports a trusted air-pressure reading, which the drone's own reading is compared against. Every reading is signed, so the server can prove it came from our node, and a dashboard shows the live values and their history.
+
+The node and its dashboard are our CS244P IoT project at UC Irvine. A drone mapping demo builds on top of it.
+
+## How it works
+
+- An ESP32 node reads air pressure and temperature every 5 seconds, and watches for being bumped or moved.
+- A secure chip on the node (ATECC608A) signs each reading, and the node sends it over encrypted MQTT.
+- A server checks every signature, drops anything unsigned, works out the drone's altitude, and stores the data for a Grafana dashboard.
+- The ungraded drone demo shows the drone and people on a shared map (TAK). Its code lives in `drone/` and its map server in `infra/`.
 
 ## Status
 
 Step 1 of 7: repo scaffold and secret check. There is no firmware, server, or dashboard code yet; only the secret check and its tests run. The order of work, which the folder guides refer to by number:
 
 1. Repo scaffold, example config files, secret check, ADRs 0001 to 0004 (this step).
-2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt).
-3. The node publishes unsigned JSON to a local Mosquitto broker; the server subscribes and prints it.
+2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt), with the arm button and a tamper flag that stays set until re-armed, saved in flash so it survives a reboot.
+3. The node sets its clock with NTP, keeps a boot counter in flash, and publishes the reading from `docs/data-schema.md`, unsigned, to a local Mosquitto broker; the server subscribes and prints it.
 4. The node signs every reading with the ATECC608A (ECDSA P-256); the server verifies it and drops and counts unsigned messages.
-5. The server writes to InfluxDB, Grafana shows one live value and one history graph, and the node's OLED and LEDs show the server's ack. This is the vertical slice: one real reading from the node to the dashboard.
-6. Flash buffering, reconnect, watchdog, NTP, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
+5. The server writes to InfluxDB, Grafana shows one live value and one history graph, and the node's OLED and LEDs show the server's ack. The server also works out the drone's altitude and raises an alert when it nears the ceiling, using readings replayed from recorded flights of the demo's Tello drone, and the node sounds its tamper alarm. This is the vertical slice: one real reading from the node to the dashboard.
+6. Flash buffering, reconnect, watchdog, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
 7. The drone demo, only after the vertical slice passes.
 
 Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
