@@ -1,9 +1,10 @@
 // heimdall node, order of work step 2: read the BMP280 and MPU-6050 and print
-// pressure, temperature and tilt over serial every 5 s.
+// pressure, temperature and tilt over serial every 5 s. The OLED shows a splash at
+// boot, then the same three readings, refreshed with each one.
 #include <Arduino.h>
 #include <Wire.h>
 
-#include "oled_splash.h"
+#include "oled_display.h"
 #include "pins.h"
 #include "pressure_sensor.h"
 #include "serial_banner.h"
@@ -14,7 +15,8 @@ static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
-static OledSplash oledSplash;
+static OledDisplay oled;
+static bool oledReady = false;  // true once the OLED answered at boot
 static uint32_t lastReadingMs = 0;
 
 // Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
@@ -37,10 +39,11 @@ void setup() {
   delay(300);  // let the serial monitor attach so the banner is not cut off
   SerialBanner(Serial).play();
 
-  if (!oledSplash.begin()) {
+  oledReady = oled.begin();
+  if (!oledReady) {
     Serial.println("WARNING: OLED not found; skipping splash");
   } else {
-    oledSplash.play();
+    oled.playSplash();
   }
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
@@ -54,7 +57,7 @@ void setup() {
   Serial.println("heimdall node: sensors ready");
 }
 
-// Takes and prints a reading every 5 s without blocking, so later steps can add work here.
+// Takes a reading every 5 s, prints it and shows it on the OLED, without blocking, so later steps can add work here.
 void loop() {
   uint32_t now = millis();
   if (lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
@@ -68,4 +71,7 @@ void loop() {
     Serial.println("WARNING: MPU-6050 gave an all-zero reading; tilt unknown");
   }
   printReading(pressure, tiltDegrees);
+  if (oledReady) {
+    oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees);
+  }
 }

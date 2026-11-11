@@ -1,7 +1,10 @@
-#include "oled_splash.h"
+#include "oled_display.h"
+
+#include <string.h>
 
 #include "banner_art.h"
 #include "pins.h"
+#include "reading_format.h"
 
 static const int kScreenWidth = 128;
 static const int kScreenHeight = 64;
@@ -13,13 +16,19 @@ static const int kShadowOffset = 3;        // outline shadow sits 3 px down and 
 static const uint32_t kLetterDelayMs = 100;
 static const uint32_t kHoldMs = 2000;
 static const char kLetters[] = "HEIMDALL";
+static const int kRowTops[3] = {0, 24, 48};  // top edge of the pressure, temperature and tilt rows
+static const int kValueRightX = 104;         // the big value ends at this x
+static const int kUnitX = 108;               // the small unit starts at this x
+static const int kBigCharWidth = 12;         // text size 2: 12x16 px per character
+static const int kBigCharHeight = 16;
+static const int kSmallCharHeight = 8;       // text size 1: 6x8 px per character
 
 // Builds the driver for a 128x64 screen on hardware SPI with the DC, reset and CS pins from pins.h.
-OledSplash::OledSplash()
+OledDisplay::OledDisplay()
     : display_(kScreenWidth, kScreenHeight, &SPI, PIN_OLED_DC, PIN_OLED_RES, PIN_OLED_CS) {}
 
 // Powers the screen from its own charge pump (SWITCHCAPVCC) and reports whether it answered.
-bool OledSplash::begin() {
+bool OledDisplay::begin() {
   return display_.begin(SSD1306_SWITCHCAPVCC);
 }
 
@@ -64,7 +73,7 @@ static void drawLetter(Adafruit_SSD1306& display, char letter, int left) {
 }
 
 // Clears the buffer, shows each letter in turn, holds the finished splash, then blanks the screen.
-void OledSplash::play() {
+void OledDisplay::playSplash() {
   display_.clearDisplay();
   display_.display();
   for (int i = 0; i < kBannerLetterCount; ++i) {
@@ -74,5 +83,33 @@ void OledSplash::play() {
   }
   delay(kHoldMs);
   display_.clearDisplay();
+  display_.display();
+}
+
+// Draws one row: small label at the left, big value ending at kValueRightX, small unit after it.
+// The small texts sit level with the middle of the big value.
+static void drawRow(Adafruit_SSD1306& display, int top, const char* label, float value,
+                    int decimals, const char* unit) {
+  char text[16];
+  formatReadingValue(value, decimals, text, sizeof(text));
+  const int smallTop = top + (kBigCharHeight - kSmallCharHeight) / 2;
+  display.setTextSize(1);
+  display.setCursor(0, smallTop);
+  display.print(label);
+  display.setCursor(kUnitX, smallTop);
+  display.print(unit);
+  display.setTextSize(2);
+  display.setCursor(kValueRightX - static_cast<int>(strlen(text)) * kBigCharWidth, top);
+  display.print(text);
+}
+
+// Clears the buffer, draws the three rows (pressure, temperature, tilt) and sends it to the screen.
+void OledDisplay::showReading(float pressureHpa, float temperatureC, float tiltDegrees) {
+  display_.clearDisplay();
+  display_.setTextColor(SSD1306_WHITE);
+  display_.setTextWrap(false);  // a long value must not wrap onto the next row
+  drawRow(display_, kRowTops[0], "P", pressureHpa, 2, "hPa");
+  drawRow(display_, kRowTops[1], "T", temperatureC, 2, "C");
+  drawRow(display_, kRowTops[2], "Tilt", tiltDegrees, 1, "deg");
   display_.display();
 }
