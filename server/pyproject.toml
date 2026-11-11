@@ -1,6 +1,6 @@
 # The heimdall server: receives the node's signed readings from the MQTT broker.
-# Install in its own virtualenv, from this folder (server/README.md has the steps):
-#   python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+# Install in its own virtualenv with Python 3.11 or newer, from this folder (see server/README.md):
+#   python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 [build-system]
 requires = ["setuptools>=75"]

@@ -28,6 +28,7 @@ def verify(message: str, public_key: ec.EllipticCurvePublicKey) -> None:
 
 
 def test_message_is_three_parts_with_the_fixed_header_and_a_64_byte_signature():
+    """A message is header.body.signature: the fixed ES256 header and a 64-byte r||s signature."""
     message = FakeNode().next_reading()
     parts = message.split(".")
     assert len(parts) == 3
@@ -36,11 +37,13 @@ def test_message_is_three_parts_with_the_fixed_header_and_a_64_byte_signature():
 
 
 def test_message_verifies_against_the_nodes_public_key():
+    """A message checks out against the public key of the node that signed it."""
     node = FakeNode()
     verify(node.next_reading(), node.public_key)
 
 
 def test_one_changed_character_in_the_body_fails_verification():
+    """Changing one character of the body breaks the signature."""
     node = FakeNode()
     header, body, signature = node.next_reading().split(".")
     changed = body[:10] + ("A" if body[10] != "A" else "B") + body[11:]
@@ -49,11 +52,13 @@ def test_one_changed_character_in_the_body_fails_verification():
 
 
 def test_another_nodes_key_fails_verification():
+    """A message does not check out against a different node's key."""
     with pytest.raises(InvalidSignature):
         verify(FakeNode().next_reading(), FakeNode().public_key)
 
 
 def test_body_is_compact_json_with_every_reading_field():
+    """The body is JSON with no spaces and every reading field of the data schema, in order."""
     body_bytes = decode_base64url(FakeNode(boot=3).next_reading().split(".")[1])
     assert b" " not in body_bytes
     body = json.loads(body_bytes)
@@ -67,6 +72,7 @@ def test_body_is_compact_json_with_every_reading_field():
 
 
 def test_seq_starts_at_zero_and_counts_each_reading():
+    """seq is 0 for the first reading and goes up by 1 with each one after it."""
     node = FakeNode()
     bodies = [decode_base64url(node.next_reading().split(".")[1]) for _ in range(3)]
     seqs = [json.loads(body)["seq"] for body in bodies]
