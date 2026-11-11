@@ -1,0 +1,66 @@
+# Gjallarhorn check: run every Gjallarhorn test and the TypeScript type check
+# on each push and pull request that changes gjallarhorn/, so a change that
+# breaks the drone app turns the check red instead of merging green.
+name: Gjallarhorn
+
+# Only changes to gjallarhorn/ or to this workflow can break what this checks,
+# so other pull requests skip it and save CI minutes.
+on:
+  push:
+    paths:
+      - "gjallarhorn/**"
+      - ".github/workflows/gjallarhorn.yml"
+  pull_request:
+    paths:
+      - "gjallarhorn/**"
+      - ".github/workflows/gjallarhorn.yml"
+
+# A read-only token: no step needs to write, so no step can change the repo.
+permissions:
+  contents: read
+
+# bash with -e and -o pipefail for every run step, so any failed command fails
+# the step. Every command runs from gjallarhorn/, where its package.json is.
+defaults:
+  run:
+    shell: bash
+    working-directory: gjallarhorn
+
+jobs:
+  gjallarhorn:
+    runs-on: ubuntu-latest
+    # Install, tests, and type check take about 40 s on a laptop, so a stuck
+    # step is stopped after 10 minutes instead of GitHub's default of 360.
+    timeout-minutes: 10
+    steps:
+      # Pinned to a full commit SHA, since a tag can be moved to other code.
+      # persist-credentials false means the token is not saved for later steps
+      # to use; nothing here pushes.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node 22, the version Gjallarhorn is built and tested with. No npm cache,
+      # so every run installs exactly what package-lock.json names.
+      - name: Set up Node 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      # npm ci installs exactly package-lock.json and fails if it is out of date
+      # with package.json. No test starts Electron, so its app download (about
+      # 100 MB) is skipped.
+      - name: Install the dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: npm ci --no-audit --no-fund
+
+      # Runs every workspace's Vitest tests (434 when this was written).
+      - name: Run the tests
+        run: npm test
+
+      # tsc --noEmit in every workspace: type errors fail the check even when
+      # every test passes.
+      - name: Type check
+        run: npm run typecheck
