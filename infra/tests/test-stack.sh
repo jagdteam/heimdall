@@ -5,7 +5,9 @@
 # InfluxDB answer on 127.0.0.1 only; InfluxDB refuses requests without a
 # token; Grafana's own InfluxDB login can read but not write; the bucket keeps
 # 30 days; and data, logins, and the data source survive docker compose down
-# and up.
+# and up. The dashboard in dashboard/ loads with no clicking, its live panels
+# follow the readings and blank when they stop, its history never joins a
+# gap, and the ceiling alert fires only inside the margin.
 #
 # Starts its own stack as the compose project heimdall-stack-test, with fresh
 # certificates and random passwords in a scratch folder, so it never touches
@@ -37,10 +39,9 @@ GRAFANA_ADMIN_PW=$(openssl rand -hex 16)
 GRAFANA_INFLUXDB_PW=$(openssl rand -hex 16)
 INFLUXDB_ADMIN_PW=$(openssl rand -hex 16)
 
-# A test dashboard stands in for dashboard/, which holds no dashboards until
-# HMDL-34, so the test can show Grafana loads dashboards from files.
-DASHBOARDS="$TEST_ROOT/dashboards"
-STACK_OVERRIDE="$TEST_ROOT/stack-override.yml"
+# The dashboard Grafana loads from dashboard/, read by the tests below for its
+# panels' queries and settings, so they test the file that ships.
+DASHBOARD_FILE="$INFRA_DIR/../dashboard/heimdall.json"
 
 # Writes the env file for a stack with the given Grafana admin password and
 # InfluxDB admin password, to the given path.
@@ -59,10 +60,53 @@ write_stack_env_file() {
   } > "$3"
 }
 
-# Runs docker compose for the test stack, with the test dashboards mounted in
-# place of dashboard/.
+# Runs docker compose for the test stack.
 stack() {
-  compose -f "$STACK_OVERRIDE" "$@"
+  compose "$@"
+}
+
+# Fails the test if the file $OUT, the last run's output, contains the given text.
+assert_output_lacks() {
+  if grep -qF -- "$1" "$OUT"; then
+    echo "  $ran: output has \"$1\", expected it gone"
+    exit 1
+  fi
+}
+
+# Writes one line of InfluxDB line protocol into the test bucket and fails the
+# test if InfluxDB refuses it. The line has no time, so InfluxDB stamps it now
+# to the nanosecond, after anything an earlier test wrote.
+write_now() {
+  influx_cli write -b heimdall "$1"
+  assert_status 0
+}
+
+# Runs every query of the dashboard panel with the given title through
+# Grafana, as the dashboard would, and writes the HTTP status to $status and
+# the result to the file $OUT.
+query_panel() {
+  local body
+  ran="the \"$1\" panel's queries"
+  # The request Grafana's /api/ds/query takes: the panel's own targets.
+  body=$(python3 - "$DASHBOARD_FILE" "$1" <<'EOF'
+import json, sys
+dashboard, title = json.load(open(sys.argv[1])), sys.argv[2]
+panel = next(p for p in dashboard["panels"] if p["title"] == title)
+queries = [dict(t, intervalMs=1000, maxDataPoints=1000) for t in panel["targets"]]
+print(json.dumps({"from": "now-1h", "to": "now", "queries": queries}))
+EOF
+  )
+  status=$(curl -s -o "$OUT" -w '%{http_code}' -u "admin:$GRAFANA_ADMIN_PW" \
+    -H 'Content-Type: application/json' -d "$body" "$GRAFANA/api/ds/query")
+}
+
+# Writes the ceiling alert's state (inactive, pending, or firing) to the file $OUT.
+ceiling_alert_state() {
+  ran="the ceiling alert's state"
+  curl -s -u "admin:$GRAFANA_ADMIN_PW" "$GRAFANA/api/prometheus/grafana/api/v1/rules" \
+    | python3 -c 'import json, sys
+rules = [r for g in json.load(sys.stdin)["data"]["groups"] for r in g["rules"]]
+print(next(r["state"] for r in rules if r["name"] == "Drone near the ceiling"))' > "$OUT" 2>&1
 }
 
 # Runs one InfluxDB command-line client command inside the test stack's
@@ -209,11 +253,87 @@ test_data_source_reads_a_reading() {
   assert_output_has "1011.5"
 }
 
-# A dashboard saved as a file is loaded into Grafana at start.
-test_dashboards_load_from_files() {
-  grafana_get /api/dashboards/uid/stack-test -u "admin:$GRAFANA_ADMIN_PW"
+# ---- The dashboard ----
+
+# The dashboard in dashboard/ is in Grafana at start, with no clicking.
+test_dashboard_loads_from_its_file() {
+  grafana_get /api/dashboards/uid/heimdall -u "admin:$GRAFANA_ADMIN_PW"
   assert_status 200
-  assert_output_has '"title":"Stack test"'
+  assert_output_has '"title":"Heimdall"'
+}
+
+# The live pressure shows a new reading, then blanks once readings stop for
+# 15 s, when the server calls the node stale (docs/data-schema.md).
+test_live_pressure_shows_a_reading_then_blanks_when_readings_stop() {
+  write_now 'node_reading,node=node-01 p_hpa=1009.876'
+  query_panel "Reference pressure"
+  assert_status 200
+  assert_output_has "1009.876"
+  sleep 16
+  query_panel "Reference pressure"
+  assert_status 200
+  assert_output_lacks "1009.876"
+}
+
+# The state panel has a label and color for every state the server sets, and
+# shows the newest one.
+test_node_state_panel_shows_every_server_state() {
+  ran="the \"Node state\" panel's value mappings"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panel = next(p for p in json.load(open(sys.argv[1]))["panels"] if p["title"] == "Node state")
+print(" ".join(sorted(panel["fieldConfig"]["defaults"]["mappings"][0]["options"])))
+EOF
+  assert_output "ok rejecting stale tamper unarmed"
+  write_now 'node_state,node=node-01 state="tamper",age_s=1i'
+  query_panel "Node state"
+  assert_status 200
+  assert_output_has '"tamper"'
+}
+
+# The history never draws a line across readings more than 15 s apart, so a
+# stopped node shows as a gap, not a flat line.
+test_history_breaks_the_line_at_a_gap() {
+  ran="the \"Reference pressure history\" panel's settings"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panel = next(p for p in json.load(open(sys.argv[1]))["panels"] if p["title"] == "Reference pressure history")
+custom = panel["fieldConfig"]["defaults"]["custom"]
+print(f"spanNulls={custom['spanNulls']} insertNulls={custom['insertNulls']}")
+EOF
+  assert_output "spanNulls=False insertNulls=15000"
+}
+
+# The ceiling alert stays quiet while the drone is outside the 0.5 m margin
+# and fires once it is inside, within one evaluation (10 s).
+test_ceiling_alert_fires_only_inside_the_margin() {
+  local tries
+  write_now 'drone_altitude,drone=tello-01 alt_m=1.5,corrected=true,ceiling_margin_m=1.5'
+  sleep 12
+  ceiling_alert_state
+  assert_output "inactive"
+  write_now 'drone_altitude,drone=tello-01 alt_m=2.8,corrected=true,ceiling_margin_m=0.2'
+  for tries in $(seq 30); do
+    ceiling_alert_state
+    if [ "$(cat "$OUT")" = firing ]; then break; fi
+    sleep 1
+  done
+  assert_output "firing"
+}
+
+# Grafana ties the ceiling alert to the dashboard's altitude panel, so its
+# state shows there.
+test_ceiling_alert_shows_on_the_altitude_panel() {
+  ran="the ceiling alert's dashboard link"
+  curl -s -u "admin:$GRAFANA_ADMIN_PW" "$GRAFANA/api/v1/provisioning/alert-rules/heimdall-ceiling" \
+    | python3 -c 'import json, sys
+dashboard = json.load(open(sys.argv[1]))
+panel = next(p for p in dashboard["panels"] if p["title"] == "Drone altitude vs ceiling")
+rule = json.load(sys.stdin)
+links = (rule["annotations"]["__dashboardUid__"], rule["annotations"]["__panelId__"])
+print("linked" if links == (dashboard["uid"], str(panel["id"])) else f"linked to {links}")' \
+      "$DASHBOARD_FILE" > "$OUT" 2>&1
+  assert_output "linked"
 }
 
 # ---- Restarts ----
@@ -265,22 +385,18 @@ test_placeholder_influxdb_password_stops_influxdb() {
   assert_output_has "INFLUXDB_ADMIN_PASSWORD"
 }
 
-# Makes the test certificates, the env file, and the test dashboard, then
-# starts the whole test stack and waits until every service is ready. The
-# stack is removed, with its data, however the run ends.
+# Makes the test certificates and the env file, then starts the whole test
+# stack and waits until every service is ready. The stack is removed, with
+# its data, however the run ends.
 start_test_stack() {
   trap 'stack down -v > /dev/null 2>&1; rm -rf "$TEST_ROOT"' EXIT
-  mkdir -p "$TEST_ROOT/make-certs" "$DASHBOARDS"
+  mkdir -p "$TEST_ROOT/make-certs"
   cp "$INFRA_DIR/make-certs.sh" "$TEST_ROOT/make-certs/"
   if ! bash "$TEST_ROOT/make-certs/make-certs.sh" > /dev/null 2>&1; then
     echo "FAIL test-stack: make-certs.sh failed; run bash infra/tests/test-make-certs.sh"
     exit 1
   fi
   write_stack_env_file "$GRAFANA_ADMIN_PW" "$INFLUXDB_ADMIN_PW" "$ENV_FILE"
-  printf '{"uid": "stack-test", "title": "Stack test", "panels": [], "schemaVersion": 39}\n' \
-    > "$DASHBOARDS/stack-test.json"
-  printf 'services:\n  grafana:\n    volumes:\n      - "%s:/etc/grafana/dashboards:ro"\n' \
-    "$DASHBOARDS" > "$STACK_OVERRIDE"
   if ! stack up -d --wait --wait-timeout 180 > "$TEST_ROOT/up.out" 2>&1; then
     echo "FAIL test-stack: docker compose up failed:"
     sed 's/^/  /' "$TEST_ROOT/up.out"
