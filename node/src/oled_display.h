@@ -11,7 +11,8 @@ class OledDisplay {
   // Sets up the display driver on the SPI pins from pins.h; does not talk to the screen yet.
   OledDisplay();
 
-  // Starts the screen; returns false when it does not answer, so the caller can skip the screen.
+  // Starts the screen. Returns false only when there is no memory for the screen buffer: the
+  // OLED is on SPI, which has no reply, so an unplugged screen still returns true and stays blank.
   bool begin();
 
   // Draws the 8 letters one by one with a shadow outline, holds the result, then clears the screen.

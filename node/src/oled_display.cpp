@@ -27,7 +27,8 @@ static const int kSmallCharHeight = 8;       // text size 1: 6x8 px per characte
 OledDisplay::OledDisplay()
     : display_(kScreenWidth, kScreenHeight, &SPI, PIN_OLED_DC, PIN_OLED_RES, PIN_OLED_CS) {}
 
-// Powers the screen from its own charge pump (SWITCHCAPVCC) and reports whether it answered.
+// Powers the screen from its own charge pump (SWITCHCAPVCC). The library returns false only when
+// it cannot allocate the screen buffer; SPI gives no reply, so a missing screen is not detected.
 bool OledDisplay::begin() {
   return display_.begin(SSD1306_SWITCHCAPVCC);
 }
