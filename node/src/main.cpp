@@ -7,6 +7,7 @@
 #include "oled_display.h"
 #include "pins.h"
 #include "pressure_sensor.h"
+#include "reading_range.h"
 #include "serial_banner.h"
 #include "tilt_sensor.h"
 
@@ -16,7 +17,7 @@ static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
 static OledDisplay oled;
-static bool oledReady = false;  // true once the OLED answered at boot
+static bool oledReady = false;  // true once the OLED buffer is allocated; an unplugged screen stays blank
 static uint32_t lastReadingMs = 0;
 
 // Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
@@ -41,7 +42,7 @@ void setup() {
 
   oledReady = oled.begin();
   if (!oledReady) {
-    Serial.println("WARNING: OLED not found; skipping splash");
+    Serial.println("WARNING: no memory for the OLED buffer; skipping the screen");
   } else {
     oled.playSplash();
   }
@@ -66,6 +67,11 @@ void loop() {
   lastReadingMs = now;
 
   PressureReading pressure = pressureSensor.read();
+  pressure.pressureHpa = rangeCheckedValue(pressure.pressureHpa, kBmp280MinHpa, kBmp280MaxHpa);
+  pressure.temperatureC = rangeCheckedValue(pressure.temperatureC, kBmp280MinC, kBmp280MaxC);
+  if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
+    Serial.println("WARNING: BMP280 reading out of range; pressure or temperature unknown");
+  }
   float tiltDegrees = tiltSensor.readTiltDegrees();
   if (isnan(tiltDegrees)) {
     Serial.println("WARNING: MPU-6050 gave an all-zero reading; tilt unknown");
