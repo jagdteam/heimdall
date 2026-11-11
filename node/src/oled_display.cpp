@@ -16,7 +16,7 @@ static const int kShadowOffset = 3;        // outline shadow sits 3 px down and 
 static const uint32_t kLetterDelayMs = 100;
 static const uint32_t kHoldMs = 2000;
 static const char kLetters[] = "HEIMDALL";
-static const int kRowTops[3] = {0, 24, 48};  // top edge of the pressure, temperature and tilt rows
+static const int kRowTops[4] = {0, 16, 32, 48};  // top edge of the pressure, temperature, tilt, status rows
 static const int kValueRightX = 104;         // the big value ends at this x
 static const int kUnitX = 108;               // the small unit starts at this x
 static const int kBigCharWidth = 12;         // text size 2: 12x16 px per character
@@ -104,13 +104,17 @@ static void drawRow(Adafruit_SSD1306& display, int top, const char* label, float
   display.print(text);
 }
 
-// Clears the buffer, draws the three rows (pressure, temperature, tilt) and sends it to the screen.
-void OledDisplay::showReading(float pressureHpa, float temperatureC, float tiltDegrees) {
+// Clears the buffer, draws the four rows (pressure, temperature, tilt, status) and sends it to the screen.
+void OledDisplay::showReading(float pressureHpa, float temperatureC, float tiltDegrees,
+                              const char* status) {
   display_.clearDisplay();
   display_.setTextColor(SSD1306_WHITE);
   display_.setTextWrap(false);  // a long value must not wrap onto the next row
   drawRow(display_, kRowTops[0], "P", pressureHpa, 2, "hPa");
   drawRow(display_, kRowTops[1], "T", temperatureC, 2, "C");
   drawRow(display_, kRowTops[2], "Tilt", tiltDegrees, 1, "deg");
+  display_.setTextSize(2);
+  display_.setCursor(0, kRowTops[3]);  // status word in big letters across the bottom row
+  display_.print(status);
   display_.display();
 }
