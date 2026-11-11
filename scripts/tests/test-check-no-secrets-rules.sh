@@ -174,5 +174,34 @@ test_env_example_allowed() {
   expect_allowed
 }
 
+# npm version ranges pass even under a TOKEN-ish package name, as in a lockfile.
+test_version_ranges_allowed() {
+  add_file package-lock.json "    \"js-tokens\": \"^4.0.0\"," "    \"token-stream\": \"~1.2.3\"" \
+    "    \"tokenizer\": \"3.1.3\"" "    \"some-token\": \">=2.0.0\"" "    \"tokenizer\": \"1.x\""
+  expect_allowed
+}
+
+# A secret that only looks like a version is still blocked: letters before the digits.
+test_version_lookalikes_blocked() {
+  add_file conf.json "{ \"api_token\": \"$(fake_password)\" }" "{ \"api_token\": \"^$(fake_password)\" }"
+  add_file lookalike.env "MQTT_PASSWORD=$(printf '%s' "s3cret" "-1.2")"
+  expect_blocked password-literal "conf.json:1: password-literal" "conf.json:2: password-literal" \
+    "lookalike.env:1: password-literal"
+}
+
+# Version-looking secrets in a source file are blocked: the skip is for npm manifests only.
+test_version_lookalikes_in_source_blocked() {
+  add_file config.py "MQTT_PASSWORD = \"$(printf '%s' "0.0-" "Xk3pQ7" "mZr9Tw")\""     "api_token = \"$(printf '%s' "2.1+" "9f8e7d" "6c5b4a")\""     "PIN_SECRET = \"$(printf '%s' "2026." "11." "10")\""
+  expect_blocked password-literal "config.py:1: password-literal" "config.py:2: password-literal"     "config.py:3: password-literal"
+}
+
+# The same version range passes in package-lock.json and is blocked in config.py.
+test_version_range_only_in_manifest() {
+  add_file package-lock.json "    \"js-tokens\": \"^4.0.0\""
+  expect_allowed
+  add_file config.py "    \"js-tokens\": \"^4.0.0\""
+  expect_blocked password-literal "config.py:1: password-literal"
+}
+
 # Keep this call last: test_* functions defined below it would never run.
 run_all_tests

@@ -22,10 +22,12 @@ infra/certs/
 # PlatformIO build output for the node firmware.
 .pio/
 
-# Python virtualenvs and caches for server/ and drone/.
+# Python virtualenvs, caches, and install metadata for server/ and drone/.
 .venv/
 __pycache__/
 .ruff_cache/
+.pytest_cache/
+*.egg-info/
 
 # macOS Finder metadata.
 .DS_Store

@@ -1,0 +1,73 @@
+"""The server's settings: where the MQTT broker is and how to log in to it,
+read from .env at the repo root (.env.example lists every key)."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# The password placeholder in .env.example; a server must never run with it.
+# Ruff's S105 reads this as a hardcoded password; it is the known placeholder that is refused.
+PLACEHOLDER_PASSWORD = "change-me"  # noqa: S105
+
+# The server's broker login. Not a setting: the broker's start.sh and its
+# access rules (infra/mosquitto/acl) only know a login by this name.
+MQTT_USERNAME = "server"
+
+
+class SettingsError(ValueError):
+    """A setting is missing, still a .env.example placeholder, or not a valid value."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Where the broker is, the server's password, and the CA that signed the
+    broker's certificate. The password is left out of repr, so printing or
+    logging the settings never shows it."""
+
+    mqtt_host: str
+    mqtt_port: int
+    mqtt_password: str = field(repr=False)
+    ca_file: Path
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str], base_dir: Path) -> "Settings":
+        """Builds the settings from .env values. A relative MQTT_CA_FILE is taken
+        from base_dir, the .env file's folder. Raises SettingsError naming the
+        first key that is missing, empty, or still a placeholder."""
+        ca_file = Path(_required(env, "MQTT_CA_FILE"))
+        return cls(
+            mqtt_host=_required(env, "MQTT_HOST"),
+            mqtt_port=_port(env),
+            mqtt_password=_password(env),
+            ca_file=ca_file if ca_file.is_absolute() else base_dir / ca_file,
+        )
+
+
+def _required(env: Mapping[str, str], key: str) -> str:
+    """Returns the key's value, refusing it when it is missing, empty, or a
+    .env.example placeholder: change-me, or a hint in angle brackets like <your-mqtt-username>."""
+    value = env.get(key) or ""
+    if not value:
+        raise SettingsError(f"{key} is missing or empty in .env")
+    if value == PLACEHOLDER_PASSWORD or (value.startswith("<") and value.endswith(">")):
+        raise SettingsError(f"{key} is still the .env.example placeholder; set a real value")
+    return value
+
+
+def _password(env: Mapping[str, str]) -> str:
+    """Returns MQTT_PASSWORD, refusing one with a $. Docker Compose reads a $
+    in .env as the start of a variable when it hands the password to the
+    broker, so the broker would get a different password than the server."""
+    value = _required(env, "MQTT_PASSWORD")
+    if "$" in value:
+        raise SettingsError("MQTT_PASSWORD contains a $; use letters and digits only")
+    return value
+
+
+def _port(env: Mapping[str, str]) -> int:
+    """Returns MQTT_PORT as a number, refusing anything but a whole number from
+    1 to 65535 in plain ASCII digits."""
+    text = _required(env, "MQTT_PORT")
+    if not (text.isascii() and text.isdecimal()) or not 1 <= int(text) <= 65535:
+        raise SettingsError(f"MQTT_PORT must be a number from 1 to 65535, not {text!r}")
+    return int(text)
