@@ -1,0 +1,15 @@
+{
+  "name": "gjallarhorn",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "fake-tello": "npm start -w @gjallarhorn/fake-tello",
+    "desktop:fake": "npm run dev:fake -w @gjallarhorn/desktop"
+  }
+}
