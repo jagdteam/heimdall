@@ -27,7 +27,7 @@ static void haltWithError(const char* message) {
 
 // Prints one line with every reading, in a key=value form that is easy to read and to parse.
 static void printReading(const PressureReading& pressure, float tiltDegrees) {
-  Serial.printf("pressure_hpa=%.2f temperature_c=%.2f tilt_deg=%.1f\n",
+  Serial.printf("p_hpa=%.3f temp_c=%.2f tilt_deg=%.1f\n",
                 pressure.pressureHpa, pressure.temperatureC, tiltDegrees);
 }
 

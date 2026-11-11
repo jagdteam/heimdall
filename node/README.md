@@ -13,11 +13,11 @@ Here now:
 
 Filled in by step:
 
-- Step 2: `platformio.ini`; BMP280 and then MPU-6050 readings printed over serial; one header that holds every pin, with one comment per pin.
-- Step 3: readings published as JSON to the MQTT broker over TLS, unsigned until step 4; the broker's CA certificate, which is public, in a normal header.
+- Step 2: `platformio.ini`; BMP280 and then MPU-6050 readings printed over serial; the arm button and a tamper flag that stays set until re-armed, saved in flash; one header that holds every pin, with one comment per pin.
+- Step 3: NTP time and a boot counter in flash; readings published in the format of `docs/data-schema.md` to the MQTT broker over TLS, unsigned until step 4; the broker's CA certificate, which is public, in a normal header.
 - Step 4: every reading signed by the ATECC608A (ECDSA P-256), with a private key made inside the chip that never leaves it.
-- Step 5: the OLED and LEDs show the server's ack (part of the vertical slice).
-- Step 6: flash buffer during outages, reconnect, watchdog, NTP.
+- Step 5: the OLED and LEDs show the server's ack, and the tamper alarm sounds the buzzer and lights an LED (part of the vertical slice).
+- Step 6: flash buffer during outages, reconnect, watchdog.
 
 ## Build, test, and flash
 
@@ -36,7 +36,7 @@ At boot a colored HEIMDALL banner prints first and the OLED shows a splash. If t
 
 ```
 heimdall node: sensors ready
-pressure_hpa=1010.27 temperature_c=27.53 tilt_deg=5.9
+p_hpa=1011.534 temp_c=26.25 tilt_deg=4.5
 ```
 
 Indoors the pressure reads about 1000 to 1025 hPa. The temperature reads a few degrees warm because the board heats the sensor. The tilt reads near 0 when the board lies flat and rises toward 90 as it is tipped onto its edge. If a sensor does not answer, the node prints `ERROR:` with the sensor's name every 5 s instead.
