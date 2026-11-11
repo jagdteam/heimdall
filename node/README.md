@@ -8,6 +8,7 @@ Here now:
 - `include/pins.h`: every pin the node uses, one comment per pin, taken from the team brain's kit pinout.
 - `src/`: `main.cpp` prints one reading every 5 s, shows it on the OLED, and runs the arm button; `PressureSensor` wraps the BMP280 (0x76) and `TiltSensor` wraps the MPU-6050 (0x68), both on I2C D21/D22; `ArmState` keeps armed, tamper and the gravity reference in flash.
 - `lib/tilt_math/` and `lib/button_tracker/`: the tilt, jolt and tamper math and the button press logic, free of Arduino code so they are tested on the host; `test/` holds their tests.
+- `lib/reference_averager/` and `lib/tamper_detector/`: the mean of the accelerometer samples taken at arming, and the rule that a jolt trips at once but a tilt must last 0.5 s; both free of Arduino code and tested on the host.
 - `lib/banner_art/`: the HEIMDALL banner art (block letters, colors, pixel glyphs), free of Arduino code and tested on the host; `SerialBanner` animates it on serial and `OledDisplay` on the OLED at boot.
 - `lib/reading_range/`: marks a pressure or temperature outside the BMP280's measuring range as unknown (NAN), free of Arduino code and tested on the host.
 - `lib/reading_format/`: turns a reading into text for the OLED (`--` when unknown), free of Arduino code and tested on the host; `OledDisplay` shows the live readings with it.
@@ -34,14 +35,14 @@ pio run -e esp32 -t upload                 # build and flash; add --upload-port 
 pio device monitor                         # watch the output at 115200 baud; Ctrl+C to quit
 ```
 
-At boot a colored HEIMDALL banner prints first and the OLED shows a splash, then pressure (hPa), temperature (C) and tilt (deg, `--` while not armed), updated every 5 s. The OLED is on SPI, which gives no reply, so the node cannot tell whether a screen is plugged in: without one it keeps running and the screen simply stays blank. After that, one line every 5 s:
+At boot a colored HEIMDALL banner prints first and the OLED shows a splash, then pressure (hPa), temperature (C), tilt (deg, `--` while not armed) and a status row (`UNARMED`, `ARMING`, `ARMED` or `TAMPER`), refreshed every 5 s and at once on arm, disarm and tamper. The OLED is on SPI, which gives no reply, so the node cannot tell whether a screen is plugged in: without one it keeps running and the screen simply stays blank. After that, one line every 5 s:
 
 ```
 heimdall node: sensors ready
 p_hpa=1011.534 temp_c=26.25 tilt_deg=null armed=false tamper=false
 ```
 
-After a short press it prints `ARMED`, and the lines then read `tilt_deg=0.3 armed=true tamper=false`.
+After a short press it prints `ARMING`, about 1.5 s later `ARMED`, and the lines then read `tilt_deg=0.3 armed=true tamper=false`.
 
 Indoors the pressure reads about 1000 to 1025 hPa. The temperature reads a few degrees warm because the board heats the sensor. While armed, `tilt_deg` is the angle between gravity now and at arming; it is `null` while not armed. If a sensor does not answer at boot, the node prints `ERROR:` with the sensor's name every 5 s instead. If the BMP280 gives a pressure or temperature outside what it can measure (300 to 1100 hPa, -40 to 85 C), for example after it drops off the bus, the node prints a `WARNING:` line, the serial value reads `nan`, and the OLED shows `--`.
 
@@ -49,13 +50,14 @@ Indoors the pressure reads about 1000 to 1025 hPa. The temperature reads a few d
 
 The button on D32 controls tamper detection:
 
-- Short press (released before 3 s): arms the node. On an armed node it re-arms: a fresh gravity reference is taken and `tamper` goes back to `false`. The serial line says `ARMED` or `REARMED`.
+- Short press (released before 3 s): arms the node, then hands off. The node prints `ARMING`, waits 1 s for the board to settle, averages 0.5 s of readings (25 samples) as the gravity reference, then prints `ARMED`. On an armed node it re-arms the same way (`REARMED`) and `tamper` goes back to `false`. Tamper checks pause while `ARMING`. Holding the button for 3 s during `ARMING` cancels it and disarms.
 - Hold for 3 s: disarms (`armed=false`, `tamper=false`). It fires once when the hold reaches 3 s, and the release does nothing. The serial line says `DISARMED`.
-- Tamper turns `true` the first time the board is more than 5 degrees from the reference, or its acceleration differs from the reference by more than 0.5 g. The serial line says `TAMPER:`. It stays `true` until a re-arm or a disarm.
+- Tamper turns `true` when the board stays more than 5 degrees from the reference for 0.5 s, or its acceleration differs from the reference by more than 0.5 g (a jolt trips at once). The serial line says `TAMPER: <why> (angle 12.3 deg, jolt 0.04 g)`, with the values that tripped it. It stays `true` until a re-arm or a disarm.
+- The OLED status row shows `UNARMED`, `ARMING`, `ARMED` or `TAMPER`.
 
 Why these numbers:
 
-- 5 degrees: the MPU-6050 noise is well under 1 degree, so 5 degrees catches any pick-up or knock-over without tripping on noise.
+- 5 degrees, held for 0.5 s: the MPU-6050 noise is well under 1 degree, so 5 degrees catches any pick-up or knock-over without tripping on noise. The 0.5 s hold, the 1 s settle and the averaged reference exist because pressing the button on the breadboard shakes the board: single samples were measured swinging up to 69 degrees and 1.8 g, which tripped tamper right after arming.
 - 0.5 g: catches a lift or a hit, but not someone typing on the same desk. The jolt is measured against the size of the reading at arming, because this sensor reads about 0.84 g at rest instead of 1 g.
 
-The node checks every 20 ms while armed. Armed, tamper and the reference are saved in flash (NVS), and only when a value changes, to spare the flash. They survive a reboot: at boot an armed node takes a fresh reading and sets `tamper` if it was moved more than 5 degrees while off.
+The node checks every 20 ms while armed. Armed, tamper and the reference are saved in flash (NVS), and only when a value changes, to spare the flash. They survive a reboot: at boot an armed node averages 0.5 s of readings and sets `tamper` if the mean is more than 5 degrees from the reference, meaning it was moved more than 5 degrees while off.
