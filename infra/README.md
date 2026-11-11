@@ -4,10 +4,10 @@ Docker Compose for the services heimdall runs on a laptop. `docker-compose.yml` 
 
 Filled in by step:
 
-- Step 3: Mosquitto, the local MQTT broker for development, with TLS on port 8883.
+- Step 3: Mosquitto, the MQTT broker, with TLS on port 8883.
 - Step 5: InfluxDB and Grafana.
 - Step 7: FreeTAKServer (TCP 8087) for the ungraded drone demo.
 
-The planned hosted broker is the HiveMQ Cloud free tier; Mosquitto here is for local development.
+These services run on a team machine, not on hosted services (ADR 0005). That machine stays on through the 72 h run, on a network the node can join.
 
 Start-up instructions: added in step 3.

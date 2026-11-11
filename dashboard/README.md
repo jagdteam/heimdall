@@ -1,6 +1,6 @@
 # dashboard
 
-Grafana dashboards, saved as JSON exports so they are versioned in git and can be imported again. Grafana runs in Docker from `infra/` or on the Grafana Cloud free tier; the plan has not picked one yet.
+Grafana dashboards, saved as JSON exports so they are versioned in git and can be imported again. Grafana runs in Docker from `infra/`, next to InfluxDB, so InfluxDB is never exposed to the internet.
 
 Filled in by step:
 
