@@ -1,0 +1,24 @@
+# Which topics each broker login may publish (write) and subscribe to (read).
+# Anything not listed is refused: a refused publish is dropped, and a refused
+# topic delivers nothing. Topics are defined in docs/data-schema.md; the
+# rules are the ones recorded in docs/adr/0005-broker-influxdb-grafana-in-docker.md.
+# Tested by infra/tests/test-broker.sh.
+
+# The first node: publishes only its own readings and reads only its own acks.
+user node-01
+topic write heimdall/v1/node/node-01/reading
+topic read heimdall/v1/node/node-01/ack
+
+# The server: reads every node's readings and every drone's state, and
+# publishes acks. It cannot publish readings, so a stolen server login
+# cannot forge one.
+user server
+topic read heimdall/v1/node/+/reading
+topic read heimdall/v1/drone/+/state
+topic write heimdall/v1/node/+/ack
+
+# The drone laptop (step 7): publishes only its own drone state and reads node
+# readings. Its login exists only once MQTT_TELLO_01_PASSWORD is set in .env.
+user tello-01
+topic write heimdall/v1/drone/tello-01/state
+topic read heimdall/v1/node/+/reading
