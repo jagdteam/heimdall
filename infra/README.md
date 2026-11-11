@@ -65,7 +65,7 @@ You need Docker running. From the repo root:
    docker compose --env-file ../.env exec influxdb sh -c 'influx auth create --description server --write-bucket "$(influx bucket list -n "$DOCKER_INFLUXDB_INIT_BUCKET" --hide-headers | cut -f 1)" --hide-headers | cut -f 3'
    ```
 
-5. Open `http://localhost:3000` on this machine and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`.
+5. Open `http://localhost:3000/d/heimdall` on this machine, the Heimdall dashboard (`dashboard/README.md`), and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`.
 
 To stop it, run `docker compose --env-file ../.env down` from `infra/`; queued messages, readings, and Grafana's settings are kept. `down -v` also deletes them.
 
@@ -79,4 +79,4 @@ bash infra/tests/test-broker.sh
 bash infra/tests/test-stack.sh
 ```
 
-The broker tests start their own broker (project `heimdall-test`, host port 18883), and the stack tests their own broker, InfluxDB, and Grafana (project `heimdall-stack-test`, host ports 18884, 18086, and 13000), with throwaway certificates and passwords, and remove them when done. Variables exported in your shell, such as a loaded `.env`, never reach them. Each file takes under a minute and needs Docker running.
+The broker tests start their own broker (project `heimdall-test`, host port 18883), and the stack tests their own broker, InfluxDB, and Grafana (project `heimdall-stack-test`, host ports 18884, 18086, and 13000), with throwaway certificates and passwords, and remove them when done. Variables exported in your shell, such as a loaded `.env`, never reach them. The stack tests also check the dashboard and the ceiling alert, so they wait for Grafana: about 65 s, against under a minute for the others. All need Docker running.
