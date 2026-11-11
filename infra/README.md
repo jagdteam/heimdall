@@ -57,7 +57,7 @@ You need Docker running. From the repo root:
    docker compose --env-file ../.env logs mosquitto
    ```
 
-   The first start takes about 20 s while InfluxDB sets itself up. The broker's log ends with `mosquitto version 2.1.2 running`.
+   The first start takes about 20 s while InfluxDB sets itself up. The broker's log shows `mosquitto version 2.1.2 running`, followed by a line every 10 s as it saves its queue.
 
 4. Make the server's InfluxDB token, which can write to the bucket and do nothing else. This prints the token; put it in `.env` as `INFLUXDB_TOKEN`:
 
