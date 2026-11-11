@@ -1,11 +1,11 @@
 # infra
 
-Docker Compose for the services heimdall runs on a laptop. `docker-compose.yml` and a `.dockerignore` are added in step 3. Every password and token comes from `.env` at the repo root and is never written in the compose file.
+Docker Compose for the services heimdall runs on a laptop. Every password and token comes from `.env` at the repo root and is never written in the compose file.
 
 Filled in by step:
 
 - Step 3: Mosquitto, the MQTT broker, with TLS on port 8883.
-- Step 5: InfluxDB and Grafana.
+- Step 5: InfluxDB and Grafana, on this machine's loopback only.
 - Step 7: FreeTAKServer (TCP 8087) for the ungraded drone demo.
 
 These services run on a team machine, not on hosted services (ADR 0005). That machine stays on through the 72 h run, on a network the node can join.
@@ -22,7 +22,20 @@ Mosquitto 2.1 in Docker, listening only on TLS port 8883. Every client logs in, 
 
 The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts.
 
-### Start it
+## InfluxDB and Grafana
+
+InfluxDB 2 keeps every reading in the bucket `heimdall` for 30 days, in the layout `docs/data-schema.md` gives. Grafana shows them. Its InfluxDB data source and its dashboards load from `dashboard/` at every start, so a fresh start needs no clicking.
+
+| Service | Reached at | Logins |
+|---|---|---|
+| InfluxDB | `http://localhost:8086` | `admin` (`INFLUXDB_ADMIN_PASSWORD`); the server's token, write only (`INFLUXDB_TOKEN`); `grafana`, read only (`GRAFANA_INFLUXDB_PASSWORD`) |
+| Grafana | `http://localhost:3000` | `admin` (`GRAFANA_ADMIN_PASSWORD`); no visitors without a login, and no sign-up |
+
+Both listen on this machine's loopback, 127.0.0.1, only, so nothing off the machine can reach them and their plain HTTP never leaves it. The server runs on this machine too, outside Docker, and reaches InfluxDB there; Grafana reaches it inside Docker.
+
+The three passwords, the org, and the bucket are read only on the first start, while the volumes are empty. Changing one in `.env` later changes nothing until you start over with `down -v`, which deletes every reading, queued message, and Grafana setting.
+
+## Start it
 
 You need Docker running. From the repo root:
 
@@ -34,27 +47,36 @@ You need Docker running. From the repo root:
 
    This writes `infra/certs/` (gitignored). `ca.crt` is public: the node and the server need a copy to trust the broker. The `.key` files never leave this machine.
 
-2. In `.env`, set `MQTT_PASSWORD` (the server's login) and `MQTT_NODE_01_PASSWORD` (the node's login) to new random values, one each from `openssl rand -hex 24`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. The broker refuses to start while either is empty or `change-me`, or holds a `$`.
+2. In `.env`, set each of these to a new random value, one each from `openssl rand -hex 24`: `MQTT_PASSWORD` (the server's broker login), `MQTT_NODE_01_PASSWORD` (the node's broker login), `INFLUXDB_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and `GRAFANA_INFLUXDB_PASSWORD`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. Each service refuses to start while its passwords are empty or `change-me`, and the broker also refuses a `$`.
 
-3. Start the broker and check it is running:
+3. Start everything and wait until it is ready:
 
    ```
    cd infra
-   docker compose --env-file ../.env up -d
+   docker compose --env-file ../.env up -d --wait
    docker compose --env-file ../.env logs mosquitto
    ```
 
-   The log ends with `mosquitto version 2.1.2 running`.
+   The first start takes about 20 s while InfluxDB sets itself up. The broker's log ends with `mosquitto version 2.1.2 running`.
 
-To stop it, run `docker compose --env-file ../.env down` from `infra/`; queued messages are kept. `down -v` also deletes them.
+4. Make the server's InfluxDB token, which can write to the bucket and do nothing else. This prints the token; put it in `.env` as `INFLUXDB_TOKEN`:
+
+   ```
+   docker compose --env-file ../.env exec influxdb sh -c 'influx auth create --description server --write-bucket "$(influx bucket list -n "$DOCKER_INFLUXDB_INIT_BUCKET" --hide-headers | cut -f 1)" --hide-headers | cut -f 3'
+   ```
+
+5. Open `http://localhost:3000` on this machine and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`.
+
+To stop it, run `docker compose --env-file ../.env down` from `infra/`; queued messages, readings, and Grafana's settings are kept. `down -v` also deletes them.
 
 When this machine's address changes, run `make-certs.sh` again with the new address, then `docker compose --env-file ../.env restart mosquitto`. It keeps the CA, so the node needs no new firmware.
 
-### Test it
+## Test it
 
 ```
 bash infra/tests/test-make-certs.sh
 bash infra/tests/test-broker.sh
+bash infra/tests/test-stack.sh
 ```
 
-The broker tests start their own broker (project `heimdall-test`, host port 18883) with throwaway certificates and passwords, and remove it when done. Variables exported in your shell, such as a loaded `.env`, never reach it. They take about 45 s and need Docker running.
+The broker tests start their own broker (project `heimdall-test`, host port 18883), and the stack tests their own broker, InfluxDB, and Grafana (project `heimdall-stack-test`, host ports 18884, 18086, and 13000), with throwaway certificates and passwords, and remove them when done. Variables exported in your shell, such as a loaded `.env`, never reach them. Each file takes under a minute and needs Docker running.
