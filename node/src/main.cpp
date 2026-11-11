@@ -1,13 +1,17 @@
 // heimdall node, order of work step 2: read the BMP280 and MPU-6050, print the readings
-// over serial every 5 s, and arm or disarm tamper detection with the button.
+// over serial every 5 s, show them on the OLED after a boot splash, and arm or disarm
+// tamper detection with the button.
 #include <Arduino.h>
 #include <Wire.h>
 #include <button_tracker.h>
 #include <tilt_math.h>
 
 #include "arm_state.h"
+#include "oled_display.h"
 #include "pins.h"
 #include "pressure_sensor.h"
+#include "reading_range.h"
+#include "serial_banner.h"
 #include "tilt_sensor.h"
 
 static const uint32_t kSerialBaud = 115200;
@@ -16,6 +20,8 @@ static const uint32_t kSampleIntervalMs = 20;     // tamper check while armed
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
+static OledDisplay oled;
+static bool oledReady = false;  // true once the OLED buffer is allocated; an unplugged screen stays blank
 static ArmState armState;
 static ButtonTracker button;
 static uint32_t lastReadingMs = 0;
@@ -107,14 +113,25 @@ static void sampleTamper(uint32_t now) {
   }
 }
 
-// Takes and prints a reading every 5 s.
-static void printReadingIfDue(uint32_t now) {
+// Reads the BMP280 and marks a value outside its measuring range as unknown (NAN).
+static PressureReading readPressureChecked() {
+  PressureReading pressure = pressureSensor.read();
+  pressure.pressureHpa = rangeCheckedValue(pressure.pressureHpa, kBmp280MinHpa, kBmp280MaxHpa);
+  pressure.temperatureC = rangeCheckedValue(pressure.temperatureC, kBmp280MinC, kBmp280MaxC);
+  if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
+    Serial.println("WARNING: BMP280 reading out of range; pressure or temperature unknown");
+  }
+  return pressure;
+}
+
+// Takes a reading every 5 s, prints it and shows it on the OLED.
+static void showReadingIfDue(uint32_t now) {
   if (lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
     return;
   }
   lastReadingMs = now;
 
-  PressureReading pressure = pressureSensor.read();
+  PressureReading pressure = readPressureChecked();
   float x, y, z;
   float tiltDegrees = NAN;  // stays NAN (null) while not armed
   if (!tiltSensor.readAcceleration(x, y, z)) {
@@ -123,11 +140,25 @@ static void printReadingIfDue(uint32_t now) {
     tiltDegrees = angleFromReference(x, y, z);
   }
   printReading(pressure, tiltDegrees);
+  if (oledReady) {
+    oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees);
+  }
 }
 
-// Starts serial, the I2C bus, the button and both sensors; halts with a reason if one is missing.
+// Starts serial, the banner and OLED splash, the I2C bus, the button and both sensors; halts
+// with a reason if a sensor is missing.
 void setup() {
   Serial.begin(kSerialBaud);
+  delay(300);  // let the serial monitor attach so the banner is not cut off
+  SerialBanner(Serial).play();
+
+  oledReady = oled.begin();
+  if (!oledReady) {
+    Serial.println("WARNING: no memory for the OLED buffer; skipping the screen");
+  } else {
+    oled.playSplash();
+  }
+
   pinMode(PIN_ARM_BUTTON, INPUT_PULLUP);
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
 
@@ -142,10 +173,10 @@ void setup() {
   Serial.println("heimdall node: sensors ready");
 }
 
-// Polls the button, checks for tamper, and prints a reading when due, all without blocking.
+// Polls the button, checks for tamper, and shows a reading when due, all without blocking.
 void loop() {
   uint32_t now = millis();
   handleButton(now);
   sampleTamper(now);
-  printReadingIfDue(now);
+  showReadingIfDue(now);
 }
