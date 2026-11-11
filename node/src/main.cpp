@@ -1,0 +1,59 @@
+// heimdall node, order of work step 2: read the BMP280 and MPU-6050 and print
+// pressure, temperature and tilt over serial every 5 s.
+#include <Arduino.h>
+#include <Wire.h>
+
+#include "pins.h"
+#include "pressure_sensor.h"
+#include "tilt_sensor.h"
+
+static const uint32_t kSerialBaud = 115200;
+static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
+
+static PressureSensor pressureSensor(Wire);
+static TiltSensor tiltSensor(Wire);
+static uint32_t lastReadingMs = 0;
+
+// Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
+static void haltWithError(const char* message) {
+  while (true) {
+    Serial.printf("ERROR: %s\n", message);
+    delay(kReadingIntervalMs);
+  }
+}
+
+// Prints one line with every reading, in a key=value form that is easy to read and to parse.
+static void printReading(const PressureReading& pressure, float tiltDegrees) {
+  Serial.printf("p_hpa=%.3f temp_c=%.2f tilt_deg=%.1f\n",
+                pressure.pressureHpa, pressure.temperatureC, tiltDegrees);
+}
+
+// Starts serial and the I2C bus, then both sensors; halts with a reason if one is missing.
+void setup() {
+  Serial.begin(kSerialBaud);
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+
+  if (!pressureSensor.begin()) {
+    haltWithError("BMP280 not found at 0x76; check wiring on D21/D22");
+  }
+  if (!tiltSensor.begin()) {
+    haltWithError("MPU-6050 not found at 0x68; check wiring on D21/D22");
+  }
+  Serial.println("heimdall node: sensors ready");
+}
+
+// Takes and prints a reading every 5 s without blocking, so later steps can add work here.
+void loop() {
+  uint32_t now = millis();
+  if (lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
+    return;
+  }
+  lastReadingMs = now;
+
+  PressureReading pressure = pressureSensor.read();
+  float tiltDegrees = tiltSensor.readTiltDegrees();
+  if (isnan(tiltDegrees)) {
+    Serial.println("WARNING: MPU-6050 gave an all-zero reading; tilt unknown");
+  }
+  printReading(pressure, tiltDegrees);
+}

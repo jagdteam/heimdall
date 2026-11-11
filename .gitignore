@@ -16,6 +16,9 @@ CLAUDE.local.md
 *.key
 *.p12
 
+# The broker's CA and certificates from infra/make-certs.sh; each machine makes its own.
+infra/certs/
+
 # PlatformIO build output for the node firmware.
 .pio/
 

@@ -10,7 +10,7 @@ The node sends a signed JSON reading every 5 s to the server and must run 72 h o
 
 ## Decision
 
-The node uses the ESP32's built-in Wi-Fi and publishes over MQTT straight to the broker, with TLS on port 8883. The planned broker is HiveMQ Cloud's free tier, with Mosquitto in Docker for local development. Wi-Fi and MQTT were used in Activity 5. Publish and subscribe fits one node, one server, and later the drone laptop.
+The node uses the ESP32's built-in Wi-Fi and publishes over MQTT straight to the broker, with TLS on port 8883. The broker is Mosquitto in Docker ([ADR 0005](0005-broker-influxdb-grafana-in-docker.md)). Wi-Fi and MQTT were used in Activity 5. Publish and subscribe fits one node, one server, and later the drone laptop.
 
 ## Rejected options
 

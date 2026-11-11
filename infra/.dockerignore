@@ -1,0 +1,8 @@
+# Files Docker must never copy into an image built from infra/: TLS keys and
+# certificates, local env files, and the tests. No service builds an image
+# from here yet; this keeps the first one that does from shipping a key.
+certs/
+.env
+.env.*
+*.key
+tests/
