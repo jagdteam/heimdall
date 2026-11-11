@@ -108,7 +108,7 @@ def test_server_stops_when_the_brokers_certificate_changes_to_another_ca(own_bro
     try:
         server.wait_for("subscribed to heimdall/v1/node/+/reading")
         other_certs = make_certs(tmp_path / "other")
-        own_broker.compose("up", "-d", "--force-recreate", certs=other_certs)
+        own_broker.compose("up", "-d", "--force-recreate", "mosquitto", certs=other_certs)
         assert server.wait_for_exit(timeout=30) == 1
         server.wait_for("cannot verify the broker's certificate")
     finally:
