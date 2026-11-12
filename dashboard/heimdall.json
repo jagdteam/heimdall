@@ -205,7 +205,8 @@
             "fillOpacity": 0,
             "showPoints": "auto",
             "spanNulls": false,
-            "insertNulls": 15000
+            "insertNulls": 15000,
+            "axisWidth": 80
           }
         },
         "overrides": []
@@ -284,7 +285,8 @@
             "fillOpacity": 0,
             "showPoints": "auto",
             "spanNulls": false,
-            "insertNulls": 2000
+            "insertNulls": 2000,
+            "axisWidth": 80
           }
         },
         "overrides": [
