@@ -16,6 +16,9 @@ class ButtonTracker {
   // Call it often (every few ms). Returns the event this sample caused.
   ButtonEvent update(bool pressed, uint32_t nowMs);
 
+  // Returns the debounced level: true while the button is held down and the press is stable.
+  bool isDown() const { return stable_; }
+
  private:
   static const uint32_t kDebounceMs = 30;
   static const uint32_t kHoldMs = 3000;
