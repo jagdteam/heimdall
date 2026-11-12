@@ -6,9 +6,10 @@ Every call goes to InfluxDB at once and raises StoreError when it fails, so a
 reading is never dropped without a word; what to do then is the caller's call.
 """
 
+import math
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from influxdb_client import InfluxDBClient, Point, WritePrecision
 from influxdb_client.client.write_api import SYNCHRONOUS
@@ -18,6 +19,16 @@ from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
 TIMEOUT_MS = 10_000
+
+# Where UTC milliseconds count from, for exact conversions to and from datetimes.
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+ONE_MS = timedelta(milliseconds=1)
+
+# A reading's fields by the kind docs/data-schema.md (Reading) gives them.
+TEXT_FIELDS = ("node", "jws")
+INTEGER_FIELDS = ("boot", "seq", "ts", "up_ms")
+DECIMAL_FIELDS = ("p_hpa", "temp_c", "tilt_deg")
+FLAG_FIELDS = ("armed", "tamper")
 
 # Where every read-back stops. Flux stops at now by default, which would miss
 # a reading stamped ahead of the server's clock; the server accepts those up
@@ -74,6 +85,17 @@ class Reading:
     tamper: bool
     jws: str = field(repr=False)
 
+    def __post_init__(self) -> None:
+        """Refuses, by field name, a value the schema does not allow, so no
+        reading is ever stored with a field quietly changed: InfluxDB skips a NaN
+        or infinite field without a word, and a cast would turn "false" into True
+        and 3.7 into 3. A whole number is a fine decimal; true and false are not numbers."""
+        for name in TEXT_FIELDS + INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS:
+            value = getattr(self, name)
+            wanted = wanted_kind(name, value)
+            if wanted:
+                raise ValueError(f"{name} must be {wanted}, not {value!r}")
+
 
 @dataclass(frozen=True)
 class NodePosition:
@@ -83,6 +105,21 @@ class NodePosition:
 
     last: tuple[int, int] | None
     reset_ms: int | None
+
+
+def wanted_kind(name: str, value: object) -> str | None:
+    """What kind of value the reading field must hold, when value is not of
+    it, or None when it is. Only tilt_deg may be None, for an unarmed node."""
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    if name in TEXT_FIELDS:
+        return None if isinstance(value, str) else "a string"
+    if name in INTEGER_FIELDS:
+        return None if is_number and isinstance(value, int) else "an integer"
+    if name in FLAG_FIELDS:
+        return None if isinstance(value, bool) else "true or false"
+    if name == "tilt_deg" and value is None:
+        return None
+    return None if is_number and math.isfinite(value) else "a finite number"
 
 
 def now_ms() -> int:
@@ -135,17 +172,18 @@ class Store:
     def write_reading(self, reading: Reading) -> None:
         """Writes one accepted reading as a node_reading point at its ts. The
         decimals are written as floats even when whole, as JSON may send 1010,
-        so a field never changes type and gets refused. A null tilt_deg is left out."""
+        so a field never changes type and gets refused. A null tilt_deg is left
+        out. Reading has already refused any value of the wrong kind."""
         point = (
             Point("node_reading")
             .tag("node", reading.node)
             .field("p_hpa", float(reading.p_hpa))
             .field("temp_c", float(reading.temp_c))
-            .field("armed", bool(reading.armed))
-            .field("tamper", bool(reading.tamper))
-            .field("boot", int(reading.boot))
-            .field("seq", int(reading.seq))
-            .field("up_ms", int(reading.up_ms))
+            .field("armed", reading.armed)
+            .field("tamper", reading.tamper)
+            .field("boot", reading.boot)
+            .field("seq", reading.seq)
+            .field("up_ms", reading.up_ms)
             .field("jws", reading.jws)
             .time(reading.ts, WritePrecision.MS)
         )
@@ -173,8 +211,8 @@ class Store:
         reset = self._query(LATEST_RESET_FLUX.format(**quoted), f"node_reset {node}")
         reset_ms = None
         if reset:
-            reset_ms = int(reset[0].get_time().timestamp() * 1000)
-        start = datetime.fromtimestamp((reset_ms or 0) / 1000, UTC).isoformat()
+            reset_ms = (reset[0].get_time() - EPOCH) // ONE_MS
+        start = (EPOCH + (reset_ms or 0) * ONE_MS).isoformat()
         flux = LAST_ACCEPTED_FLUX.format(start=flux_string(start), **quoted)
         last = self._query(flux, f"the last node_reading of {node}")
         if not last:

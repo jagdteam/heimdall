@@ -80,7 +80,11 @@ def node_id(text: str) -> str:
 
 
 def reason(text: str) -> str:
-    """Checks the reason given for a reset, for argparse: it must say something."""
+    """Checks the reason given for a reset, for argparse: one line of printable
+    text that says something, so it reads back as written and sends no control
+    codes to whoever prints it."""
+    if not text.isprintable():
+        raise argparse.ArgumentTypeError("the reason must be one line of printable text")
     if not text.strip():
         raise argparse.ArgumentTypeError("the reason must not be empty")
     return text.strip()
