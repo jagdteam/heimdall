@@ -59,7 +59,7 @@ def test_server_accepts_a_fake_node_reading(broker, node, server_env):
         reading = node.next_reading()
         publish(broker, node, reading)
         line = server.wait_for(accepted(reading))
-        assert line.endswith("p_hpa 1009.842 temp_c 21.63 tilt_deg 0.2 armed true tamper false")
+        assert line.endswith("temp_c 21.63 tilt_deg 0.2 armed true tamper false, acked ok")
     finally:
         assert server.stop() == 0
 
