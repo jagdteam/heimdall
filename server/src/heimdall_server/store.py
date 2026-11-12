@@ -123,7 +123,17 @@ def wanted_kind(name: str, value: object) -> str | None:
         return None if isinstance(value, bool) else "true or false"
     if name == "tilt_deg" and value is None:
         return None
-    return None if is_number and math.isfinite(value) else "a finite number"
+    return None if is_number and is_finite(value) else "a finite number"
+
+
+def is_finite(value: int | float) -> bool:
+    """True when value is a number a float can hold exactly enough to store:
+    not NaN or infinite, and not a whole number too large for a float, which
+    JSON allows and math.isfinite would raise OverflowError on."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def now_ms() -> int:
