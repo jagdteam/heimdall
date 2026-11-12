@@ -71,6 +71,8 @@ services:
       - ./influxdb/start.sh:/start.sh:ro
       # The image runs every executable .sh here once, after the first start's setup.
       - ./influxdb/grafana-login.sh:/docker-entrypoint-initdb.d/grafana-login.sh:ro
+      # Makes the server's token when run by hand (infra/README.md, step 4).
+      - ./influxdb/server-token.sh:/server-token.sh:ro
       # The data, and the admin's command-line login that the first start makes.
       - influxdb-data:/var/lib/influxdb2
       - influxdb-config:/etc/influxdb2
