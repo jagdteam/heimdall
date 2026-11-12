@@ -1,0 +1,202 @@
+"""The server's InfluxDB store: writes each accepted reading and each operator
+reset as docs/data-schema.md (InfluxDB) lays them out, and reads back where a
+node left off, so a restarted server does not reopen replays.
+
+Every call goes to InfluxDB at once and raises StoreError when it fails, so a
+reading is never dropped without a word; what to do then is the caller's call.
+"""
+
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from influxdb_client import InfluxDBClient, Point, WritePrecision
+from influxdb_client.client.write_api import SYNCHRONOUS
+from influxdb_client.rest import ApiException
+
+from heimdall_server.settings import InfluxSettings
+
+# How long one InfluxDB call may take before it counts as failed, in milliseconds.
+TIMEOUT_MS = 10_000
+
+# Where every read-back stops. Flux stops at now by default, which would miss
+# a reading stamped ahead of the server's clock; the server accepts those up
+# to 60 s ahead (docs/data-schema.md, Server checks, rule 7).
+FAR_FUTURE = 'time(v: "2100-01-01T00:00:00Z")'
+
+# The newest node_reset point for a node, if it has one. InfluxDB OSS takes
+# no query parameters, so values go in as Flux string literals made by
+# flux_string(), which no value can break out of.
+LATEST_RESET_FLUX = """
+from(bucket: {bucket})
+  |> range(start: 0, stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_reset" and r.node == {node})
+  |> filter(fn: (r) => r._field == "reason")
+  |> group()
+  |> last()
+"""
+
+# The node's reading with the highest (boot, seq) from start on: boot first,
+# then seq, the order the server accepts them in. Not the newest by time,
+# since a node's clock can jump back while its counters only go up.
+LAST_ACCEPTED_FLUX = """
+from(bucket: {bucket})
+  |> range(start: time(v: {start}), stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
+  |> filter(fn: (r) => r._field == "boot" or r._field == "seq")
+  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> group()
+  |> sort(columns: ["boot", "seq"], desc: true)
+  |> limit(n: 1)
+"""
+
+
+class StoreError(RuntimeError):
+    """InfluxDB could not be reached, or refused a write or a query. The message
+    says what was being written or read and where InfluxDB was, and never holds the token."""
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One reading the server accepted: its body's fields (docs/data-schema.md,
+    Reading), ts in UTC milliseconds, and jws, the whole signed message it came
+    in, so it can be checked again later. jws is left out of repr to keep log lines short."""
+
+    node: str
+    boot: int
+    seq: int
+    ts: int
+    up_ms: int
+    p_hpa: float
+    temp_c: float
+    tilt_deg: float | None
+    armed: bool
+    tamper: bool
+    jws: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class NodePosition:
+    """Where a node left off: its last accepted (boot, seq) since its latest
+    reset, or None when it has none, and that reset's time in UTC milliseconds,
+    or None when it was never reset."""
+
+    last: tuple[int, int] | None
+    reset_ms: int | None
+
+
+def now_ms() -> int:
+    """The time now in UTC milliseconds since the epoch."""
+    return time.time_ns() // 1_000_000
+
+
+def flux_string(value: str) -> str:
+    """The value as a Flux string literal: in double quotes, with backslashes,
+    quotes, and ${ escaped, so no value can end the string or run as Flux."""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${")
+    return f'"{escaped}"'
+
+
+def describe(error: Exception) -> str:
+    """A short account of an InfluxDB failure: the HTTP status and InfluxDB's
+    own message when it answered, or the connection error when it did not."""
+    if isinstance(error, ApiException):
+        return f"HTTP {error.status} {error.reason}: {error.message or error.body or ''}".strip()
+    return f"{type(error).__name__}: {error}"
+
+
+class Store:
+    """The server's connection to InfluxDB, with the server's own token, which
+    can read and write the bucket and nothing else (infra/README.md)."""
+
+    def __init__(self, settings: InfluxSettings) -> None:
+        """Prepares the connection; nothing is sent until the first call."""
+        self._settings = settings
+        self._client = InfluxDBClient(
+            url=settings.url, token=settings.token, org=settings.org, timeout=TIMEOUT_MS
+        )
+        # SYNCHRONOUS: each write is sent before it returns, never batched for
+        # later, so a failure raises here, with the reading it was for.
+        self._write_api = self._client.write_api(write_options=SYNCHRONOUS)
+        self._query_api = self._client.query_api()
+
+    def __enter__(self) -> "Store":
+        """Returns the store, for use in a with block that closes it."""
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        """Closes the store at the end of a with block."""
+        self.close()
+
+    def close(self) -> None:
+        """Closes the connection to InfluxDB."""
+        self._client.close()
+
+    def write_reading(self, reading: Reading) -> None:
+        """Writes one accepted reading as a node_reading point at its ts. The
+        decimals are written as floats even when whole, as JSON may send 1010,
+        so a field never changes type and gets refused. A null tilt_deg is left out."""
+        point = (
+            Point("node_reading")
+            .tag("node", reading.node)
+            .field("p_hpa", float(reading.p_hpa))
+            .field("temp_c", float(reading.temp_c))
+            .field("armed", bool(reading.armed))
+            .field("tamper", bool(reading.tamper))
+            .field("boot", int(reading.boot))
+            .field("seq", int(reading.seq))
+            .field("up_ms", int(reading.up_ms))
+            .field("jws", reading.jws)
+            .time(reading.ts, WritePrecision.MS)
+        )
+        if reading.tilt_deg is not None:
+            point.field("tilt_deg", float(reading.tilt_deg))
+        self._write(point, f"node_reading {reading.node} boot {reading.boot} seq {reading.seq}")
+
+    def write_reset(self, node: str, reason: str) -> int:
+        """Writes a node_reset point for the node, with the operator's reason,
+        at the time now, and returns that time in UTC milliseconds."""
+        at = now_ms()
+        point = Point("node_reset").tag("node", node).field("reason", reason)
+        self._write(point.time(at, WritePrecision.MS), f"node_reset {node}")
+        return at
+
+    def position(self, node: str) -> NodePosition:
+        """Reads back where the node left off: its latest reset, then its
+        highest (boot, seq) among the readings from that reset on, or from the
+        start when it was never reset."""
+        quoted = {
+            "bucket": flux_string(self._settings.bucket),
+            "node": flux_string(node),
+            "far_future": FAR_FUTURE,
+        }
+        reset = self._query(LATEST_RESET_FLUX.format(**quoted), f"node_reset {node}")
+        reset_ms = None
+        if reset:
+            reset_ms = int(reset[0].get_time().timestamp() * 1000)
+        start = datetime.fromtimestamp((reset_ms or 0) / 1000, UTC).isoformat()
+        flux = LAST_ACCEPTED_FLUX.format(start=flux_string(start), **quoted)
+        last = self._query(flux, f"the last node_reading of {node}")
+        if not last:
+            return NodePosition(last=None, reset_ms=reset_ms)
+        return NodePosition(last=(last[0]["boot"], last[0]["seq"]), reset_ms=reset_ms)
+
+    def _write(self, point: Point, what: str) -> None:
+        """Sends one point to the bucket, raising StoreError that names what it was for."""
+        try:
+            self._write_api.write(bucket=self._settings.bucket, record=point)
+        except Exception as error:
+            raise StoreError(
+                f"could not write {what} to InfluxDB at {self._settings.url}: {describe(error)}"
+            ) from error
+
+    def _query(self, flux: str, what: str) -> list:
+        """Runs one Flux query and returns its records, raising StoreError that
+        names what it was reading."""
+        try:
+            tables = self._query_api.query(flux)
+        except Exception as error:
+            raise StoreError(
+                f"could not read {what} from InfluxDB at {self._settings.url}: {describe(error)}"
+            ) from error
+        return [record for table in tables for record in table.records]
