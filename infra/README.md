@@ -79,4 +79,4 @@ bash infra/tests/test-broker.sh
 bash infra/tests/test-stack.sh
 ```
 
-The broker tests start their own broker (project `heimdall-test`, host port 18883), and the stack tests their own broker, InfluxDB, and Grafana (project `heimdall-stack-test`, host ports 18884, 18086, and 13000), with throwaway certificates and passwords, and remove them when done. Variables exported in your shell, such as a loaded `.env`, never reach them. The stack tests also check the dashboard and the ceiling alert, so they wait for Grafana: about 65 s, against under a minute for the others. All need Docker running.
+The broker tests start their own broker (project `heimdall-test`, host port 18883), and the stack tests their own broker, InfluxDB, and Grafana (project `heimdall-stack-test`, host ports 18884, 18086, and 13000), with throwaway certificates and passwords, and remove them when done. Variables exported in your shell, such as a loaded `.env`, never reach them. The stack tests also check the dashboard and the ceiling alert, so they wait for Grafana: about 80 s, against under a minute for the others. All need Docker running.
