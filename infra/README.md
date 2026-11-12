@@ -28,7 +28,7 @@ InfluxDB 2 keeps every reading in the bucket `heimdall` for 30 days, in the layo
 
 | Service | Reached at | Logins |
 |---|---|---|
-| InfluxDB | `http://localhost:8086` | `admin` (`INFLUXDB_ADMIN_PASSWORD`); the server's token, write only (`INFLUXDB_TOKEN`); `grafana`, read only (`GRAFANA_INFLUXDB_PASSWORD`) |
+| InfluxDB | `http://localhost:8086` | `admin` (`INFLUXDB_ADMIN_PASSWORD`); the server's token, which can read and write the bucket only (`INFLUXDB_TOKEN`); `grafana`, read only (`GRAFANA_INFLUXDB_PASSWORD`) |
 | Grafana | `http://localhost:3000` | `admin` (`GRAFANA_ADMIN_PASSWORD`); no visitors without a login, and no sign-up |
 
 Both listen on this machine's loopback, 127.0.0.1, only, so nothing off the machine can reach them and their plain HTTP never leaves it. The server runs on this machine too, outside Docker, and reaches InfluxDB there; Grafana reaches it inside Docker.
@@ -59,10 +59,10 @@ You need Docker running. From the repo root:
 
    The first start takes about 20 s while InfluxDB sets itself up. The broker's log shows `mosquitto version 2.1.2 running`, followed by a line every 10 s as it saves its queue.
 
-4. Make the server's InfluxDB token, which can write to the bucket and do nothing else. This prints the token; put it in `.env` as `INFLUXDB_TOKEN`:
+4. Make the server's InfluxDB token, which can read and write the bucket and do nothing else: the server writes every reading, and at start reads back the last one it accepted, so a restart does not reopen replays. This prints the token; put it in `.env` as `INFLUXDB_TOKEN`:
 
    ```
-   docker compose --env-file ../.env exec influxdb sh -c 'influx auth create --description server --write-bucket "$(influx bucket list -n "$DOCKER_INFLUXDB_INIT_BUCKET" --hide-headers | cut -f 1)" --hide-headers | cut -f 3'
+   docker compose --env-file ../.env exec influxdb sh /server-token.sh
    ```
 
 5. Open `http://localhost:3000` on this machine and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`.
