@@ -31,6 +31,15 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `MQTT_PASSWORD` | The same value the broker's machine has in its `.env`: letters and digits only |
 | `MQTT_CA_FILE` | `infra/certs/ca.crt`, copied from the broker's machine when it is another one |
 
+The `reset-node` command below needs only the InfluxDB keys, refused the same way:
+
+| Key | Value |
+|---|---|
+| `INFLUXDB_URL` | `http://localhost:8086` when InfluxDB runs on this machine |
+| `INFLUXDB_TOKEN` | The server's token, which can read and write the bucket and nothing else, made with the command in `infra/README.md` (step 4) |
+| `INFLUXDB_ORG` | `heimdall` |
+| `INFLUXDB_BUCKET` | `heimdall` |
+
 ## Run
 
 Start the broker first (`infra/README.md`), then from this folder:
@@ -43,6 +52,20 @@ Each reading prints as one line, the topic then the message, such as `heimdall/v
 
 Readings that arrive while the server is stopped are kept by the broker and printed when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
 
+## Reset a node after a flash erase
+
+Erasing the node's flash starts its boot counter over at 1, and the server would drop every reading after that as a replay of an older one. So before the node comes back, record the reset (`docs/data-schema.md`, Server checks): from then on the server counts only readings taken after it, and drops any reading taken before it, so nothing from before the erase can be replayed. The history stays in InfluxDB.
+
+1. Stop the server with Ctrl-C. From step 4 on it reads each node's latest reset when it starts, so a running server would not see a new one.
+2. From this folder, with the node's id and why:
+
+   ```
+   .venv/bin/python -m heimdall_server reset-node node-01 --reason "flash erased"
+   ```
+
+   It prints `reset node-01 at 2026-11-12T01:30:00.000+00:00 (flash erased)` once InfluxDB has it. Anything else, such as an InfluxDB that cannot be reached, prints an error and exits 1: the reset was not recorded, so fix that and run it again.
+3. Start the server again, then power the node on.
+
 ## Test and lint
 
 ```
@@ -51,4 +74,4 @@ Readings that arrive while the server is stopped are kept by the broker and prin
 .venv/bin/ruff format --check .
 ```
 
-`tests/test_server_with_broker.py` starts its own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and removes it afterwards; it needs Docker running and is skipped, with the reason shown, when Docker is not. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
+`tests/test_server_with_broker.py` starts its own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and removes it afterwards; it needs Docker running and is skipped, with the reason shown, when Docker is not. `tests/test_store.py` and `tests/test_reset_node.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
