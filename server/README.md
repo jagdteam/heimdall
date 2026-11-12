@@ -6,7 +6,7 @@ Filled in by step:
 
 - Step 3: subscribe to the broker and print each message; `pyproject.toml` and `tests/` are added.
 - Step 4: verify every signature against the node's public key (`NODE_PUBLIC_KEY_PATH` in `.env`); drop and count messages without a valid signature.
-- Step 5: write the readings to InfluxDB; compute drone altitude (drone barometer minus node reference, as in `docs/data-schema.md`) and raise the ceiling alert, using drone readings replayed from recorded Tello flights (part of the vertical slice).
+- Step 5: write the readings to InfluxDB; work out each node's state and send it in a signed ack; compute drone altitude (drone barometer minus node reference, as in `docs/data-schema.md`) and raise the ceiling alert, using drone readings replayed from recorded Tello flights (part of the vertical slice).
 - Step 7: take the drone's live, signed state instead of the replayed readings, and send node state, corrected height, and the ceiling alert to the drone laptop.
 
 Host-side logic such as the signature check and the altitude math is tested off the device, in `tests/`.
@@ -31,6 +31,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `MQTT_PASSWORD` | The same value the broker's machine has in its `.env`: letters and digits only |
 | `MQTT_CA_FILE` | `infra/certs/ca.crt`, copied from the broker's machine when it is another one |
 | `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node |
+| `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
 The `reset-node` command below needs only the InfluxDB keys, refused the same way:
 
@@ -52,8 +53,10 @@ Start the broker first (`infra/README.md`), then from this folder:
 Every reading goes through the seven checks in `docs/data-schema.md` (Server checks), in order: `unknown_id`, `malformed`, `bad_signature`, `bad_body`, `duplicate`, `replay`, `bad_time`. One that passes prints as one line:
 
 ```
-accepted node-01 boot 3 seq 51204 at 2026-11-09T08:19:05.678+00:00 p_hpa 1009.842 temp_c 21.63 tilt_deg 0.2 armed true tamper false
+accepted node-01 boot 3 seq 51204 at 2026-11-09T08:19:05.678+00:00 p_hpa 1009.842 temp_c 21.63 tilt_deg 0.2 armed true tamper false, acked ok
 ```
+
+Each accepted reading gets one ack on `heimdall/v1/node/<node>/ack` (QoS 0, not retained), signed with the server's key, carrying the node's state worked out right after that reading (`docs/data-schema.md`, Ack and Node state). The node shows REF OK only while it holds a valid ack with state `ok`. A dropped message gets no ack.
 
 One that fails is dropped and logged with the first check it failed, why, and how many of those its node has had since the server started:
 
@@ -61,9 +64,19 @@ One that fails is dropped and logged with the first check it failed, why, and ho
 server: WARNING dropped a message from node-01: bad_signature (the signature does not verify; 1 bad_signature from it so far)
 ```
 
-A message on the topic of a node with no key counts against `unknown`. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Until step 5 stores readings, the last accepted `(boot, seq)` is kept in memory only, so a restart forgets it. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
+A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the server started), `unarmed`, `ok`. It logs each node's first state and every change, such as `server: INFO node-01 state: ok`. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Until step 5 stores readings, the last accepted `(boot, seq)` is kept in memory only, so a restart forgets it. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
 
 Readings that arrive while the server is stopped are kept by the broker and checked when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
+
+## Make the server's key
+
+The server signs every ack with its own P-256 key, so nobody else with a broker login can light a node's green LED. Make it once, on the machine the server runs on, from this folder:
+
+```
+.venv/bin/python -m heimdall_server make-server-key
+```
+
+It writes the private key to `SERVER_PRIVATE_KEY_PATH`, readable by this user only, and the public key to `keys/server.pub` at the repo root. Commit `keys/server.pub`: the node's firmware is built with it. Never commit or copy the private key anywhere but a backup only you can open (git ignores `*.pem`, and the hooks refuse a private key). The command never replaces a key that is there: a new key would need new firmware on every node, so it refuses and changes nothing. If the private key is ever lost or leaks, delete both files, run the command again, commit the new `keys/server.pub`, and rebuild the node firmware with it.
 
 ## Reset a node after a flash erase
 
