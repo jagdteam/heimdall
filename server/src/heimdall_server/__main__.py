@@ -1,11 +1,14 @@
 """Runs the server, or one of its operator commands:
 
 python -m heimdall_server [--env-file PATH]
-    Step 4 checks every reading it receives (docs/data-schema.md, Server
-    checks): an accepted one prints as one line starting "accepted", and a
-    dropped one is logged with its reason. Nothing is stored yet.
+    Checks every reading it receives (docs/data-schema.md, Server checks):
+    an accepted one prints as one line starting "accepted" and is acked to
+    its node with the node's state, and a dropped one is logged with its
+    reason. Every 5 s it works out each node's state. Nothing is stored yet.
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
+python -m heimdall_server [--env-file PATH] make-server-key
+    Makes the server's signing key, once, on the machine the server runs on (server/README.md).
 
 Log lines go to stderr and start with "server:".
 """
@@ -21,10 +24,12 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from heimdall_server.checks import NODE_ID, Accepted, NodeKeys, ReadingChecker
+from heimdall_server.acks import AckSigner, load_server_key, make_server_key
+from heimdall_server.checks import NODE_ID, NodeKeys, ReadingChecker
+from heimdall_server.handling import CheckedReadings
 from heimdall_server.nodes import Nodes
-from heimdall_server.settings import InfluxSettings, Settings, SettingsError
-from heimdall_server.store import Reading, Store, StoreError, now_ms
+from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
+from heimdall_server.store import Store, StoreError, now_ms
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,
@@ -37,47 +42,6 @@ from heimdall_server.subscriber import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 log = logging.getLogger("heimdall_server")
-
-
-def describe(reading: Reading) -> str:
-    """One reading as a line of text: the node, boot, seq, the time it was
-    taken in UTC, and each value, with null and true or false as JSON writes them."""
-    taken = datetime.fromtimestamp(reading.ts / 1000, UTC).isoformat(timespec="milliseconds")
-    tilt = "null" if reading.tilt_deg is None else reading.tilt_deg
-    return (
-        f"{reading.node} boot {reading.boot} seq {reading.seq} at {taken} "
-        f"p_hpa {reading.p_hpa} temp_c {reading.temp_c} tilt_deg {tilt} "
-        f"armed {str(reading.armed).lower()} tamper {str(reading.tamper).lower()}"
-    )
-
-
-class CheckedReadings:
-    """Step 4's handling of each reading: runs the checks, prints an accepted
-    reading, and logs a dropped one with its reason and how many of those its
-    node has had. Nothing is stored yet, so each outcome is recorded in Nodes
-    right away; HMDL-32 stores it first (decision 0016 in the team brain)."""
-
-    def __init__(self, checker: ReadingChecker, nodes: Nodes) -> None:
-        """Handles readings with the given checks and memory of each node."""
-        self._checker = checker
-        self._nodes = nodes
-
-    def __call__(self, topic: str, payload: bytes) -> None:
-        """Checks one received reading and reports the outcome."""
-        result = self._checker.check(topic, payload, now_ms())
-        if isinstance(result, Accepted):
-            self._nodes.accepted(result.reading)
-            print(f"accepted {describe(result.reading)}", flush=True)
-            return
-        count = self._nodes.dropped(result.node, result.reason)
-        log.warning(
-            "dropped a message from %s: %s (%s; %d %s from it so far)",
-            result.node,
-            result.reason,
-            result.detail,
-            count,
-            result.reason,
-        )
 
 
 def read_env(env_file: Path) -> dict[str, str]:
@@ -96,8 +60,8 @@ def read_env(env_file: Path) -> dict[str, str]:
 
 
 def load_settings(env_file: Path) -> Settings:
-    """Reads the broker settings from the env file and checks that the CA file
-    and the node's public key file are there."""
+    """Reads the broker settings from the env file and checks that the CA file,
+    the node's public key file, and the server's private key file are there."""
     settings = Settings.from_env(read_env(env_file), env_file.resolve().parent)
     if not settings.ca_file.is_file():
         raise SettingsError(
@@ -109,6 +73,11 @@ def load_settings(env_file: Path) -> Settings:
             f"NODE_PUBLIC_KEY_PATH: no node public key at {settings.node_key_file}; the node's "
             "key is exported from its chip in step 4 as keys/node-01.pub"
         )
+    if not settings.server_key_file.is_file():
+        raise SettingsError(
+            f"SERVER_PRIVATE_KEY_PATH: no server private key at {settings.server_key_file}; "
+            "make one with python -m heimdall_server make-server-key (server/README.md)"
+        )
     return settings
 
 
@@ -119,6 +88,15 @@ def load_node_keys(settings: Settings) -> NodeKeys:
         return NodeKeys.from_file(settings.node_key_file)
     except ValueError as error:
         raise SettingsError(f"NODE_PUBLIC_KEY_PATH: {error}") from error
+
+
+def load_signer(settings: Settings) -> AckSigner:
+    """Loads the server's private key from SERVER_PRIVATE_KEY_PATH, raising
+    SettingsError naming that key when the file is not a P-256 private key."""
+    try:
+        return AckSigner(load_server_key(settings.server_key_file))
+    except ValueError as error:
+        raise SettingsError(f"SERVER_PRIVATE_KEY_PATH: {error}") from error
 
 
 def node_id(text: str) -> str:
@@ -165,6 +143,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     reset.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
     reset.add_argument("--reason", type=reason, required=True, help="why, such as 'flash erased'")
+    commands.add_parser(
+        "make-server-key",
+        help="make the server's signing key, once, on the machine it runs on (server/README.md)",
+    )
     return parser.parse_args(argv)
 
 
@@ -188,29 +170,57 @@ def reset_node(env_file: Path, node: str, why: str) -> int:
     return 0
 
 
+def make_key(env_file: Path) -> int:
+    """Makes the server's key: the private key at SERVER_PRIVATE_KEY_PATH,
+    readable by this user only, and the public key as keys/server.pub next to
+    the env file, to commit. Returns 0, or 1 when the setting is refused or
+    either file is already there; an existing key is never replaced."""
+    try:
+        private_path = server_key_path(read_env(env_file), env_file.resolve().parent)
+    except SettingsError as error:
+        log.error("%s", error)
+        return 1
+    public_path = env_file.resolve().parent / "keys" / "server.pub"
+    try:
+        make_server_key(private_path, public_path)
+    except FileExistsError as error:
+        log.error("%s", error)
+        return 1
+    print(f"private key: {private_path} (keep it on this machine; never commit it)")
+    print(f"public key: {public_path} (commit it; the node firmware needs it)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Runs the command, or the server until Ctrl-C or SIGTERM, and returns the
-    exit code. The server returns 0 after a clean stop, and 1 when the
-    settings, the broker's certificate, or the login is refused, another
-    server takes over, or handling a reading fails."""
+    exit code (see run_server for the server's)."""
     args = parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="server: %(levelname)s %(message)s", stream=sys.stderr
     )
     if args.command == "reset-node":
         return reset_node(args.env_file, args.node, args.reason)
+    if args.command == "make-server-key":
+        return make_key(args.env_file)
+    return run_server(args.env_file)
 
+
+def run_server(env_file: Path) -> int:
+    """Runs the server until Ctrl-C or SIGTERM and returns 0 after a clean
+    stop, or 1 when the settings, a key, the broker's certificate, or the login
+    is refused, another server takes over, or handling a reading fails."""
     try:
-        settings = load_settings(args.env_file)
+        settings = load_settings(env_file)
         keys = load_node_keys(settings)
+        signer = load_signer(settings)
     except SettingsError as error:
         log.error("%s", error)
         return 1
     log.info("checking readings from %s", ", ".join(keys.nodes))
     nodes = Nodes()
-    readings = CheckedReadings(ReadingChecker(keys, nodes), nodes)
+    readings = CheckedReadings(ReadingChecker(keys, nodes), nodes, signer, keys.nodes)
     try:
-        subscriber = ReadingSubscriber(settings, readings)
+        subscriber = ReadingSubscriber(settings, readings, lambda: readings.tick(now_ms()))
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1

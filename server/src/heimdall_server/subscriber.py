@@ -1,5 +1,6 @@
-"""The server's connection to the broker: receives every node's readings and
-hands each one on, as its topic and raw payload, to be checked (checks.py).
+"""The server's connection to the broker: receives every node's readings,
+hands each one on, as its topic and raw payload, to be checked (handling.py),
+and publishes the signed ack it gets back.
 """
 
 import logging
@@ -35,6 +36,13 @@ SESSION_TAKEN_OVER = ReasonCode(PacketTypes.DISCONNECT, "Session taken over")
 # How often run() checks whether to stop, in seconds.
 POLL_SECONDS = 0.2
 
+# How often run() calls on_tick, in seconds: the server sets each node's
+# state every 5 s (docs/data-schema.md, Node state).
+TICK_SECONDS = 5.0
+
+# What on_reading returns: the topic and message of the ack to publish, or None.
+Ack = tuple[str, str] | None
+
 log = logging.getLogger(__name__)
 
 
@@ -64,14 +72,21 @@ class ReadingHandlerError(RuntimeError):
 
 class ReadingSubscriber:
     """The server's MQTT client: logs in over TLS, subscribes to every node's
-    readings at QoS 1 with a persistent session, and passes each reading's
-    topic and payload to on_reading."""
+    readings at QoS 1 with a persistent session, passes each reading's topic
+    and payload to on_reading, publishes the ack it returns at QoS 0 (the
+    schema's ack is QoS 0, not retained), and calls on_tick every 5 s."""
 
-    def __init__(self, settings: Settings, on_reading: Callable[[str, bytes], None]) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        on_reading: Callable[[str, bytes], Ack],
+        on_tick: Callable[[], object] = lambda: None,
+    ) -> None:
         """Prepares the client; nothing connects until run(). Raises
         ssl.SSLError when the CA file holds no certificate."""
         self._settings = settings
         self._on_reading = on_reading
+        self._on_tick = on_tick
         self._stop_requested = False
         self._fatal: Exception | None = None
         # MQTT 5, so the broker says why it drops the server, such as another
@@ -121,8 +136,12 @@ class ReadingSubscriber:
         # paho's own thread runs the connection, so this thread only checks
         # two flags, and a signal handler can stop the server by setting one.
         self._client.loop_start()
+        next_tick = time.monotonic()
         try:
             while not self._stop_requested and self._fatal is None:
+                if time.monotonic() >= next_tick:
+                    self._on_tick()
+                    next_tick += TICK_SECONDS
                 time.sleep(POLL_SECONDS)
         finally:
             self._client.disconnect()
@@ -174,11 +193,22 @@ class ReadingSubscriber:
 
     def _handle_message(self, client, userdata, message: mqtt.MQTTMessage) -> None:
         """Hands one received reading on, as its topic and its raw payload
-        bytes. A failure there stops the server and is reported as itself."""
+        bytes, and publishes the ack it returns. A failure there stops the
+        server and is reported as itself."""
         try:
-            self._on_reading(message.topic, message.payload)
+            ack = self._on_reading(message.topic, message.payload)
         except Exception as error:
             self._fail(ReadingHandlerError(f"could not handle a reading: {error!r}"))
+            return
+        if ack is not None:
+            self._publish_ack(*ack)
+
+    def _publish_ack(self, topic: str, message: str) -> None:
+        """Publishes one ack at QoS 0, not retained. A lost ack only delays
+        REF OK until the next reading's, so a failure is logged, not fatal."""
+        info = self._client.publish(topic, message, qos=0, retain=False)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            log.warning("could not publish the ack on %s: %s", topic, mqtt.error_string(info.rc))
 
     def _handle_disconnect(self, client, userdata, flags, reason_code: ReasonCode, properties):
         """Logs a lost connection; the client then reconnects by itself. When

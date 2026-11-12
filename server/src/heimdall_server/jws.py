@@ -1,5 +1,6 @@
 """Compact JWS with ES256, as every message is signed (docs/data-schema.md,
-Signing): header.body.signature, each part base64url without = padding.
+Signing): header.body.signature, each part base64url without = padding. The
+server checks the node's readings and signs its own acks this way.
 
 The header is compared as a fixed string and never parsed, so no message can
 choose its own algorithm. The signature covers the body's exact bytes, so a
@@ -14,7 +15,10 @@ from dataclasses import dataclass
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from cryptography.hazmat.primitives.asymmetric.utils import (
+    decode_dss_signature,
+    encode_dss_signature,
+)
 
 # base64url of {"alg":"ES256"}: the only header any message may carry.
 HEADER = "eyJhbGciOiJFUzI1NiJ9"
@@ -81,6 +85,15 @@ def split(message: bytes) -> Parts:
     if len(signature_bytes) != SIGNATURE_BYTES:
         raise MalformedError(f"the signature is {len(signature_bytes)} bytes, not 64")
     return Parts(f"{header}.{body}".encode("ascii"), body_bytes, signature_bytes)
+
+
+def sign(key: ec.EllipticCurvePrivateKey, body: bytes) -> str:
+    """Signs the body bytes with ES256 and returns the compact JWS. cryptography
+    gives the signature as DER, so it is converted to r then s, 32 bytes each."""
+    signing_input = f"{HEADER}.{encode(body)}"
+    der = key.sign(signing_input.encode("ascii"), ec.ECDSA(hashes.SHA256()))
+    r, s = decode_dss_signature(der)
+    return f"{signing_input}.{encode(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
 
 
 def verifies(key: ec.EllipticCurvePublicKey, parts: Parts) -> bool:

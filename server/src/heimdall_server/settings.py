@@ -23,19 +23,22 @@ class SettingsError(ValueError):
 @dataclass(frozen=True)
 class Settings:
     """Where the broker is, the server's password, the CA that signed the
-    broker's certificate, and the node's public key file. The password is left
-    out of repr, so printing or logging the settings never shows it."""
+    broker's certificate, the node's public key file, and the server's own
+    private key file, which signs acks. The password is left out of repr, so
+    printing or logging the settings never shows it."""
 
     mqtt_host: str
     mqtt_port: int
     mqtt_password: str = field(repr=False)
     ca_file: Path
     node_key_file: Path
+    server_key_file: Path
 
     @classmethod
     def from_env(cls, env: Mapping[str, str], base_dir: Path) -> "Settings":
-        """Builds the settings from .env values. A relative MQTT_CA_FILE or
-        NODE_PUBLIC_KEY_PATH is taken from base_dir, the .env file's folder.
+        """Builds the settings from .env values. A relative MQTT_CA_FILE,
+        NODE_PUBLIC_KEY_PATH, or SERVER_PRIVATE_KEY_PATH is taken from base_dir,
+        the .env file's folder.
         Raises SettingsError naming the first key that is missing, empty, or
         still a placeholder."""
         return cls(
@@ -44,6 +47,7 @@ class Settings:
             mqtt_password=_password(env),
             ca_file=_path(env, "MQTT_CA_FILE", base_dir),
             node_key_file=_path(env, "NODE_PUBLIC_KEY_PATH", base_dir),
+            server_key_file=server_key_path(env, base_dir),
         )
 
 
@@ -89,6 +93,12 @@ def _required(env: Mapping[str, str], key: str) -> str:
     if value == PLACEHOLDER_PASSWORD or (value.startswith("<") and value.endswith(">")):
         raise SettingsError(f"{key} is still the .env.example placeholder; set a real value")
     return value
+
+
+def server_key_path(env: Mapping[str, str], base_dir: Path) -> Path:
+    """Returns SERVER_PRIVATE_KEY_PATH, taking a relative one from base_dir.
+    The make-server-key command needs only this setting."""
+    return _path(env, "SERVER_PRIVATE_KEY_PATH", base_dir)
 
 
 def _path(env: Mapping[str, str], key: str, base_dir: Path) -> Path:
