@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from heimdall_server import jws
 from heimdall_server.acks import AckSigner
+from heimdall_server.altitude import NodeReference
 from heimdall_server.checks import NodeKeys, ReadingChecker
 from heimdall_server.handling import CheckedReadings
 from heimdall_server.nodes import Nodes
@@ -91,3 +92,14 @@ def test_each_tick_logs_only_the_states_that_changed(handler, node, caplog):
 def test_a_tick_covers_every_node_with_a_key(handler):
     """A node that has never sent anything still gets a state every 5 s: stale."""
     assert handler.tick(0) == {"node-01": NodeState.STALE}
+
+
+def test_the_node_reference_is_the_newest_pressure_and_whether_the_node_is_ok(handler, node):
+    """The altitude correction gets the node's newest accepted pressure, and
+    ok only while the node's state is ok: never a pressure from a stale node."""
+    assert handler.reference("node-01", 0) is None
+    message = node.next_reading()
+    now = ts_of(message)
+    handler.handle(TOPIC, message.encode(), now)
+    assert handler.reference("node-01", now) == NodeReference(p_hpa=1009.842, ok=True)
+    assert handler.reference("node-01", now + 15_001) == NodeReference(p_hpa=1009.842, ok=False)

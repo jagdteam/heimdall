@@ -177,14 +177,16 @@ class ServerProcess:
     """The server started as python -m heimdall_server --env-file <file>, with
     every line it prints (output and log) collected as it arrives."""
 
-    def __init__(self, env_file: Path, output_closed: bool = False) -> None:
-        """Starts the server with the given env file. Settings from the test's
-        own shell are left out, so a developer's MQTT_* variables cannot leak in.
-        With output_closed, its standard output is closed from the start, as
-        when it runs into | head -1 after the first line, and only its log is collected."""
+    def __init__(self, env_file: Path, *options: str, output_closed: bool = False) -> None:
+        """Starts the server with the given env file and any other options.
+        Settings from the test's own shell are left out, so a developer's
+        MQTT_* variables cannot leak in. With output_closed, its standard
+        output is closed from the start, as when it runs into | head -1 after
+        the first line, and only its log is collected."""
         env = {key: value for key, value in os.environ.items() if not key.startswith("MQTT_")}
+        command = [sys.executable, "-u", "-m", "heimdall_server", "--env-file", str(env_file)]
         self._process = subprocess.Popen(
-            [sys.executable, "-u", "-m", "heimdall_server", "--env-file", str(env_file)],
+            [*command, *options],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if output_closed else subprocess.STDOUT,
             text=True,
