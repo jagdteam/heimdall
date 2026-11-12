@@ -49,6 +49,8 @@ class Running:
                 "MQTT_PORT": str(broker.port),
                 "MQTT_PASSWORD": broker.passwords["server"],
                 "MQTT_CA_FILE": str(broker.ca_file),
+                # Needed once the checks (HMDL-28) load the node key; ignored until then.
+                "NODE_PUBLIC_KEY_PATH": "keys/node-01.pub",
             },
             Path.cwd(),
         )
