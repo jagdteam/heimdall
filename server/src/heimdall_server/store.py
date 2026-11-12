@@ -7,6 +7,7 @@ reading is never dropped without a word; what to do then is the caller's call.
 """
 
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -19,6 +20,9 @@ from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
 TIMEOUT_MS = 10_000
+
+# A node id as docs/data-schema.md (Conventions) allows it.
+NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
 
 # Where UTC milliseconds count from, for exact conversions to and from datetimes.
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -190,6 +194,21 @@ class Store:
         if reading.tilt_deg is not None:
             point.field("tilt_deg", float(reading.tilt_deg))
         self._write(point, f"node_reading {reading.node} boot {reading.boot} seq {reading.seq}")
+
+    def write_reject(self, node: str, reason: str) -> None:
+        """Writes a node_reject point for one dropped message, tagged with the
+        node ("unknown" when its id has no key) and the reason, with count 1.
+        It is timed now to the nanosecond, so two drops in the same millisecond
+        stay two points and the count stays right."""
+        point = Point("node_reject").tag("node", node).tag("reason", reason).field("count", 1)
+        self._write(point.time(time.time_ns(), WritePrecision.NS), f"node_reject {node} {reason}")
+
+    def write_state(self, node: str, state: str, age_s: float) -> None:
+        """Writes a node_state point now: the node's state and the age of its
+        newest accepted reading, in seconds, always as a float."""
+        point = Point("node_state").tag("node", node).field("state", state)
+        point.field("age_s", float(age_s))
+        self._write(point.time(now_ms(), WritePrecision.MS), f"node_state {node}")
 
     def write_reset(self, node: str, reason: str) -> int:
         """Writes a node_reset point for the node, with the operator's reason,

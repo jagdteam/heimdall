@@ -94,7 +94,8 @@ def test_an_accepted_reading_is_stored_and_becomes_the_last_accepted():
 
 
 def test_a_dropped_message_is_stored_as_a_reject():
-    """A message the check drops becomes a node_reject with its node and reason, and nothing else."""
+    """A message the check drops becomes a node_reject with its node and
+    reason, and nothing else."""
     store = FakeStore()
     flow = pipeline(store, lambda topic, payload, position, now: Reject("unknown", "unknown_id"))
     flow.handle("heimdall/v1/node/node-99/reading", b"junk")
@@ -160,6 +161,17 @@ def test_a_gap_in_seq_within_a_boot_is_logged(caplog):
         flow.handle(TOPIC, b"3,14")
     messages = [record.getMessage() for record in caplog.records]
     assert messages == ["node-01 boot 3: seq 11 to 13 missed (3 readings)"]
+
+
+def test_one_skipped_reading_is_logged_and_none_is_not(caplog):
+    """A single skipped reading is a gap too, while readings in a row log nothing."""
+    flow = pipeline(FakeStore())
+    with caplog.at_level(logging.WARNING, logger="heimdall_server.pipeline"):
+        flow.handle(TOPIC, b"3,10")
+        flow.handle(TOPIC, b"3,11")
+        flow.handle(TOPIC, b"3,13")
+    messages = [record.getMessage() for record in caplog.records]
+    assert messages == ["node-01 boot 3: seq 12 missed (1 reading)"]
 
 
 def test_a_new_boot_is_logged_and_is_not_a_gap(caplog):

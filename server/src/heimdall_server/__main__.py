@@ -12,7 +12,6 @@ Log lines go to stderr and start with "server:".
 import argparse
 import logging
 import os
-import re
 import signal
 import ssl
 import sys
@@ -22,7 +21,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError
-from heimdall_server.store import Store, StoreError
+from heimdall_server.store import NODE_ID, Store, StoreError
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,
@@ -34,9 +33,6 @@ from heimdall_server.subscriber import (
 
 # This file is server/src/heimdall_server/__main__.py, so the repo root is three folders up.
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-# A node id as docs/data-schema.md (Conventions) allows it.
-NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
 
 log = logging.getLogger("heimdall_server")
 

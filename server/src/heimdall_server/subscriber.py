@@ -1,12 +1,15 @@
-"""The server's connection to the broker: receives every node's readings.
-
-Step 3 only receives and hands each reading on. Checking signatures is step 4
-and saving to InfluxDB is step 5 (README.md, order of work).
+"""The server's connection to the broker: receives every node's readings and
+hands them on one at a time, in the order they came. Each one is confirmed to
+the broker only once it has been handled, so a reading the server could not
+store is never lost: the broker keeps it and sends it again (decision 0016 in
+the team brain).
 """
 
 import logging
+import queue
 import ssl
 import sys
+import threading
 import time
 from collections.abc import Callable
 
@@ -37,6 +40,15 @@ SESSION_TAKEN_OVER = ReasonCode(PacketTypes.DISCONNECT, "Session taken over")
 # How often run() checks whether to stop, in seconds.
 POLL_SECONDS = 0.2
 
+# How many readings the broker may send before the server confirms one. The
+# rest wait at the broker, so a server stuck on a down InfluxDB holds only
+# this many in memory.
+RECEIVE_MAXIMUM = 20
+
+# How long a stopping server waits for the reading in hand, in seconds. One
+# InfluxDB call can take 10 s (store.TIMEOUT_MS).
+WORKER_STOP_SECONDS = 15
+
 log = logging.getLogger(__name__)
 
 
@@ -64,10 +76,19 @@ class ReadingHandlerError(RuntimeError):
     """Handing a reading on failed, such as printing it to a closed pipe."""
 
 
+class NotStored(Exception):  # noqa: N818 - it names what happened, as StopIteration does
+    """Raised by on_reading when the server stops before the reading could be
+    stored. The reading is left unconfirmed, so the broker sends it again
+    after the restart."""
+
+
 class ReadingSubscriber:
     """The server's MQTT client: logs in over TLS, subscribes to every node's
     readings at QoS 1 with a persistent session, and passes each reading's
-    topic and payload to on_reading."""
+    topic and payload to on_reading, one at a time in arrival order, on a
+    thread of its own. A reading is confirmed to the broker only once
+    on_reading returns. subscribed is set once the broker takes the
+    subscription, and stopping once the server starts to stop."""
 
     def __init__(self, settings: Settings, on_reading: Callable[[str, bytes], None]) -> None:
         """Prepares the client; nothing connects until run(). Raises
@@ -76,12 +97,18 @@ class ReadingSubscriber:
         self._on_reading = on_reading
         self._stop_requested = False
         self._fatal: Exception | None = None
+        self.subscribed = threading.Event()
+        self.stopping = threading.Event()
+        self._inbox: queue.Queue[mqtt.MQTTMessage | None] = queue.Queue()
+        self._worker = threading.Thread(target=self._work, name="readings", daemon=True)
         # MQTT 5, so the broker says why it drops the server, such as another
         # server taking the session over, where MQTT 3.1.1 only closes the connection.
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
             client_id=CLIENT_ID,
             protocol=mqtt.MQTTv5,
+            # The worker confirms each reading once it is handled, not paho on arrival.
+            manual_ack=True,
         )
         # PROTOCOL_TLS_CLIENT checks that the CA signed the broker's
         # certificate and that the certificate names the host connected to.
@@ -106,6 +133,7 @@ class ReadingSubscriber:
         over; and ReadingHandlerError when on_reading fails."""
         session = Properties(PacketTypes.CONNECT)
         session.SessionExpiryInterval = SESSION_NEVER_EXPIRES
+        session.ReceiveMaximum = RECEIVE_MAXIMUM
         try:
             self._client.connect(
                 self._settings.mqtt_host,
@@ -120,13 +148,16 @@ class ReadingSubscriber:
                 f"cannot reach the broker at {self._settings.mqtt_host}:"
                 f"{self._settings.mqtt_port}: {error}"
             ) from error
-        # paho's own thread runs the connection, so this thread only checks
-        # two flags, and a signal handler can stop the server by setting one.
+        # paho's own thread runs the connection and the worker handles the
+        # readings, so this thread only checks two flags, and a signal handler
+        # can stop the server by setting one.
+        self._worker.start()
         self._client.loop_start()
         try:
             while not self._stop_requested and self._fatal is None:
                 time.sleep(POLL_SECONDS)
         finally:
+            self._stop_worker()
             self._client.disconnect()
             self._client.loop_stop()
         if self._fatal is not None:
@@ -136,6 +167,32 @@ class ReadingSubscriber:
         """Asks run() to disconnect cleanly and return. It only sets a flag, so
         it is safe to call from a signal handler."""
         self._stop_requested = True
+
+    def _stop_worker(self) -> None:
+        """Lets the worker finish the reading in hand, then stops it. Readings
+        still waiting are left unconfirmed, for the broker to send again."""
+        self.stopping.set()
+        self._inbox.put(None)
+        self._worker.join(WORKER_STOP_SECONDS)
+        if self._worker.is_alive():
+            log.warning("stopped with a reading still being handled; the broker sends it again")
+
+    def _work(self) -> None:
+        """Hands on each received reading in arrival order and confirms it to
+        the broker once on_reading returns. Stops when the server stops, or at
+        the first failure, which stops the server as that error."""
+        while True:
+            message = self._inbox.get()
+            if message is None or self.stopping.is_set():
+                return
+            try:
+                self._on_reading(message.topic, message.payload)
+            except NotStored:
+                return
+            except Exception as error:
+                self._fail(ReadingHandlerError(f"could not handle a reading: {error!r}"))
+                return
+            self._client.ack(message.mid, message.qos)
 
     def _fail(self, error: Exception) -> None:
         """Records why the server must stop; run() raises it."""
@@ -173,14 +230,12 @@ class ReadingSubscriber:
             )
             return
         log.info("subscribed to %s", READING_TOPIC)
+        self.subscribed.set()
 
     def _handle_message(self, client, userdata, message: mqtt.MQTTMessage) -> None:
-        """Hands one received reading on, as its topic and its raw payload
-        bytes. A failure there stops the server and is reported as itself."""
-        try:
-            self._on_reading(message.topic, message.payload)
-        except Exception as error:
-            self._fail(ReadingHandlerError(f"could not handle a reading: {error!r}"))
+        """Queues one received reading for the worker, so paho's thread never
+        waits on InfluxDB and keeps the connection alive meanwhile."""
+        self._inbox.put(message)
 
     def _handle_disconnect(self, client, userdata, flags, reason_code: ReasonCode, properties):
         """Logs a lost connection; the client then reconnects by itself. When
