@@ -33,6 +33,13 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node |
 | `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
+Replaying a flight (below) also needs the InfluxDB keys and:
+
+| Key | Value |
+|---|---|
+| `CEILING_M` | The room's ceiling in metres above the takeoff point: measure it |
+| `CEILING_ALERT_MARGIN_M` | `0.5`: the ceiling alert is on while the drone is closer to the ceiling than this |
+
 The `reset-node` command below needs only the InfluxDB keys, refused the same way:
 
 | Key | Value |
@@ -67,6 +74,36 @@ server: WARNING dropped a message from node-01: bad_signature (the signature doe
 A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the server started), `unarmed`, `ok`. It logs each node's first state and every change, such as `server: INFO node-01 state: ok`. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Until step 5 stores readings, the last accepted `(boot, seq)` is kept in memory only, so a restart forgets it. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
 
 Readings that arrive while the server is stopped are kept by the broker and checked when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
+
+## Replay a recorded flight
+
+Until step 7 brings Gjallarhorn's live drone state, the drone altitude and the ceiling alert run on flights Johnny recorded with Gjallarhorn (decision 0010). The logs are in the team's "Heimdall flight logs" Drive folder and stay out of git (decision 0009). With the broker, InfluxDB, and the node running, from this folder:
+
+```
+.venv/bin/python -m heimdall_server --replay-flight ~/flight-logs/flight-20261106-131410.jsonl --replay-from 15 --replay-to 95
+```
+
+The server runs as usual and also replays the log's Tello states at real speed as `tello-01`, stamped now and spaced as recorded. `--replay-from` and `--replay-to` pick one flight out of a session, in seconds into the log. Each state is stored as a `drone_state` point. From takeoff to landing, each also gets a `drone_altitude` point (`docs/data-schema.md`, Drone altitude):
+
+- Takeoff is the motor timer (`motor_s`) counting again after 2.5 s or more frozen; landing is it frozen for 2.5 s. The server keeps the drone's barometer as `b0` and the node's pressure as `p0` at takeoff.
+- `alt_m = (baro_m - b0) - (H(p) - H(p0))`, with `p` the node's newest pressure, while the node is `ok`. Otherwise, or if the node was not `ok` at takeoff, `alt_m` is the drone's own `h_cm / 100` and `corrected` is false.
+- `ceiling_margin_m = CEILING_M - alt_m`, and `ceiling_alert` is true while it is below `CEILING_ALERT_MARGIN_M`.
+
+The log shows `tello-01 took off`, `tello-01 landed`, and at the end how many altitudes were stored, corrected, and over the alert line. When the replay ends, the server keeps running. If InfluxDB cannot take a point, the replay stops the server with that error, since the drone state is live and cannot wait. A broken log line stops it before it starts, naming the line.
+
+The good replay flights, and what the server's code gives for them with the node's pressure held steady (the real node does not publish yet), against the Tello's own distance sensor `tof_cm` while more than 30 cm over the flat floor:
+
+| Flight | Log and window | Altitudes | Peak | `alt_m - tof` over the floor |
+|---|---|---|---|---|
+| 6 | `flight-20261106-131410.jsonl`, 15 to 95 s | 722 | 2.44 m | mean +0.07 m, spread 0.44 m |
+| 14 | `flight-20261106-150747.jsonl`, 25 to 160 s | 1160 | 1.84 m | mean -0.56 m, spread 0.20 m |
+
+What these show:
+
+- Once the motors spin, the barometer reads about 0.5 m high. `b0` is taken at the first motor tick, with the motors already on, which cancels most of that in flight 6.
+- In flight 14 the link dropped during takeoff, so the first state after it, which becomes `b0`, has the drone already 70 cm up. Every height in that flight reads about 0.6 m low.
+- At touchdown, with `tof_cm` already 10, the barometer dips by 2 to 3 m for under a second, and the frozen motor timer calls the landing only 2 s later. Flight 6 stores 5 altitudes below -0.5 m there, down to -3.1 m; flight 14 stores 40, down to -3.9 m (its 0.6 m offset adds to the dip).
+- Flight 8 is the bad-data case: its motor timer freezes in flight while `h` keeps swinging, so the server calls it landed 2.5 s later and stores no altitude after that.
 
 ## Make the server's key
 
