@@ -11,6 +11,7 @@ import ssl
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 
 import paho.mqtt.client as mqtt
@@ -45,8 +46,15 @@ POLL_SECONDS = 0.2
 # this many in memory.
 RECEIVE_MAXIMUM = 20
 
+# How many handled readings the worker remembers, to know a copy the broker
+# sends again after a reconnect. The broker sends again only what it had sent
+# and not seen confirmed, at most RECEIVE_MAXIMUM, so twice that is plenty.
+HANDLED_REMEMBERED = 2 * RECEIVE_MAXIMUM
+
 # How long a stopping server waits for the reading in hand, in seconds. One
-# InfluxDB call can take 10 s (store.TIMEOUT_MS).
+# InfluxDB call can take 10 s (store.TIMEOUT_MS), and a node's first reading
+# needs two. A reading still in hand after this is left unconfirmed, for the
+# broker to send again.
 WORKER_STOP_SECONDS = 15
 
 log = logging.getLogger(__name__)
@@ -79,7 +87,8 @@ class ReadingHandlerError(RuntimeError):
 class NotStored(Exception):  # noqa: N818 - it names what happened, as StopIteration does
     """Raised by on_reading when the server stops before the reading could be
     stored. The reading is left unconfirmed, so the broker sends it again
-    after the restart."""
+    after the restart. Raised while the server is not stopping, it stops the
+    server as a ReadingHandlerError."""
 
 
 class ReadingSubscriber:
@@ -87,8 +96,9 @@ class ReadingSubscriber:
     readings at QoS 1 with a persistent session, and passes each reading's
     topic and payload to on_reading, one at a time in arrival order, on a
     thread of its own. A reading is confirmed to the broker only once
-    on_reading returns. subscribed is set once the broker takes the
-    subscription, and stopping once the server starts to stop."""
+    on_reading returns, and only on the connection it came on. subscribed is
+    set each time the broker takes the subscription, and stopping once the
+    server starts to stop."""
 
     def __init__(self, settings: Settings, on_reading: Callable[[str, bytes], None]) -> None:
         """Prepares the client; nothing connects until run(). Raises
@@ -99,8 +109,16 @@ class ReadingSubscriber:
         self._fatal: Exception | None = None
         self.subscribed = threading.Event()
         self.stopping = threading.Event()
-        self._inbox: queue.Queue[mqtt.MQTTMessage | None] = queue.Queue()
+        # Each received reading waits here with the number of the connection
+        # it came on, counted up at each login.
+        self._inbox: queue.Queue[tuple[int, mqtt.MQTTMessage] | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, name="readings", daemon=True)
+        self._handled: deque[bytes] = deque(maxlen=HANDLED_REMEMBERED)
+        # Guards the connection number and whether it is up, so a confirmation
+        # is never sent while the connection is being replaced.
+        self._ack_lock = threading.Lock()
+        self._connection = 0
+        self._connected = False
         # MQTT 5, so the broker says why it drops the server, such as another
         # server taking the session over, where MQTT 3.1.1 only closes the connection.
         self._client = mqtt.Client(
@@ -179,20 +197,43 @@ class ReadingSubscriber:
 
     def _work(self) -> None:
         """Hands on each received reading in arrival order and confirms it to
-        the broker once on_reading returns. Stops when the server stops, or at
+        the broker once on_reading returns. A copy the broker sends again of a
+        reading already handled, after a reconnect, is confirmed without being
+        handed on again, so the checks never see an older reading after a
+        newer one and drop it as a replay. Stops when the server stops, or at
         the first failure, which stops the server as that error."""
         while True:
-            message = self._inbox.get()
-            if message is None or self.stopping.is_set():
+            item = self._inbox.get()
+            if item is None or self.stopping.is_set():
                 return
+            connection, message = item
             try:
-                self._on_reading(message.topic, message.payload)
+                # DUP is set by the broker only when it sends a message again,
+                # never passed on from whoever published it.
+                if message.dup and message.payload in self._handled:
+                    log.info("the broker sent a handled reading again on %s", message.topic)
+                else:
+                    self._on_reading(message.topic, message.payload)
+                    self._handled.append(message.payload)
+                self._confirm(connection, message)
             except NotStored:
+                if not self.stopping.is_set():
+                    self._fail(ReadingHandlerError("gave up on a reading while not stopping"))
                 return
             except Exception as error:
                 self._fail(ReadingHandlerError(f"could not handle a reading: {error!r}"))
                 return
-            self._client.ack(message.mid, message.qos)
+
+    def _confirm(self, connection: int, message: mqtt.MQTTMessage) -> None:
+        """Confirms one handled reading to the broker, but only while the
+        connection it came on is still up. A message number means something
+        only on its own connection: after a reconnect the broker may give the
+        same number to a newer reading, and confirming that one before it is
+        handled would lose it. A reading left unconfirmed this way is sent
+        again, and then confirmed as a copy."""
+        with self._ack_lock:
+            if connection == self._connection and self._connected:
+                self._client.ack(message.mid, message.qos)
 
     def _fail(self, error: Exception) -> None:
         """Records why the server must stop; run() raises it."""
@@ -207,6 +248,9 @@ class ReadingSubscriber:
             refusal = f"broker refused the login as {MQTT_USERNAME}: {reason_code}"
             self._fail(LoginRefusedError(refusal))
             return
+        with self._ack_lock:
+            self._connection += 1
+            self._connected = True
         log.info("connected to %s:%d", self._settings.mqtt_host, self._settings.mqtt_port)
         client.subscribe(READING_TOPIC, qos=1)
 
@@ -233,15 +277,21 @@ class ReadingSubscriber:
         self.subscribed.set()
 
     def _handle_message(self, client, userdata, message: mqtt.MQTTMessage) -> None:
-        """Queues one received reading for the worker, so paho's thread never
-        waits on InfluxDB and keeps the connection alive meanwhile."""
-        self._inbox.put(message)
+        """Queues one received reading for the worker, with the connection it
+        came on, so paho's thread never waits on InfluxDB and keeps the
+        connection alive meanwhile."""
+        self._inbox.put((self._connection, message))
 
     def _handle_disconnect(self, client, userdata, flags, reason_code: ReasonCode, properties):
         """Logs a lost connection; the client then reconnects by itself. When
         another server took the session over, this one stops instead: the two
         would push each other off forever and split the readings between them."""
+        with self._ack_lock:
+            self._connected = False
         if reason_code == SESSION_TAKEN_OVER:
+            # Stops paho logging in again while run() waits for the worker,
+            # which would take the session back from the other server.
+            client.disconnect()
             self._fail(
                 AnotherServerError(
                     f"another server logged in as {MQTT_USERNAME} with client id "
