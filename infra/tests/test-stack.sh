@@ -7,7 +7,8 @@
 # 30 days; and data, logins, and the data source survive docker compose down
 # and up. The dashboard in dashboard/ loads with no clicking, its live panels
 # follow the readings and blank when they stop, its history never joins a
-# gap, and the ceiling alert fires only inside the margin.
+# gap, uncorrected drone heights stand out, and the ceiling alert follows the
+# server's call.
 #
 # Starts its own stack as the compose project heimdall-stack-test, with fresh
 # certificates and random passwords in a scratch folder, so it never touches
@@ -304,21 +305,40 @@ EOF
   assert_output "spanNulls=False insertNulls=15000"
 }
 
-# The ceiling alert stays quiet while the drone is outside the 0.5 m margin
-# and fires once it is inside, within one evaluation (10 s).
-test_ceiling_alert_fires_only_inside_the_margin() {
+# The ceiling alert follows the server's call, ceiling_alert, and never a
+# margin of its own: a drone 0.2 m under the ceiling that the server has not
+# flagged stays quiet, and the alert fires within one check (10 s) of the
+# server flagging it.
+test_ceiling_alert_follows_the_servers_call() {
   local tries
-  write_now 'drone_altitude,drone=tello-01 alt_m=1.5,corrected=true,ceiling_margin_m=1.5'
+  write_now 'drone_altitude,drone=tello-01 alt_m=2.8,corrected=true,ceiling_margin_m=0.2,ceiling_alert=false'
   sleep 12
   ceiling_alert_state
   assert_output "inactive"
-  write_now 'drone_altitude,drone=tello-01 alt_m=2.8,corrected=true,ceiling_margin_m=0.2'
+  write_now 'drone_altitude,drone=tello-01 alt_m=2.8,corrected=true,ceiling_margin_m=0.2,ceiling_alert=true'
   for tries in $(seq 30); do
     ceiling_alert_state
     if [ "$(cat "$OUT")" = firing ]; then break; fi
     sleep 1
   done
   assert_output "firing"
+}
+
+# The altitude panel's "Not corrected" line holds exactly the heights the
+# server could not correct with the node's reference, so they never pass for
+# corrected ones.
+test_altitude_panel_marks_uncorrected_heights() {
+  write_now 'drone_altitude,drone=tello-01 alt_m=1.234,corrected=false,ceiling_margin_m=1.766,ceiling_alert=false'
+  write_now 'drone_altitude,drone=tello-01 alt_m=2.345,corrected=true,ceiling_margin_m=0.655,ceiling_alert=false'
+  query_panel "Drone altitude vs ceiling"
+  assert_status 200
+  ran="the \"Not corrected\" line's heights"
+  python3 -c 'import json, sys
+frames = json.load(open(sys.argv[1]))["results"]["C"]["frames"]
+print(" ".join(str(v) for f in frames for v in f["data"]["values"][1]))' "$OUT" > "$OUT.values" 2>&1
+  mv "$OUT.values" "$OUT"
+  assert_output_has "1.234"
+  assert_output_lacks "2.345"
 }
 
 # Grafana ties the ceiling alert to the dashboard's altitude panel, so its
