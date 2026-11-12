@@ -6,9 +6,10 @@ Here now:
 
 - `platformio.ini`: two environments. `esp32` builds and flashes the firmware; `native` runs the host-side unit tests on your computer.
 - `include/pins.h`: every pin the node uses, one comment per pin, taken from the team brain's kit pinout.
-- `src/`: `main.cpp` prints one reading every 5 s, shows it on the OLED, and runs the arm button; `PressureSensor` wraps the BMP280 (0x76) and `TiltSensor` wraps the MPU-6050 (0x68), both on I2C D21/D22; `ArmState` keeps armed, tamper and the gravity reference in flash.
+- `src/`: `main.cpp` prints one reading every 5 s, shows it on the OLED, and runs the arm button; `PressureSensor` wraps the BMP280 (0x76) and `TiltSensor` wraps the MPU-6050 (0x68), both on I2C D21/D22; `ArmState` saves the arm record (armed, tamper and the gravity reference) in flash as one block.
 - `lib/tilt_math/` and `lib/button_tracker/`: the tilt, jolt and tamper math and the button press logic, free of Arduino code so they are tested on the host; `test/` holds their tests.
 - `lib/reference_averager/` and `lib/tamper_detector/`: the mean of the accelerometer samples taken at arming, and the rule that a jolt trips at once but a tilt must last 0.5 s; both free of Arduino code and tested on the host.
+- `lib/arm_record/` and `lib/arm_sequence/`: the arm record as 15 bytes, and the arming sequence and tamper rules (press, hold, boot check, sensor lost) in one class; both free of Arduino code and tested on the host.
 - `lib/banner_art/`: the HEIMDALL banner art (block letters, colors, pixel glyphs), free of Arduino code and tested on the host; `SerialBanner` animates it on serial and `OledDisplay` on the OLED at boot.
 - `lib/reading_range/`: marks a pressure or temperature outside the BMP280's measuring range as unknown (NAN), free of Arduino code and tested on the host.
 - `lib/reading_format/`: turns a reading into text for the OLED (`--` when unknown), free of Arduino code and tested on the host; `OledDisplay` shows the live readings with it.
@@ -50,9 +51,10 @@ Indoors the pressure reads about 1000 to 1025 hPa. The temperature reads a few d
 
 The button on D32 controls tamper detection:
 
-- Short press (released before 3 s): arms the node, then hands off. The node prints `ARMING`, waits 1 s for the board to settle, averages 0.5 s of readings (25 samples) as the gravity reference, then prints `ARMED`. On an armed node it re-arms the same way (`REARMED`) and `tamper` goes back to `false`. Tamper checks pause while `ARMING`. Holding the button for 3 s during `ARMING` cancels it and disarms.
+- Short press (released before 3 s): arms the node, then hands off. The node prints `ARMING`, waits 1 s for the board to settle, averages 0.5 s of readings (25 samples) as the gravity reference, then prints `ARMED`. On an armed node it re-arms the same way (`REARMED`) and `tamper` goes back to `false`. Tamper checks pause while `ARMING`, and while the button is held down (a press can read up to 1.8 g, and every press ends in a re-arm or a disarm anyway). Holding the button for 3 s during `ARMING` cancels it and disarms.
 - Hold for 3 s: disarms (`armed=false`, `tamper=false`). It fires once when the hold reaches 3 s, and the release does nothing. The serial line says `DISARMED`.
 - Tamper turns `true` when the board stays more than 5 degrees from the reference for 0.5 s, or its acceleration differs from the reference by more than 0.5 g (a jolt trips at once). The serial line says `TAMPER: <why> (angle 12.3 deg, jolt 0.04 g)`, with the values that tripped it. It stays `true` until a re-arm or a disarm.
+- Sensor lost: if the MPU-6050 gives 25 failed reads in a row (0.5 s) while armed, tamper turns `true` and the serial line says `TAMPER: MPU-6050 lost (25 failed reads in a row)`. At boot, an armed node that gets no reading prints `WARNING: MPU-6050 gave no reading; boot tamper check skipped`.
 - The OLED status row shows `UNARMED`, `ARMING`, `ARMED` or `TAMPER`.
 
 Why these numbers:
@@ -60,4 +62,8 @@ Why these numbers:
 - 5 degrees, held for 0.5 s: the MPU-6050 noise is well under 1 degree, so 5 degrees catches any pick-up or knock-over without tripping on noise. The 0.5 s hold, the 1 s settle and the averaged reference exist because pressing the button on the breadboard shakes the board: single samples were measured swinging up to 69 degrees and 1.8 g, which tripped tamper right after arming.
 - 0.5 g: catches a lift or a hit, but not someone typing on the same desk. The jolt is measured against the size of the reading at arming, because this sensor reads about 0.84 g at rest instead of 1 g.
 
-The node checks every 20 ms while armed. Armed, tamper and the reference are saved in flash (NVS), and only when a value changes, to spare the flash. They survive a reboot: at boot an armed node averages 0.5 s of readings and sets `tamper` if the mean is more than 5 degrees from the reference, meaning it was moved more than 5 degrees while off.
+The node checks every 20 ms while armed. Armed, tamper and the reference are saved in flash (NVS) as one 15-byte block under the key `state`, so a power cut cannot leave them out of step, and only when the block changes, to spare the flash. If flash cannot be opened or read, or a save fails, the node prints an `ERROR:` line and fails closed: tamper is set (in RAM too) until the next re-arm or disarm.
+
+After updating from an older build, re-arm once: the old per-value flash keys are not read, so the node boots disarmed.
+
+The saved state survives a reboot: at boot an armed node averages 0.5 s of readings and sets `tamper` if the mean is more than 5 degrees from the reference, meaning it was moved more than 5 degrees while off.
