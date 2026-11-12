@@ -17,6 +17,7 @@
 #include "reading_report.h"
 #include "reading_signer.h"
 #include "serial_banner.h"
+#include "tamper_alarm.h"
 #include "tilt_sensor.h"
 
 static const uint32_t kSerialBaud = 115200;
@@ -36,6 +37,7 @@ static MqttLink mqttLink;
 static ReadingReport readingReport;
 static ReadingSigner readingSigner;
 static bool bootCounterFailed = false;  // true when the flash boot counter could not be updated
+static TamperAlarm tamperAlarm;
 static uint32_t lastReadingMs = 0;
 static bool readingDue = true;  // set to show a reading at once, such as after an arm or a tamper
 static uint32_t lastSampleMs = 0;
@@ -267,6 +269,7 @@ void setup() {
     haltWithError("MPU-6050 not found at 0x68; check wiring on D21/D22");
   }
   loadArmState();
+  tamperAlarm.begin();
   checkTamperAtBoot();
   uint32_t boot = 0;
   if (!bootCounter.begin(boot)) {
@@ -294,6 +297,7 @@ void loop() {
     bool ok = tiltSensor.readAcceleration(x, y, z);
     announce(sequence.onSample(ok, x, y, z, button.isBusy(now), now));
   }
+  tamperAlarm.update(sequence.record().tamper, now);
   showReadingIfDue(now);
   delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
 }
