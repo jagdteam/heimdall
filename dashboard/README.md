@@ -19,9 +19,9 @@ Grafana cannot save over or delete these dashboards, so the files here stay the 
 | Reference pressure | The node's newest pressure, in hPa. Blank ("No reading") once no reading has arrived for 15 s, when the server calls the node stale. | `node_reading.p_hpa` |
 | Node state | The server's state for the node: REF OK (green), Unarmed (blue), Stale (orange), Tamper or Rejecting (red). "No state" (orange) once the server has written none for 15 s. | `node_state.state` |
 | Reference pressure history | Every reading. The line breaks wherever readings stop for more than 15 s, so a stopped node shows as a gap, never a flat line. | `node_reading.p_hpa` |
-| Drone altitude vs ceiling | The server's drone altitude, and the ceiling as a dashed red line. The ceiling alert's state shows by the title. | `drone_altitude.alt_m`, plus `ceiling_margin_m` for the ceiling |
+| Drone altitude vs ceiling | The server's drone altitude, and the ceiling as a dashed red line. A height the server could not correct with the node's reference, its fallback to the drone's own height, is drawn over in thick orange as "Not corrected", so it never passes for a corrected one. The ceiling alert's state shows by the title. | `drone_altitude.alt_m`, plus `ceiling_margin_m` for the ceiling and `corrected` for the orange line |
 
-The ceiling alert, "Drone near the ceiling", fires when a drone's newest `ceiling_margin_m` is under 0.5 m, checked every 10 s. It counts the ceiling as `alt_m + ceiling_margin_m`, so `ceiling_margin_m` is the room left above the drone. No drone data is not an alert. It shows on the altitude panel and in Grafana's alert list; it sends no email or message.
+The ceiling alert, "Drone near the ceiling", fires when the server has flagged a drone inside the ceiling's alert margin (`ceiling_alert` true) in the last 10 s, checked every 10 s. The margin lives in the server alone, so Grafana and the server can never disagree on it. No drone data is not an alert. It shows on the altitude panel and in Grafana's alert list; it sends no email or message. The panel draws the ceiling as `alt_m + ceiling_margin_m`, since `ceiling_margin_m` is the room left above the drone.
 
 ## Import into another Grafana
 
