@@ -35,7 +35,7 @@ The `reset-node` command below needs only the InfluxDB keys, refused the same wa
 
 | Key | Value |
 |---|---|
-| `INFLUXDB_URL` | `http://localhost:8086` when InfluxDB runs on this machine |
+| `INFLUXDB_URL` | `http://localhost:8086`: InfluxDB listens on this machine's loopback only, so the server runs next to it |
 | `INFLUXDB_TOKEN` | The server's token, which can read and write the bucket and nothing else, made with the command in `infra/README.md` (step 4) |
 | `INFLUXDB_ORG` | `heimdall` |
 | `INFLUXDB_BUCKET` | `heimdall` |
@@ -56,15 +56,17 @@ Readings that arrive while the server is stopped are kept by the broker and prin
 
 Erasing the node's flash starts its boot counter over at 1, and the server would drop every reading after that as a replay of an older one. So before the node comes back, record the reset (`docs/data-schema.md`, Server checks): from then on the server counts only readings taken after it, and drops any reading taken before it, so nothing from before the erase can be replayed. The history stays in InfluxDB.
 
-1. Stop the server with Ctrl-C. From step 4 on it reads each node's latest reset when it starts, so a running server would not see a new one.
-2. From this folder, with the node's id and why:
+1. Unplug the node, so it sends nothing more, and stop the server with Ctrl-C. Once the server stores readings (step 5), it reads each node's latest reset when it starts, so a running server would not see a new one. Until then the command only records the reset.
+2. Wait one minute, then from this folder, with the node's id and why:
 
    ```
    .venv/bin/python -m heimdall_server reset-node node-01 --reason "flash erased"
    ```
 
-   It prints `reset node-01 at 2026-11-12T01:30:00.000+00:00 (flash erased)` once InfluxDB has it. Anything else, such as an InfluxDB that cannot be reached, prints an error and exits 1: the reset was not recorded, so fix that and run it again.
-3. Start the server again, then power the node on.
+   It prints `reset node-01 at 2026-11-12T01:30:00.000+00:00 (flash erased)` once InfluxDB has it. If InfluxDB cannot be reached or an InfluxDB key is missing, it prints an error and exits 1: the reset was not recorded, so fix that and run it again. A node id outside `a-z`, `0-9`, and `-`, or a reason that is empty or more than one line, exits 2 and records nothing.
+
+   Why the node stays off and you wait: the server counts any reading stamped after the reset as new, and it accepts readings stamped up to 60 s ahead of its own clock. A reading from before the erase stamped after the reset would count as the newest, and every reading after the erase, with its boot counter back at 1, would then drop as a replay until the next reset.
+3. Erase and flash the node now if you have not yet. Start the server again, then plug the node in.
 
 ## Test and lint
 
