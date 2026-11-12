@@ -52,6 +52,31 @@ Each reading prints as one line, the topic then the message, such as `heimdall/v
 
 Readings that arrive while the server is stopped are kept by the broker and printed when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
 
+## How readings are stored (step 5)
+
+Once the server checks signatures (HMDL-28), `src/heimdall_server/pipeline.py` handles each reading, one at a time in the order the broker sent them:
+
+1. The checks in `docs/data-schema.md` (Server checks) accept or drop it, given where its node left off.
+2. The server stores what they decided: a `node_reading` point for an accepted reading, or a `node_reject` point with the reason for a dropped one.
+3. Only then does it confirm the reading to the broker (decision 0016 in the team brain).
+
+Where each node left off is read back from InfluxDB on its first message after the server starts, then kept in memory.
+
+While InfluxDB is down, the server logs `could not write ... trying again in 5 s` and tries the same reading again every 5 seconds. The readings behind it wait at the broker, at most 20 sent ahead, so none is lost or stored out of order, even if the server is stopped meanwhile: the broker sends every reading not yet confirmed again when the server is back, and one that was in fact stored is then dropped as `duplicate`. The node gets no acks meanwhile, so the drone falls back to its uncorrected height.
+
+## Why is a node stale
+
+A node is `stale` once its newest accepted reading is more than 15 s old (`docs/data-schema.md`, Node state). Find which case it is:
+
+| What you see | What it means | Look next at |
+|---|---|---|
+| `node-01 boot 3: seq 11 to 13 missed (3 readings)` in the server log | The node skipped readings it could not take, such as with a BMP280 wire loose (decision 0017), or the server dropped them, which it logs as below | The node's serial log, where each skip is one `ERROR:` line naming the field and why, and its OLED |
+| `node-01 started boot 4 (was boot 3, last seq 10)` in the server log | The node rebooted | The node's serial log from its start |
+| Readings arriving late, with no gap in `seq` | The node lost Wi-Fi or the broker and is sending what it buffered | The broker log (`infra/README.md`) for `node-01` disconnecting and connecting again |
+| Nothing at all, and the broker log shows `node-01` disconnected | The node is off or cannot connect | The node's power, Wi-Fi, and serial log |
+| `dropped a message from node-01: <reason>` in the server log, and `node_reject` points | The server dropped its messages for that reason | The reason in `docs/data-schema.md` (Server checks) |
+| `could not write ... trying again` in the server log | InfluxDB is down, so nothing is stored or confirmed | `infra/README.md` (InfluxDB) |
+
 ## Reset a node after a flash erase
 
 Erasing the node's flash starts its boot counter over at 1, and the server would drop every reading after that as a replay of an older one. So before the node comes back, record the reset (`docs/data-schema.md`, Server checks): from then on the server counts only readings taken after it, and drops any reading taken before it, so nothing from before the erase can be replayed. The history stays in InfluxDB.
@@ -76,4 +101,4 @@ Erasing the node's flash starts its boot counter over at 1, and the server would
 .venv/bin/ruff format --check .
 ```
 
-`tests/test_server_with_broker.py` starts its own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and removes it afterwards; it needs Docker running and is skipped, with the reason shown, when Docker is not. `tests/test_store.py` and `tests/test_reset_node.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
+`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_pipeline.py`, and `tests/test_reset_node.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
