@@ -8,61 +8,10 @@ import time
 from datetime import UTC, datetime
 
 import pytest
-from influxdb_client import InfluxDBClient
 
 from heimdall_server.settings import InfluxSettings
-from heimdall_server.store import NodePosition, Reading, Store, StoreError
-from tests.influxdb_setup import InfluxDB
-
-
-def now_ms() -> int:
-    """The time now in UTC milliseconds since the epoch, as readings carry it."""
-    return time.time_ns() // 1_000_000
-
-
-def reading(node: str, boot: int = 3, seq: int = 51204, ts: int | None = None, **changes):
-    """An accepted reading for the given node with the schema example's values,
-    taken a minute ago unless ts says otherwise, with the given fields changed."""
-    values = {
-        "node": node,
-        "boot": boot,
-        "seq": seq,
-        "ts": now_ms() - 60_000 if ts is None else ts,
-        "up_ms": 9_015_000,
-        "p_hpa": 1009.842,
-        "temp_c": 21.63,
-        "tilt_deg": 0.2,
-        "armed": True,
-        "tamper": False,
-        "jws": "eyJhbGciOiJFUzI1NiJ9.e30.c2lnbmF0dXJl",
-    }
-    values.update(changes)
-    return Reading(**values)
-
-
-@pytest.fixture
-def store(influxdb: InfluxDB):
-    """A store on the test InfluxDB, with the server's token, closed after the test."""
-    with Store(InfluxSettings.from_env(influxdb.env())) as opened:
-        yield opened
-
-
-def stored_points(influxdb: InfluxDB, measurement: str, node: str) -> list[dict]:
-    """Every point of the measurement for the node, read straight from InfluxDB
-    and not through the store: one dict per point, its time under "_time" and
-    each field under its name with the type InfluxDB keeps it as."""
-    flux = (
-        f'from(bucket: "{influxdb.bucket}") |> range(start: 0) '
-        f'|> filter(fn: (r) => r._measurement == "{measurement}" and r.node == "{node}")'
-    )
-    points: dict[datetime, dict] = {}
-    with InfluxDBClient(url=influxdb.url, token=influxdb.token, org=influxdb.org) as client:
-        for table in client.query_api().query(flux):
-            for record in table.records:
-                point = points.setdefault(record.get_time(), {"_time": record.get_time()})
-                point[record.get_field()] = record.get_value()
-                point.update({key: record.values[key] for key in record.values if key == "node"})
-    return list(points.values())
+from heimdall_server.store import NodePosition, Store, StoreError
+from tests.influxdb_setup import now_ms, reading, stored_points
 
 
 def test_reading_is_stored_as_the_schema_lays_it_out(store, influxdb, node_id):
