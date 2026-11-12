@@ -14,6 +14,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Protocol, TypeVar
 
 from heimdall_server.store import NODE_ID, NodePosition, Reading, StoreError, now_ms
 from heimdall_server.subscriber import NotStored
@@ -34,6 +35,8 @@ REASONS = (
 
 log = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
 
 @dataclass(frozen=True)
 class Reject:
@@ -50,8 +53,26 @@ class Reject:
 
 
 # The checks: the topic, the payload, the node's position, and the time now in
-# UTC milliseconds, to a Reading to store or a Reject.
+# UTC milliseconds, to a Reading to store or a Reject. They never raise: a
+# message they cannot read is Reject(node, "bad_body"), since an error stops
+# the server and leaves the message first in line for the next start.
 Check = Callable[[str, bytes, NodePosition, int], Reading | Reject]
+
+
+class ReadingStore(Protocol):
+    """What the pipeline needs from store.Store."""
+
+    def position(self, node: str) -> NodePosition:
+        """Where the node left off."""
+        ...
+
+    def write_reading(self, reading: Reading) -> None:
+        """Stores one accepted reading."""
+        ...
+
+    def write_reject(self, node: str, reason: str) -> None:
+        """Stores one dropped message."""
+        ...
 
 
 def topic_node(topic: str) -> str:
@@ -69,7 +90,7 @@ class ReadingPipeline:
 
     def __init__(
         self,
-        store,
+        store: ReadingStore,
         check: Check,
         stopping: threading.Event,
         retry_seconds: float = RETRY_SECONDS,
@@ -132,7 +153,7 @@ class ReadingPipeline:
                 missed = f"seq {first} to {last} missed ({last - first + 1} readings)"
             log.warning("%s boot %d: %s", reading.node, boot, missed)
 
-    def _retrying(self, call):
+    def _retrying(self, call: Callable[[], T]) -> T:
         """Runs one store call until it works and returns what it returns,
         logging each failure and waiting retry_seconds between tries. Raises
         NotStored when the server starts to stop first."""
