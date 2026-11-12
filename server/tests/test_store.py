@@ -120,6 +120,34 @@ def test_whole_number_values_still_store_as_floats(store, influxdb, node_id):
     assert [type(point["tilt_deg"]) for point in points] == [float, float]
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"p_hpa": float("nan")},
+        {"temp_c": float("inf")},
+        {"tilt_deg": float("-inf")},
+        {"p_hpa": "1009.842"},
+        {"temp_c": True},
+        {"seq": 3.7},
+        {"boot": True},
+        {"ts": "1763000000000"},
+        {"up_ms": None},
+        {"armed": "false"},
+        {"tamper": 0},
+        {"node": None},
+        {"jws": b"eyJ"},
+    ],
+)
+def test_a_reading_with_a_value_of_the_wrong_kind_is_refused(changes):
+    """A reading with a value the schema does not allow is refused by field
+    name, so it is never stored with that field quietly changed: InfluxDB skips
+    a NaN or infinite field without a word, and a cast would turn "false" into
+    True and 3.7 into 3."""
+    [field] = changes
+    with pytest.raises(ValueError, match=f"^{field} "):
+        reading(**{"node": "node-01", **changes})
+
+
 def test_reset_is_stored_as_the_schema_lays_it_out(store, influxdb, node_id):
     """An operator reset becomes one node_reset point tagged with its node, with
     the reason, at the time it was made, which write_reset returns."""
@@ -217,11 +245,13 @@ def test_refused_token_raises_with_context(influxdb, node_id):
 
 @pytest.mark.parametrize(
     "hostile",
-    ['x" or r.node != "', 'x\\" or true or "', "${node}", "x\n|> drop()"],
+    ['x" or r.node != "', 'x\\" or true or "', "${r.node}"],
 )
 def test_a_hostile_node_id_cannot_change_the_query(store, node_id, hostile):
     """A node id written to break out of its Flux string reads as that literal
-    id, so it finds nothing and never another node's readings or resets."""
+    id, so it finds nothing and never another node's readings or resets. Each
+    one, left unescaped, would match every node: by closing the string, by
+    escaping its closing quote, or by interpolating the row's own node."""
     store.write_reading(reading(node_id, boot=4, seq=2))
     store.write_reset(node_id, "flash erased")
     assert store.position(hostile) == NodePosition(last=None, reset_ms=None)

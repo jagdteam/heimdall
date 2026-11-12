@@ -61,12 +61,14 @@ def test_reset_node_refuses_a_bad_node_id(influxdb, tmp_path):
 
 
 def test_reset_node_needs_a_reason(influxdb, node_id, tmp_path):
-    """A reset without a reason, or with an empty one, is refused and writes nothing."""
+    """A reset without a reason, with an empty one, or with one that is not a
+    single line of printable text is refused and writes nothing."""
     env_file = influxdb.write_env(tmp_path / ".env")
     assert run_command(env_file, "reset-node", node_id).returncode == 2
-    result = run_command(env_file, "reset-node", node_id, "--reason", "  ")
-    assert result.returncode == 2
-    assert "reason" in result.stderr
+    for bad in ["  ", "flash\nerased", "flash\x1b[2Jerased"]:
+        result = run_command(env_file, "reset-node", node_id, "--reason", bad)
+        assert result.returncode == 2, repr(bad)
+        assert "reason" in result.stderr
     assert position(influxdb, node_id).reset_ms is None
 
 
