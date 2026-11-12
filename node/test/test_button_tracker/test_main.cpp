@@ -80,6 +80,22 @@ void test_long_hold_across_millis_wrap() {
   TEST_ASSERT_EQUAL(ButtonEvent::LongHold, button.update(true, 3000));
 }
 
+// isDown follows the debounced level: true once a press is stable, false once a release is stable.
+void test_is_down_follows_the_debounced_level() {
+  ButtonTracker button;
+  TEST_ASSERT_FALSE(button.isDown());
+  button.update(true, 1000);
+  TEST_ASSERT_FALSE(button.isDown());  // still inside the debounce time
+  button.update(true, 1030);
+  TEST_ASSERT_TRUE(button.isDown());
+  button.update(true, 2000);
+  TEST_ASSERT_TRUE(button.isDown());
+  button.update(false, 2100);
+  TEST_ASSERT_TRUE(button.isDown());  // the release is not stable yet
+  button.update(false, 2130);
+  TEST_ASSERT_FALSE(button.isDown());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_idle_gives_no_event);
@@ -89,5 +105,6 @@ int main() {
   RUN_TEST(test_press_after_long_hold_is_short_press);
   RUN_TEST(test_short_press_across_millis_wrap);
   RUN_TEST(test_long_hold_across_millis_wrap);
+  RUN_TEST(test_is_down_follows_the_debounced_level);
   return UNITY_END();
 }
