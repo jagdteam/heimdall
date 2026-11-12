@@ -1,7 +1,5 @@
-"""The server's connection to the broker: receives every node's readings.
-
-Step 3 only receives and hands each reading on. Checking signatures is step 4
-and saving to InfluxDB is step 5 (README.md, order of work).
+"""The server's connection to the broker: receives every node's readings and
+hands each one on, as its topic and raw payload, to be checked (checks.py).
 """
 
 import logging

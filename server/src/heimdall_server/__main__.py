@@ -1,8 +1,9 @@
 """Runs the server, or one of its operator commands:
 
 python -m heimdall_server [--env-file PATH]
-    Step 3 prints every reading it receives, one line each: the topic, a
-    space, then the message as received.
+    Step 4 checks every reading it receives (docs/data-schema.md, Server
+    checks): an accepted one prints as one line starting "accepted", and a
+    dropped one is logged with its reason. Nothing is stored yet.
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 
@@ -12,7 +13,6 @@ Log lines go to stderr and start with "server:".
 import argparse
 import logging
 import os
-import re
 import signal
 import ssl
 import sys
@@ -21,29 +21,63 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from heimdall_server.checks import NODE_ID, Accepted, NodeKeys, ReadingChecker
+from heimdall_server.nodes import Nodes
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError
-from heimdall_server.store import Store, StoreError
+from heimdall_server.store import Reading, Store, StoreError, now_ms
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,
     LoginRefusedError,
     ReadingHandlerError,
     ReadingSubscriber,
-    printable,
 )
 
 # This file is server/src/heimdall_server/__main__.py, so the repo root is three folders up.
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-# A node id as docs/data-schema.md (Conventions) allows it.
-NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
-
 log = logging.getLogger("heimdall_server")
 
 
-def print_reading(topic: str, payload: bytes) -> None:
-    """Prints one reading as "topic message", both made safe for a terminal."""
-    print(f"{printable(topic.encode())} {printable(payload)}", flush=True)
+def describe(reading: Reading) -> str:
+    """One reading as a line of text: the node, boot, seq, the time it was
+    taken in UTC, and each value, with null and true or false as JSON writes them."""
+    taken = datetime.fromtimestamp(reading.ts / 1000, UTC).isoformat(timespec="milliseconds")
+    tilt = "null" if reading.tilt_deg is None else reading.tilt_deg
+    return (
+        f"{reading.node} boot {reading.boot} seq {reading.seq} at {taken} "
+        f"p_hpa {reading.p_hpa} temp_c {reading.temp_c} tilt_deg {tilt} "
+        f"armed {str(reading.armed).lower()} tamper {str(reading.tamper).lower()}"
+    )
+
+
+class CheckedReadings:
+    """Step 4's handling of each reading: runs the checks, prints an accepted
+    reading, and logs a dropped one with its reason and how many of those its
+    node has had. Nothing is stored yet, so each outcome is recorded in Nodes
+    right away; HMDL-32 stores it first (decision 0016 in the team brain)."""
+
+    def __init__(self, checker: ReadingChecker, nodes: Nodes) -> None:
+        """Handles readings with the given checks and memory of each node."""
+        self._checker = checker
+        self._nodes = nodes
+
+    def __call__(self, topic: str, payload: bytes) -> None:
+        """Checks one received reading and reports the outcome."""
+        result = self._checker.check(topic, payload, now_ms())
+        if isinstance(result, Accepted):
+            self._nodes.accepted(result.reading)
+            print(f"accepted {describe(result.reading)}", flush=True)
+            return
+        count = self._nodes.dropped(result.node, result.reason)
+        log.warning(
+            "dropped a message from %s: %s (%s; %d %s from it so far)",
+            result.node,
+            result.reason,
+            result.detail,
+            count,
+            result.reason,
+        )
 
 
 def read_env(env_file: Path) -> dict[str, str]:
@@ -62,14 +96,29 @@ def read_env(env_file: Path) -> dict[str, str]:
 
 
 def load_settings(env_file: Path) -> Settings:
-    """Reads the broker settings from the env file and checks the CA file is there."""
+    """Reads the broker settings from the env file and checks that the CA file
+    and the node's public key file are there."""
     settings = Settings.from_env(read_env(env_file), env_file.resolve().parent)
     if not settings.ca_file.is_file():
         raise SettingsError(
             f"no CA certificate at {settings.ca_file}; use ca.crt from infra/certs on the "
             "broker's machine (infra/README.md)"
         )
+    if not settings.node_key_file.is_file():
+        raise SettingsError(
+            f"NODE_PUBLIC_KEY_PATH: no node public key at {settings.node_key_file}; the node's "
+            "key is exported from its chip in step 4 as keys/node-01.pub"
+        )
     return settings
+
+
+def load_node_keys(settings: Settings) -> NodeKeys:
+    """Loads the node's public key from NODE_PUBLIC_KEY_PATH, raising
+    SettingsError naming that key when the file is not a node's P-256 public key."""
+    try:
+        return NodeKeys.from_file(settings.node_key_file)
+    except ValueError as error:
+        raise SettingsError(f"NODE_PUBLIC_KEY_PATH: {error}") from error
 
 
 def node_id(text: str) -> str:
@@ -153,11 +202,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         settings = load_settings(args.env_file)
+        keys = load_node_keys(settings)
     except SettingsError as error:
         log.error("%s", error)
         return 1
+    log.info("checking readings from %s", ", ".join(keys.nodes))
+    nodes = Nodes()
+    readings = CheckedReadings(ReadingChecker(keys, nodes), nodes)
     try:
-        subscriber = ReadingSubscriber(settings, print_reading)
+        subscriber = ReadingSubscriber(settings, readings)
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1
