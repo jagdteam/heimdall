@@ -7,10 +7,13 @@
 #include <button_tracker.h>
 
 #include "arm_state.h"
+#include "boot_counter.h"
 #include "oled_display.h"
 #include "pins.h"
+#include "net_link.h"
 #include "pressure_sensor.h"
 #include "reading_range.h"
+#include "reading_report.h"
 #include "serial_banner.h"
 #include "tilt_sensor.h"
 
@@ -25,6 +28,10 @@ static bool oledReady = false;  // true once the OLED buffer is allocated; an un
 static ArmState armState;
 static ArmSequence sequence;
 static ButtonTracker button;
+static BootCounter bootCounter;
+static NetLink netLink;
+static ReadingReport readingReport;
+static bool bootCounterFailed = false;  // true when the flash boot counter could not be updated
 static uint32_t lastReadingMs = 0;
 static bool readingDue = true;  // set to show a reading at once, such as after an arm or a tamper
 static uint32_t lastSampleMs = 0;
@@ -50,15 +57,22 @@ static void printReading(const PressureReading& pressure, float tiltDegrees) {
                 record.armed ? "true" : "false", record.tamper ? "true" : "false");
 }
 
-// Returns the status word for the OLED: ARMING, TAMPER, ARMED or UNARMED.
+// Returns the status word for the OLED: ARMING, TAMPER, FLASH ERR (boot counter failed), NO REF
+// (last reading skipped), ARMED or UNARMED, in that order of priority.
 static const char* statusText() {
   if (sequence.phase() != ArmPhase::Idle) {
     return "ARMING";
   }
-  if (!sequence.record().armed) {
-    return "UNARMED";
+  if (sequence.record().armed && sequence.record().tamper) {
+    return "TAMPER";
   }
-  return sequence.record().tamper ? "TAMPER" : "ARMED";
+  if (bootCounterFailed) {
+    return "FLASH ERR";
+  }
+  if (readingReport.skipped()) {
+    return "NO REF";
+  }
+  return sequence.record().armed ? "ARMED" : "UNARMED";
 }
 
 // Saves the arm record to flash. If that fails, says so and keeps tamper set in RAM too, so the
@@ -173,6 +187,10 @@ static void showReadingIfDue(uint32_t now) {
     tiltDegrees = sequence.angleFromReference(x, y, z);
   }
   printReading(pressure, tiltDegrees);
+  if (netLink.clockSet()) {
+    readingReport.report(netLink.nowEpochMs(), pressure.pressureHpa, pressure.temperatureC,
+                         tiltDegrees, sequence.record().armed, sequence.record().tamper);
+  }
   if (oledReady) {
     oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees, statusText());
   }
@@ -203,6 +221,13 @@ void setup() {
   }
   loadArmState();
   checkTamperAtBoot();
+  uint32_t boot = 0;
+  if (!bootCounter.begin(boot)) {
+    Serial.println("ERROR: could not update the boot counter in flash");
+    bootCounterFailed = true;
+  }
+  readingReport.setBoot(boot);
+  netLink.begin();
   Serial.println("heimdall node: sensors ready");
 }
 
@@ -211,6 +236,7 @@ void setup() {
 void loop() {
   uint32_t now = millis();
   bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
+  netLink.poll();
   announce(sequence.onButton(button.update(pressed, now), now));
   if (now - lastSampleMs >= kSampleIntervalMs) {
     lastSampleMs = now;
