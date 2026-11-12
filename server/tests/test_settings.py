@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from heimdall_server.__main__ import load_settings
-from heimdall_server.settings import Settings, SettingsError
+from heimdall_server.settings import InfluxSettings, Settings, SettingsError
 
 BASE_DIR = Path("/repo")
 
@@ -108,3 +108,58 @@ def test_env_file_values_are_read_as_written(tmp_path, monkeypatch):
     )
     with pytest.raises(SettingsError, match="MQTT_PASSWORD"):
         load_settings(env_file)
+
+
+def valid_influx_env(**changes: str) -> dict[str, str]:
+    """A complete, valid set of InfluxDB settings, with the given keys changed."""
+    env = {
+        "INFLUXDB_URL": "http://localhost:8086",
+        "INFLUXDB_TOKEN": TEST_PASSWORD,
+        "INFLUXDB_ORG": "heimdall",
+        "INFLUXDB_BUCKET": "heimdall",
+    }
+    env.update(changes)
+    return env
+
+
+def test_reads_every_influxdb_setting():
+    """Each InfluxDB key in .env lands in its setting."""
+    settings = InfluxSettings.from_env(valid_influx_env(INFLUXDB_URL="https://influx.test:8086"))
+    assert settings.url == "https://influx.test:8086"
+    assert settings.token == TEST_PASSWORD
+    assert settings.org == "heimdall"
+    assert settings.bucket == "heimdall"
+
+
+INFLUX_KEYS = ["INFLUXDB_URL", "INFLUXDB_TOKEN", "INFLUXDB_ORG", "INFLUXDB_BUCKET"]
+
+
+@pytest.mark.parametrize("key", INFLUX_KEYS)
+def test_missing_or_empty_influxdb_setting_is_refused_by_name(key):
+    """An InfluxDB key that is missing or empty is refused with an error naming it."""
+    env = valid_influx_env()
+    del env[key]
+    with pytest.raises(SettingsError, match=key):
+        InfluxSettings.from_env(env)
+    with pytest.raises(SettingsError, match=key):
+        InfluxSettings.from_env(valid_influx_env(**{key: ""}))
+
+
+def test_placeholder_influxdb_token_is_refused():
+    """INFLUXDB_TOKEN left as change-me, as .env.example has it, is refused by name."""
+    with pytest.raises(SettingsError, match="INFLUXDB_TOKEN"):
+        InfluxSettings.from_env(valid_influx_env(INFLUXDB_TOKEN="change-me"))
+
+
+@pytest.mark.parametrize("url", ["localhost:8086", "ftp://localhost:8086", "http://", "8086"])
+def test_influxdb_url_must_be_http_or_https(url):
+    """INFLUXDB_URL is refused unless it is an http or https address with a host."""
+    with pytest.raises(SettingsError, match="INFLUXDB_URL"):
+        InfluxSettings.from_env(valid_influx_env(INFLUXDB_URL=url))
+
+
+def test_influxdb_token_never_shows_when_settings_are_printed():
+    """Printing or logging the InfluxDB settings never shows the token."""
+    settings = InfluxSettings.from_env(valid_influx_env())
+    assert TEST_PASSWORD not in repr(settings)
+    assert TEST_PASSWORD not in str(settings)
