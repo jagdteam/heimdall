@@ -75,6 +75,8 @@ def test_whole_number_values_still_store_as_floats(store, influxdb, node_id):
         {"p_hpa": float("nan")},
         {"temp_c": float("inf")},
         {"tilt_deg": float("-inf")},
+        # A whole number too large for a float: JSON allows it, and no float can hold it.
+        {"p_hpa": 10**400},
         {"p_hpa": "1009.842"},
         {"temp_c": True},
         {"seq": 3.7},
