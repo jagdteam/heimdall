@@ -19,6 +19,12 @@ class ButtonTracker {
   // Returns the debounced level: true while the button is held down and the press is stable.
   bool isDown() const { return stable_; }
 
+  // True from the first contact, through any bounce, until the release has settled.
+  // Pausing on this, not isDown(), keeps the click's jolt out of the tamper check.
+  bool isBusy(uint32_t nowMs) const {
+    return raw_ || stable_ || nowMs - rawSinceMs_ < kDebounceMs;
+  }
+
  private:
   static const uint32_t kDebounceMs = 30;
   static const uint32_t kHoldMs = 3000;

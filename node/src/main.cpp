@@ -216,7 +216,7 @@ void loop() {
     lastSampleMs = now;
     float x = 0, y = 0, z = 0;
     bool ok = tiltSensor.readAcceleration(x, y, z);
-    announce(sequence.onSample(ok, x, y, z, button.isDown(), now));
+    announce(sequence.onSample(ok, x, y, z, button.isBusy(now), now));
   }
   showReadingIfDue(now);
   delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
