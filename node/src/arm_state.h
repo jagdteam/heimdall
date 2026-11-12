@@ -1,42 +1,29 @@
-// The node arm and tamper state, kept in the ESP32 flash (NVS) so it survives a reboot.
+// The node arm and tamper state in the ESP32 flash (NVS), so it survives a reboot.
 #ifndef ARM_STATE_H
 #define ARM_STATE_H
 
 #include <Preferences.h>
+#include <arm_record.h>
 
-// Holds armed, tamper and the gravity reference taken at arming. Every change is
-// written to flash at once, and only the values that actually changed are written,
-// to spare the flash.
+// Thin flash storage for one ArmRecord, kept as a single block under one key so a power cut
+// can never leave armed, tamper and the reference out of step. The logic lives in ArmSequence.
 class ArmState {
  public:
-  // Opens the flash namespace "heimdall" and loads the saved state (disarmed on a new board).
-  void begin();
+  // Opens the flash namespace "heimdall". Returns false when it cannot be opened.
+  bool begin();
 
-  // Arms with a fresh gravity reference (x, y, z) and clears tamper. Also used to re-arm.
-  void arm(float refX, float refY, float refZ);
+  // Reads the saved record into out. A board with nothing saved gets the default record
+  // (disarmed) and true. Returns false when the namespace is not open or the saved block is
+  // the wrong size or does not decode.
+  bool load(ArmRecord& out);
 
-  // Disarms and clears tamper.
-  void disarm();
-
-  // Sets tamper to true. Only arm() or disarm() clear it again.
-  void markTamper();
-
-  bool armed() const { return armed_; }
-  bool tamper() const { return tamper_; }
-  float refX() const { return refX_; }
-  float refY() const { return refY_; }
-  float refZ() const { return refZ_; }
+  // Saves the record as one block, writing only when it differs from what is stored, to
+  // spare the flash. Returns false when the namespace is not open or the write came up short.
+  bool save(const ArmRecord& record);
 
  private:
-  // Writes armed and tamper to flash if they differ from what is saved.
-  void saveFlags();
-
   Preferences prefs_;
-  bool armed_ = false;
-  bool tamper_ = false;
-  float refX_ = 0.0f;
-  float refY_ = 0.0f;
-  float refZ_ = 0.0f;
+  bool open_ = false;  // true once begin() has opened the namespace
 };
 
 #endif

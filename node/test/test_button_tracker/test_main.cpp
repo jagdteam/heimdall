@@ -80,6 +80,47 @@ void test_long_hold_across_millis_wrap() {
   TEST_ASSERT_EQUAL(ButtonEvent::LongHold, button.update(true, 3000));
 }
 
+// isDown follows the debounced level: true once a press is stable, false once a release is stable.
+void test_is_down_follows_the_debounced_level() {
+  ButtonTracker button;
+  TEST_ASSERT_FALSE(button.isDown());
+  button.update(true, 1000);
+  TEST_ASSERT_FALSE(button.isDown());  // still inside the debounce time
+  button.update(true, 1030);
+  TEST_ASSERT_TRUE(button.isDown());
+  button.update(true, 2000);
+  TEST_ASSERT_TRUE(button.isDown());
+  button.update(false, 2100);
+  TEST_ASSERT_TRUE(button.isDown());  // the release is not stable yet
+  button.update(false, 2130);
+  TEST_ASSERT_FALSE(button.isDown());
+}
+
+// isBusy is true from the first raw contact, before the debounce makes isDown true.
+void test_is_busy_from_first_contact() {
+  ButtonTracker button;
+  button.update(false, 1000);
+  TEST_ASSERT_FALSE(button.isBusy(1000));
+  button.update(true, 1000);  // raw contact at t = 1000
+  TEST_ASSERT_TRUE(button.isBusy(1001));
+  TEST_ASSERT_FALSE(button.isDown());  // the debounced level has not caught up
+}
+
+// isBusy stays true through a bounce and turns false 30 ms after the release settles.
+void test_is_busy_ends_30_ms_after_release_settles() {
+  ButtonTracker button;
+  button.update(true, 1000);
+  button.update(true, 1040);   // stable press
+  button.update(false, 1100);  // release
+  button.update(true, 1105);   // bounce
+  TEST_ASSERT_TRUE(button.isBusy(1106));
+  button.update(false, 1110);  // release, settles from here
+  TEST_ASSERT_TRUE(button.isBusy(1139));
+  button.update(false, 1140);  // release is now stable
+  TEST_ASSERT_FALSE(button.isDown());
+  TEST_ASSERT_FALSE(button.isBusy(1140));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_idle_gives_no_event);
@@ -89,5 +130,8 @@ int main() {
   RUN_TEST(test_press_after_long_hold_is_short_press);
   RUN_TEST(test_short_press_across_millis_wrap);
   RUN_TEST(test_long_hold_across_millis_wrap);
+  RUN_TEST(test_is_down_follows_the_debounced_level);
+  RUN_TEST(test_is_busy_from_first_contact);
+  RUN_TEST(test_is_busy_ends_30_ms_after_release_settles);
   return UNITY_END();
 }
