@@ -1,7 +1,9 @@
 # The ceiling alert, made by Grafana at every start (infra/docker-compose.yml
-# mounts this folder). It fires when the drone's newest ceiling_margin_m
-# (docs/data-schema.md) is under the alert margin, and shows on the
-# dashboard's "Drone altitude vs ceiling" panel.
+# mounts this folder). The server decides when the drone is inside the alert
+# margin and writes ceiling_alert = true (docs/data-schema.md, HMDL-33); this
+# rule only shows that call, so the margin lives in the server alone and the
+# two can never disagree. It shows on the dashboard's "Drone altitude vs
+# ceiling" panel.
 apiVersion: 1
 
 groups:
@@ -15,17 +17,21 @@ groups:
         title: Drone near the ceiling
         condition: C
         data:
-          # The newest ceiling margin of each drone in the last 30 s.
+          # How many drone states in the last 10 s, one check, the server
+          # flagged inside the margin. ceiling_alert is true or false, and
+          # Grafana's alert expressions need a number, so the query counts
+          # the true ones. The alert clears at most 10 s after the drone leaves
+          # the margin, which errs on the safe side.
           - refId: A
             relativeTimeRange:
-              from: 30
+              from: 10
               to: 0
             datasourceUid: heimdall-influxdb
             model:
               refId: A
               rawQuery: true
               resultFormat: time_series
-              query: SELECT last("ceiling_margin_m") FROM "drone_altitude" WHERE time > now() - 30s GROUP BY "drone"
+              query: SELECT count("ceiling_alert") FROM "drone_altitude" WHERE "ceiling_alert" = true AND time > now() - 10s GROUP BY "drone"
           - refId: B
             datasourceUid: __expr__
             model:
@@ -33,7 +39,6 @@ groups:
               type: reduce
               expression: A
               reducer: last
-          # The alert margin, in metres: 0.5 m until it is agreed with the server's setting (HMDL-33).
           - refId: C
             datasourceUid: __expr__
             model:
@@ -42,15 +47,15 @@ groups:
               expression: B
               conditions:
                 - evaluator:
-                    type: lt
-                    params: [0.5]
-        # No drone in the air is not an alert; a query that fails is.
+                    type: gt
+                    params: [0]
+        # No flagged drone state is not an alert; a query that fails is.
         noDataState: OK
         execErrState: Error
-        # Fires on the first evaluation inside the margin, with no waiting.
+        # Fires on the first check after the server's call, with no waiting.
         for: 0s
         annotations:
-          summary: The drone is within 0.5 m of the ceiling.
+          summary: The server says the drone is inside the ceiling's alert margin.
           __dashboardUid__: heimdall
           __panelId__: "4"
         isPaused: false
