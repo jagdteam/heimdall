@@ -3,10 +3,8 @@
 // or disarm tamper detection with the button.
 #include <Arduino.h>
 #include <Wire.h>
+#include <arm_sequence.h>
 #include <button_tracker.h>
-#include <reference_averager.h>
-#include <tamper_detector.h>
-#include <tilt_math.h>
 
 #include "arm_state.h"
 #include "oled_display.h"
@@ -18,23 +16,15 @@
 
 static const uint32_t kSerialBaud = 115200;
 static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
-static const uint32_t kSampleIntervalMs = 20;     // tamper check while armed
-static const uint32_t kArmSettleMs = 1000;        // after a press, wait for the shaken board to settle
-static const int kArmAverageSamples = 25;         // samples averaged into the reference (0.5 s)
-
-// Where the arming sequence is: not running, waiting for the board to settle, or averaging.
-enum class ArmPhase { Idle, Settling, Averaging };
+static const uint32_t kSampleIntervalMs = 20;     // accelerometer sample for arming and tamper
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
 static OledDisplay oled;
 static bool oledReady = false;  // true once the OLED buffer is allocated; an unplugged screen stays blank
 static ArmState armState;
+static ArmSequence sequence;
 static ButtonTracker button;
-static ReferenceAverager averager;
-static TamperDetector tamperDetector;
-static ArmPhase armPhase = ArmPhase::Idle;
-static uint32_t armPhaseStartMs = 0;  // when the phase began (Averaging: when the last sample was taken)
 static uint32_t lastReadingMs = 0;
 static bool readingDue = true;  // set to show a reading at once, such as after an arm or a tamper
 static uint32_t lastSampleMs = 0;
@@ -47,19 +37,6 @@ static void haltWithError(const char* message) {
   }
 }
 
-// Returns the angle in degrees between this reading and the reference saved at arming.
-static float angleFromReference(float x, float y, float z) {
-  return angleBetweenDegrees(x, y, z, armState.refX(), armState.refY(), armState.refZ());
-}
-
-// Returns the jolt of this reading against the size of the reference saved at arming.
-static float joltFromReference(float x, float y, float z) {
-  float rx = armState.refX();
-  float ry = armState.refY();
-  float rz = armState.refZ();
-  return joltG(x, y, z, sqrtf(rx * rx + ry * ry + rz * rz));
-}
-
 // Prints one line with every reading, in a key=value form that is easy to read and to parse.
 // tiltDegrees is NAN while not armed, which prints as null.
 static void printReading(const PressureReading& pressure, float tiltDegrees) {
@@ -67,131 +44,104 @@ static void printReading(const PressureReading& pressure, float tiltDegrees) {
   if (!isnan(tiltDegrees)) {
     snprintf(tilt, sizeof(tilt), "%.1f", tiltDegrees);
   }
+  const ArmRecord& record = sequence.record();
   Serial.printf("p_hpa=%.3f temp_c=%.2f tilt_deg=%s armed=%s tamper=%s\n",
                 pressure.pressureHpa, pressure.temperatureC, tilt,
-                armState.armed() ? "true" : "false", armState.tamper() ? "true" : "false");
+                record.armed ? "true" : "false", record.tamper ? "true" : "false");
 }
 
 // Returns the status word for the OLED: ARMING, TAMPER, ARMED or UNARMED.
 static const char* statusText() {
-  if (armPhase != ArmPhase::Idle) {
+  if (sequence.phase() != ArmPhase::Idle) {
     return "ARMING";
   }
-  if (!armState.armed()) {
+  if (!sequence.record().armed) {
     return "UNARMED";
   }
-  return armState.tamper() ? "TAMPER" : "ARMED";
+  return sequence.record().tamper ? "TAMPER" : "ARMED";
 }
 
-// Saves and announces tamper, once, the first time it turns true, with the angle and jolt that
-// tripped it, then shows a reading at once so the serial line and the OLED say TAMPER.
-static void raiseTamper(const char* why, float angleDeg, float jolt) {
-  armState.markTamper();
-  Serial.printf("TAMPER: %s (angle %.1f deg, jolt %.2f g)\n", why, angleDeg, jolt);
+// Saves the arm record to flash. If that fails, says so and keeps tamper set in RAM too, so the
+// node fails closed instead of carrying on as if the state were safe.
+static void saveRecord() {
+  if (!armState.save(sequence.record())) {
+    Serial.println("ERROR: could not save arm state to flash");
+    sequence.markTamper();
+  }
   readingDue = true;
+}
+
+// Prints what an event means, and saves the record when the event changed it. Shows a reading
+// at once so the serial line and the OLED follow.
+static void announce(ArmEvent event) {
+  switch (event) {
+    case ArmEvent::None:
+      return;
+    case ArmEvent::ArmingStarted:
+      Serial.println("ARMING");
+      readingDue = true;
+      return;
+    case ArmEvent::ArmFailed:
+      Serial.println("WARNING: MPU-6050 gave no reading; cannot arm");
+      readingDue = true;
+      return;
+    case ArmEvent::BootCheckSkipped:
+      Serial.println("WARNING: MPU-6050 gave no reading; boot tamper check skipped");
+      return;
+    case ArmEvent::Armed:
+      Serial.println("ARMED");
+      break;
+    case ArmEvent::Rearmed:
+      Serial.println("REARMED");
+      break;
+    case ArmEvent::Disarmed:
+      Serial.println("DISARMED");
+      break;
+    case ArmEvent::Tampered:
+      Serial.printf("TAMPER: tilt or jolt over the limit (angle %.1f deg, jolt %.2f g)\n",
+                    sequence.lastAngleDeg(), sequence.lastJoltG());
+      break;
+    case ArmEvent::SensorLost:
+      Serial.printf("TAMPER: MPU-6050 lost (%d failed reads in a row)\n", kSensorLostSamples);
+      break;
+  }
+  saveRecord();
+}
+
+// Loads the saved arm state into the sequence. If flash cannot be opened or read, says why and
+// fails closed: disarmed with tamper set, so the node shows the fault until it is re-armed.
+static void loadArmState() {
+  ArmRecord record;
+  bool ok = armState.begin();
+  if (!ok) {
+    Serial.println("ERROR: could not open flash storage; arm state unknown, tamper set");
+  } else if (!armState.load(record)) {
+    Serial.println("ERROR: saved arm state is unreadable; tamper set");
+    ok = false;
+  }
+  if (!ok) {
+    record = ArmRecord();
+    record.tamper = true;
+  }
+  sequence.load(record);
 }
 
 // At boot, an armed node checks whether it was moved while it was off. It compares the mean of
 // 25 samples (20 ms apart, so one noisy sample cannot trip it) with the saved reference.
 static void checkTamperAtBoot() {
-  if (!armState.armed() || armState.tamper()) {
-    return;
-  }
-  averager.reset();
   for (int i = 0; i < kArmAverageSamples; ++i) {
-    float x, y, z;
-    if (tiltSensor.readAcceleration(x, y, z)) {  // a failed read is skipped
-      averager.add(x, y, z);
-    }
+    float x = 0, y = 0, z = 0;
+    bool ok = tiltSensor.readAcceleration(x, y, z);
+    sequence.addBootSample(ok, x, y, z);
     delay(kSampleIntervalMs);
   }
-  float x, y, z;
-  if (!averager.mean(x, y, z)) {
-    return;
-  }
-  // Only the angle is checked at boot; a mean has no jolt to measure (NAN is ignored).
-  float angle = angleFromReference(x, y, z);
-  if (isTampered(angle, NAN)) {
-    raiseTamper("moved while the node was off", angle, NAN);
-  }
-}
-
-// Starts the arming sequence: tamper checks stop until the new reference is taken.
-static void startArming(uint32_t now) {
-  Serial.println("ARMING");
-  armPhase = ArmPhase::Settling;
-  armPhaseStartMs = now;
-  averager.reset();
-  readingDue = true;
-}
-
-// Ends the arming sequence: the mean of the samples becomes the reference. With no usable
-// sample the node keeps its old state.
-static void finishArming() {
-  float x, y, z;
-  armPhase = ArmPhase::Idle;
-  if (!averager.mean(x, y, z)) {
-    Serial.println("WARNING: MPU-6050 gave no reading; cannot arm");
+  ArmEvent event = sequence.finishBootCheck();
+  if (event == ArmEvent::Tampered) {
+    Serial.printf("TAMPER: moved while the node was off (angle %.1f deg, jolt %.2f g)\n",
+                  sequence.lastAngleDeg(), sequence.lastJoltG());
+    saveRecord();
   } else {
-    bool wasArmed = armState.armed();
-    armState.arm(x, y, z);
-    tamperDetector.reset();
-    Serial.println(wasArmed ? "REARMED" : "ARMED");
-  }
-  readingDue = true;
-}
-
-// Moves the arming sequence on: wait kArmSettleMs for the board to settle, then add one sample
-// every 20 ms until kArmAverageSamples are in. A failed read is skipped.
-static void stepArming(uint32_t now) {
-  if (armPhase == ArmPhase::Settling) {
-    if (now - armPhaseStartMs >= kArmSettleMs) {
-      armPhase = ArmPhase::Averaging;
-      armPhaseStartMs = now;
-    }
-  } else if (armPhase == ArmPhase::Averaging && now - armPhaseStartMs >= kSampleIntervalMs) {
-    armPhaseStartMs = now;
-    float x, y, z;
-    if (tiltSensor.readAcceleration(x, y, z)) {
-      averager.add(x, y, z);
-    }
-    if (averager.count() >= kArmAverageSamples) {
-      finishArming();
-    }
-  }
-}
-
-// Polls the button and acts on a short press (arm or re-arm) or a 3 s hold (disarm, which also
-// cancels an arming in progress). A short press during arming is ignored.
-static void handleButton(uint32_t now) {
-  bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
-  ButtonEvent event = button.update(pressed, now);
-  if (event == ButtonEvent::ShortPress && armPhase == ArmPhase::Idle) {
-    startArming(now);
-  } else if (event == ButtonEvent::LongHold) {
-    armPhase = ArmPhase::Idle;
-    armState.disarm();
-    Serial.println("DISARMED");
-    readingDue = true;
-  }
-}
-
-// While armed and not yet tampered, checks the tilt and the jolt about every 20 ms. A jolt trips
-// at once; a tilt must last (see TamperDetector). Paused while arming.
-static void sampleTamper(uint32_t now) {
-  if (armPhase != ArmPhase::Idle || !armState.armed() || armState.tamper() ||
-      now - lastSampleMs < kSampleIntervalMs) {
-    return;
-  }
-  lastSampleMs = now;
-  float x, y, z;
-  if (!tiltSensor.readAcceleration(x, y, z)) {
-    return;
-  }
-  float angle = angleFromReference(x, y, z);
-  float jolt = joltFromReference(x, y, z);
-  if (tamperDetector.update(angle, jolt)) {
-    raiseTamper("tilt or jolt over the limit", angle, jolt);
+    announce(event);
   }
 }
 
@@ -219,8 +169,8 @@ static void showReadingIfDue(uint32_t now) {
   float tiltDegrees = NAN;  // stays NAN (null) while not armed
   if (!tiltSensor.readAcceleration(x, y, z)) {
     Serial.println("WARNING: MPU-6050 gave an all-zero reading; tilt unknown");
-  } else if (armState.armed()) {
-    tiltDegrees = angleFromReference(x, y, z);
+  } else if (sequence.record().armed) {
+    tiltDegrees = sequence.angleFromReference(x, y, z);
   }
   printReading(pressure, tiltDegrees);
   if (oledReady) {
@@ -251,18 +201,23 @@ void setup() {
   if (!tiltSensor.begin()) {
     haltWithError("MPU-6050 not found at 0x68; check wiring on D21/D22");
   }
-  armState.begin();
+  loadArmState();
   checkTamperAtBoot();
   Serial.println("heimdall node: sensors ready");
 }
 
-// Polls the button, steps the arming, checks for tamper, and shows a reading when due, all
-// without blocking.
+// Polls the button, feeds the arming sequence one accelerometer sample every 20 ms, and shows
+// a reading when due, all without blocking.
 void loop() {
   uint32_t now = millis();
-  handleButton(now);
-  stepArming(now);
-  sampleTamper(now);
+  bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
+  announce(sequence.onButton(button.update(pressed, now), now));
+  if (now - lastSampleMs >= kSampleIntervalMs) {
+    lastSampleMs = now;
+    float x = 0, y = 0, z = 0;
+    bool ok = tiltSensor.readAcceleration(x, y, z);
+    announce(sequence.onSample(ok, x, y, z, button.isDown(), now));
+  }
   showReadingIfDue(now);
   delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
 }
