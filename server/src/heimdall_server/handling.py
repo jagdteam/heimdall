@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from heimdall_server.acks import AckSigner
+from heimdall_server.altitude import NodeReference
 from heimdall_server.checks import Accepted, ReadingChecker
 from heimdall_server.nodes import Nodes
 from heimdall_server.state import NodeState
@@ -81,6 +82,16 @@ class CheckedReadings:
             state = self._nodes.state(reading.node, at_ms)
         print(f"accepted {describe(reading)}, acked {state}", flush=True)
         return self._signer.ack(reading, state)
+
+    def reference(self, node: str, at_ms: int) -> NodeReference | None:
+        """The node's newest accepted pressure and whether its state is ok at
+        at_ms, for the drone altitude's correction, or None with no reading yet."""
+        with self._lock:
+            newest = self._nodes.record(node).newest
+            if newest is None:
+                return None
+            ok = self._nodes.state(node, at_ms) == NodeState.OK
+        return NodeReference(p_hpa=newest.p_hpa, ok=ok)
 
     def tick(self, at_ms: int) -> dict[str, NodeState]:
         """Works out every node's state at at_ms, as the server does every 5 s,

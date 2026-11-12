@@ -1,10 +1,12 @@
 """Runs the server, or one of its operator commands:
 
-python -m heimdall_server [--env-file PATH]
+python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from S] [--replay-to S]]
     Checks every reading it receives (docs/data-schema.md, Server checks):
     an accepted one prints as one line starting "accepted" and is acked to
     its node with the node's state, and a dropped one is logged with its
     reason. Every 5 s it works out each node's state. Nothing is stored yet.
+    With --replay-flight it also replays a Gjallarhorn flight log at real
+    speed as the drone, storing its states and its altitude (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 python -m heimdall_server [--env-file PATH] make-server-key
@@ -28,6 +30,7 @@ from heimdall_server.acks import AckSigner, load_server_key, make_server_key
 from heimdall_server.checks import NODE_ID, NodeKeys, ReadingChecker
 from heimdall_server.handling import CheckedReadings
 from heimdall_server.nodes import Nodes
+from heimdall_server.replay import ReplayPlan
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
 from heimdall_server.store import Store, StoreError, now_ms
 from heimdall_server.subscriber import (
@@ -131,6 +134,16 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=REPO_ROOT / ".env",
         help="the .env file to read settings from (default: .env at the repo root)",
     )
+    parser.add_argument(
+        "--replay-flight",
+        type=Path,
+        metavar="LOG",
+        help="also replay this Gjallarhorn flight log as the drone, at real speed",
+    )
+    parser.add_argument(
+        "--replay-from", type=float, metavar="S", help="replay from S seconds into the log"
+    )
+    parser.add_argument("--replay-to", type=float, metavar="S", help="replay up to S seconds in")
     commands = parser.add_subparsers(
         dest="command",
         title="commands",
@@ -202,17 +215,28 @@ def main(argv: list[str] | None = None) -> int:
         return reset_node(args.env_file, args.node, args.reason)
     if args.command == "make-server-key":
         return make_key(args.env_file)
-    return run_server(args.env_file)
+    return run_server(args)
 
 
-def run_server(env_file: Path) -> int:
-    """Runs the server until Ctrl-C or SIGTERM and returns 0 after a clean
-    stop, or 1 when the settings, a key, the broker's certificate, or the login
-    is refused, another server takes over, or handling a reading fails."""
+def load_replay(args: argparse.Namespace) -> ReplayPlan | None:
+    """The flight to replay with the server, or None without --replay-flight.
+    Raises SettingsError for a broken log or a missing setting."""
+    if args.replay_flight is None:
+        return None
+    env = read_env(args.env_file)
+    return ReplayPlan.load(env, args.replay_flight, args.replay_from, args.replay_to)
+
+
+def run_server(args: argparse.Namespace) -> int:
+    """Runs the server, and the flight replay if asked, until Ctrl-C or SIGTERM.
+    Returns 0 after a clean stop, or 1 when the settings, a key, the broker's
+    certificate, or the login is refused, another server takes over, handling
+    a reading fails, or the replay fails."""
     try:
-        settings = load_settings(env_file)
+        settings = load_settings(args.env_file)
         keys = load_node_keys(settings)
         signer = load_signer(settings)
+        plan = load_replay(args)
     except SettingsError as error:
         log.error("%s", error)
         return 1
@@ -230,6 +254,22 @@ def run_server(env_file: Path) -> int:
     signal.signal(signal.SIGTERM, lambda signum, frame: subscriber.request_stop())
     signal.signal(signal.SIGINT, lambda signum, frame: subscriber.request_stop())
 
+    # The replay corrects with the node's pressure as the server has it; there is one node.
+    node = keys.nodes[0]
+    replay = plan and plan.start(lambda at: readings.reference(node, at), subscriber.request_stop)
+    code = listen(subscriber, settings)
+    error = replay.finish() if replay else None
+    if error is not None:
+        log.error("the flight replay stopped: %s", error)
+        return 1
+    if code == 0:
+        log.info("stopped")
+    return code
+
+
+def listen(subscriber: ReadingSubscriber, settings: Settings) -> int:
+    """Runs the subscriber until it stops and returns 0, or 1 with the reason
+    logged when it stops on an error."""
     try:
         subscriber.run()
     except ssl.SSLCertVerificationError as error:
@@ -248,7 +288,6 @@ def run_server(env_file: Path) -> int:
         # at /dev/null stops Python printing a second error when it exits.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
-    log.info("stopped")
     return 0
 
 
