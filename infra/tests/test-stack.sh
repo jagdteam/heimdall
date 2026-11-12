@@ -292,6 +292,20 @@ EOF
   assert_output_has '"tamper"'
 }
 
+# If the server stops, the state panel never keeps showing its last state:
+# it shows "No state" once the newest state is 15 s old.
+test_node_state_blanks_when_the_server_stops() {
+  write_now 'node_state,node=node-01 state="ok",age_s=1i'
+  query_panel "Node state"
+  assert_status 200
+  assert_output_has '"ok"'
+  sleep 16
+  query_panel "Node state"
+  assert_status 200
+  assert_output_lacks '"ok"'
+  assert_output_lacks '"tamper"'
+}
+
 # The history never draws a line across readings more than 15 s apart, so a
 # stopped node shows as a gap, not a flat line.
 test_history_breaks_the_line_at_a_gap() {
