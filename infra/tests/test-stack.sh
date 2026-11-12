@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Tests for InfluxDB and Grafana in infra/docker-compose.yml, next to the
 # broker: one docker compose up starts all three; Grafana refuses anonymous
-# visitors, the default login, sign-up, and placeholder passwords; Grafana and
-# InfluxDB answer on 127.0.0.1 only; InfluxDB refuses requests without a
-# token; Grafana's own InfluxDB login can read but not write; the bucket keeps
-# 30 days; and data, logins, and the data source survive docker compose down
-# and up.
+# visitors, the default login, sign-up, and placeholder passwords; InfluxDB
+# refuses a short password; Grafana and InfluxDB answer on 127.0.0.1 only;
+# InfluxDB refuses requests without a token; Grafana's own InfluxDB login can
+# read but not write; the server's token can read and write the bucket and
+# nothing else; the bucket keeps 30 days; and data, logins, and the data
+# source survive docker compose down and up.
 #
 # Starts its own stack as the compose project heimdall-stack-test, with fresh
 # certificates and random passwords in a scratch folder, so it never touches
@@ -192,6 +193,37 @@ test_grafana_influxdb_login_is_read_only() {
   assert_status 403
 }
 
+# The server's token from infra/README.md step 4 can write a reading and read
+# it back, as the server does at start to find the last accepted (boot, seq),
+# and can do nothing else: it sees no other token and cannot write to any
+# other bucket. The token is kept out of $OUT, so a failure never prints it.
+test_server_token_reads_and_writes_only_the_bucket() {
+  local token
+  ran="sh /server-token.sh"
+  token=$(stack exec -T influxdb sh /server-token.sh 2> "$OUT" < /dev/null)
+  status=$?
+  assert_status 0
+  ran="write with the server's token"
+  status=$(curl -s -o "$OUT" -w '%{http_code}' -H "Authorization: Token $token" \
+    --data-binary 'node_reading,node=node-01 p_hpa=1012.345' "$INFLUXDB/api/v2/write?org=heimdall&bucket=heimdall")
+  assert_status 204
+  ran="read with the server's token"
+  status=$(curl -s -o "$OUT" -w '%{http_code}' -H "Authorization: Token $token" \
+    -H 'Content-Type: application/vnd.flux' -H 'Accept: application/csv' \
+    --data-binary 'from(bucket: "heimdall") |> range(start: -1h) |> filter(fn: (r) => r._measurement == "node_reading")' \
+    "$INFLUXDB/api/v2/query?org=heimdall")
+  assert_status 200
+  assert_output_has "1012.345"
+  ran="list tokens with the server's token"
+  status=$(curl -s -o "$OUT" -w '%{http_code}' -H "Authorization: Token $token" "$INFLUXDB/api/v2/authorizations")
+  assert_status 200
+  assert_output_has '"authorizations": []'
+  ran="write to another bucket with the server's token"
+  status=$(curl -s -o "$OUT" -w '%{http_code}' -H "Authorization: Token $token" \
+    --data-binary 'node_reading,node=node-01 p_hpa=1' "$INFLUXDB/api/v2/write?org=heimdall&bucket=_monitoring")
+  assert_status 403
+}
+
 # ---- Grafana reads InfluxDB with no clicking ----
 
 # The provisioned data source reaches InfluxDB and reads a reading back.
@@ -263,6 +295,17 @@ test_placeholder_influxdb_password_stops_influxdb() {
   start_bad_service influxdb "$bad_env"
   assert_failed
   assert_output_has "INFLUXDB_ADMIN_PASSWORD"
+}
+
+# A password shorter than 8 characters, which InfluxDB's setup would refuse
+# with a less clear message, stops InfluxDB at the start check, naming the key.
+test_short_influxdb_password_stops_influxdb() {
+  local bad_env="$TEST_ROOT/short-influxdb.env"
+  write_stack_env_file "$GRAFANA_ADMIN_PW" abc1234 "$bad_env"
+  ran="start InfluxDB with a 7-character INFLUXDB_ADMIN_PASSWORD"
+  start_bad_service influxdb "$bad_env"
+  assert_failed
+  assert_output_has "INFLUXDB_ADMIN_PASSWORD is empty or shorter than 8 characters"
 }
 
 # Makes the test certificates, the env file, and the test dashboard, then
