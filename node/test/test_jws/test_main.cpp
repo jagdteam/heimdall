@@ -104,7 +104,7 @@ void test_round_trip_lengths() {
     TEST_ASSERT_NULL(strchr(enc, '='));
     TEST_ASSERT_TRUE(base64urlDecode(enc, n, dec, sizeof(dec), &outLen));
     TEST_ASSERT_EQUAL_UINT(len, outLen);
-    TEST_ASSERT_EQUAL_MEMORY(data, dec, len);
+    if (len > 0) TEST_ASSERT_EQUAL_MEMORY(data, dec, len);  // Unity rejects a zero-length compare
   }
 }
 
