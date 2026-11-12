@@ -227,7 +227,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Drone altitude vs ceiling",
-      "description": "The server's drone altitude, corrected with the node's reference, against the ceiling. The ceiling alert fires inside the alert margin.",
+      "description": "The server's drone altitude, corrected with the node's reference, against the ceiling. Orange where the server fell back to the drone's own height because the node was not ok. The ceiling alert's state shows by the title.",
       "gridPos": {
         "x": 0,
         "y": 15,
@@ -260,6 +260,17 @@
           "resultFormat": "time_series",
           "query": "SELECT \"alt_m\" + \"ceiling_margin_m\" AS \"Ceiling\" FROM \"drone_altitude\" WHERE \"drone\" = 'tello-01' AND $timeFilter",
           "alias": "Ceiling"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"alt_m\" AS \"Not corrected\" FROM \"drone_altitude\" WHERE \"drone\" = 'tello-01' AND \"corrected\" = false AND $timeFilter",
+          "alias": "Not corrected"
         }
       ],
       "fieldConfig": {
@@ -314,6 +325,25 @@
                     10
                   ]
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Not corrected"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 4
               }
             ]
           }
