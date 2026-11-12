@@ -100,15 +100,22 @@ class ReadingSubscriber:
     set each time the broker takes the subscription, and stopping once the
     server starts to stop."""
 
-    def __init__(self, settings: Settings, on_reading: Callable[[str, bytes], None]) -> None:
-        """Prepares the client; nothing connects until run(). Raises
-        ssl.SSLError when the CA file holds no certificate."""
+    def __init__(
+        self,
+        settings: Settings,
+        on_reading: Callable[[str, bytes], None],
+        stopping: threading.Event | None = None,
+    ) -> None:
+        """Prepares the client; nothing connects until run(). stopping, when
+        given, is the event to set as the server starts to stop, shared with
+        whatever on_reading waits on. Raises ssl.SSLError when the CA file
+        holds no certificate."""
         self._settings = settings
         self._on_reading = on_reading
         self._stop_requested = False
         self._fatal: Exception | None = None
         self.subscribed = threading.Event()
-        self.stopping = threading.Event()
+        self.stopping = stopping or threading.Event()
         # Each received reading waits here with the number of the connection
         # it came on, counted up at each login.
         self._inbox: queue.Queue[tuple[int, mqtt.MQTTMessage] | None] = queue.Queue()
