@@ -153,7 +153,8 @@ start_test_broker() {
     exit 1
   fi
   write_env_file "$SERVER_PW" "$ENV_FILE"
-  if ! compose up -d > "$TEST_ROOT/up.out" 2>&1; then
+  # Only the broker: InfluxDB and Grafana have their own tests (test-stack.sh).
+  if ! compose up -d mosquitto > "$TEST_ROOT/up.out" 2>&1; then
     echo "FAIL test-broker: docker compose up failed:"
     sed 's/^/  /' "$TEST_ROOT/up.out"
     exit 1

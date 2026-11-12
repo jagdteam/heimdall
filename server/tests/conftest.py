@@ -133,7 +133,8 @@ def running_broker(root: Path, project: str, port: int):
     )
     broker = Broker("localhost", port, certs / "ca.crt", passwords, project, root)
     try:
-        broker.compose("up", "-d")
+        # Only the broker: the server's tests need nothing else from infra/.
+        broker.compose("up", "-d", "mosquitto")
         broker.wait_until_ready()
         yield broker
     finally:
