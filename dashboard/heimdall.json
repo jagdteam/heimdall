@@ -278,8 +278,8 @@
         "defaults": {
           "unit": "suffix:m",
           "decimals": 1,
-          "min": 0,
           "custom": {
+            "axisSoftMin": 0,
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 0,

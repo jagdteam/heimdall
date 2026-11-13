@@ -17,21 +17,24 @@ groups:
         title: Drone near the ceiling
         condition: C
         data:
-          # How many drone states in the last 10 s, one check, the server
-          # flagged inside the margin. ceiling_alert is true or false, and
-          # Grafana's alert expressions need a number, so the query counts
-          # the true ones. The alert clears at most 10 s after the drone leaves
-          # the margin, which errs on the safe side.
+          # How many drone states in the last 15 s the server flagged inside
+          # the margin. Each check looks back 5 s further than the 10 s
+          # between checks, so a single flag that reaches InfluxDB a moment
+          # after the check that should have seen it is still caught by the
+          # next. ceiling_alert is true or false, and Grafana's alert
+          # expressions need a number, so the query counts the true ones. The
+          # alert clears at most 15 s after the drone leaves the margin, which
+          # errs on the safe side.
           - refId: A
             relativeTimeRange:
-              from: 10
+              from: 15
               to: 0
             datasourceUid: heimdall-influxdb
             model:
               refId: A
               rawQuery: true
               resultFormat: time_series
-              query: SELECT count("ceiling_alert") FROM "drone_altitude" WHERE "ceiling_alert" = true AND time > now() - 10s GROUP BY "drone"
+              query: SELECT count("ceiling_alert") FROM "drone_altitude" WHERE "ceiling_alert" = true AND time > now() - 15s GROUP BY "drone"
           - refId: B
             datasourceUid: __expr__
             model:
