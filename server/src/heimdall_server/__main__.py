@@ -28,12 +28,12 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from heimdall_server.acks import AckSigner, load_server_key, make_server_key
-from heimdall_server.checks import NODE_ID, NodeKeys, ReadingChecker
+from heimdall_server.checks import NodeKeys, ReadingChecker
 from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
-from heimdall_server.store import Store, StoreError
+from heimdall_server.store import NODE_ID, Store, StoreError
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,

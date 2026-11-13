@@ -32,6 +32,17 @@ def test_a_signed_body_that_is_not_a_json_object_is_bad_body(checker, node, raw)
 
 
 @pytest.mark.parametrize(
+    "raw",
+    ['{"v":1,"seq":' + "1" * 5000 + "}", "[" * 100_000],
+)
+def test_a_body_json_cannot_read_is_bad_body_rather_than_an_error(checker, node, raw):
+    """A whole number of more than 4300 digits, or arrays nested too deep, make
+    Python's JSON reader raise rather than return; that drops as bad_body,
+    since an error in the checks would stop the server on the same message every restart."""
+    assert reason_of(checker.check(TOPIC, signed(node, raw), 0)) == Reason.BAD_BODY
+
+
+@pytest.mark.parametrize(
     "changes",
     [
         {"v": 2},
