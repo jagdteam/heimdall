@@ -15,7 +15,7 @@ import pytest
 from influxdb_client import InfluxDBClient
 
 from heimdall_server.settings import InfluxSettings
-from heimdall_server.store import Reading, Store
+from heimdall_server.store import FAR_FUTURE, Reading, Store
 from tests.conftest import COMPOSE_FILE, compose_environment, docker_is_running
 
 # The test InfluxDB's host port, apart from the real 8086 and the stack tests' 18086.
@@ -143,13 +143,11 @@ def reading(node: str, boot: int = 3, seq: int = 51204, ts: int | None = None, *
 
 def query(influxdb: InfluxDB, measurement: str, node: str) -> list:
     """Every record of the measurement for the node, read straight from
-    InfluxDB and not through the store, oldest first. It reads up to 2100, as
-    the store does, not up to InfluxDB's now: points are timed by this
-    machine's clock, which can run a few ms ahead of InfluxDB's in Docker, so
-    a point written just before the query could otherwise be missed."""
+    InfluxDB and not through the store, oldest first. It reads up to far in
+    the future, as the store does, since a reading may be stamped ahead of
+    InfluxDB's clock."""
     flux = (
-        f'from(bucket: "{influxdb.bucket}") '
-        "|> range(start: 0, stop: 2100-01-01T00:00:00Z) "
+        f'from(bucket: "{influxdb.bucket}") |> range(start: 0, stop: {FAR_FUTURE}) '
         f'|> filter(fn: (r) => r._measurement == "{measurement}" and r.node == "{node}")'
     )
     with InfluxDBClient(url=influxdb.url, token=influxdb.token, org=influxdb.org) as client:

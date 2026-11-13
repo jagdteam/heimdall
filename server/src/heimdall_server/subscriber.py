@@ -95,18 +95,15 @@ class ReadingSubscriber:
         self._fatal: Exception | None = None
         self.subscribed = threading.Event()
         self.stopping = stopping or threading.Event()
-        # Each received reading waits here with the number of the connection
-        # it came on, counted up at each login.
+        # Each reading waits here with the number of the login it came on.
         self._inbox: queue.Queue[tuple[int, mqtt.MQTTMessage] | None] = queue.Queue()
         self._worker = threading.Thread(target=self._work, name="readings", daemon=True)
         self._handled: deque[bytes] = deque(maxlen=HANDLED_REMEMBERED)
-        # Guards the connection number and whether it is up, so a confirmation
-        # is never sent while the connection is being replaced.
+        # So a confirmation is never sent while the connection is being replaced.
         self._ack_lock = threading.Lock()
         self._connection = 0
         self._connected = False
-        # MQTT 5, so the broker says why it drops the server, such as another
-        # server taking the session over, where MQTT 3.1.1 only closes the connection.
+        # MQTT 5, so the broker says why it drops the server, such as a takeover.
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
             client_id=CLIENT_ID,
@@ -114,8 +111,7 @@ class ReadingSubscriber:
             # The worker confirms each reading once it is handled, not paho on arrival.
             manual_ack=True,
         )
-        # PROTOCOL_TLS_CLIENT checks that the CA signed the broker's
-        # certificate and that the certificate names the host connected to.
+        # Checks that the CA signed the broker's certificate and that it names the host.
         self._client.tls_set(ca_certs=str(settings.ca_file), tls_version=ssl.PROTOCOL_TLS_CLIENT)
         self._client.username_pw_set(MQTT_USERNAME, settings.mqtt_password)
         self._client.on_connect = self._handle_connect
@@ -152,9 +148,8 @@ class ReadingSubscriber:
                 f"cannot reach the broker at {self._settings.mqtt_host}:"
                 f"{self._settings.mqtt_port}: {error}"
             ) from error
-        # paho's own thread runs the connection and the worker handles the
-        # readings, so this thread only checks two flags, and a signal handler
-        # can stop the server by setting one.
+        # paho's thread runs the connection and the worker the readings, so this
+        # one only checks two flags, which a signal handler can set.
         self._worker.start()
         self._client.loop_start()
         try:
@@ -263,11 +258,8 @@ class ReadingSubscriber:
     def _handle_subscribe(self, client, userdata, mid, reason_codes: list, properties) -> None:
         """Logs the subscription, or stops when the broker's access rules refuse it."""
         if reason_codes[0].is_failure:
-            self._fail(
-                LoginRefusedError(
-                    f"broker refused the subscription to {READING_TOPIC}: {reason_codes[0]}"
-                )
-            )
+            refusal = f"broker refused the subscription to {READING_TOPIC}: {reason_codes[0]}"
+            self._fail(LoginRefusedError(refusal))
             return
         log.info("subscribed to %s", READING_TOPIC)
         self.subscribed.set()
@@ -288,11 +280,7 @@ class ReadingSubscriber:
             # Stops paho logging in again while run() waits for the worker,
             # which would take the session back from the other server.
             client.disconnect()
-            self._fail(
-                AnotherServerError(
-                    f"another server logged in as {MQTT_USERNAME} with client id "
-                    f"{CLIENT_ID} and took over; run only one server per broker"
-                )
-            )
+            who = f"another server logged in as {MQTT_USERNAME} with client id {CLIENT_ID}"
+            self._fail(AnotherServerError(f"{who} and took over; run only one server per broker"))
         elif reason_code.is_failure:
             log.warning("lost the broker (%s); reconnecting", reason_code)

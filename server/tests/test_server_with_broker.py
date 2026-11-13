@@ -47,11 +47,6 @@ def accepted(message: str) -> str:
     return f"accepted {fields['node']} boot {fields['boot']} seq {fields['seq']} at "
 
 
-def make_another_ca(folder):
-    """Makes a second, unrelated CA with infra/make-certs.sh and returns its certificate's path."""
-    return make_certs(folder) / "ca.crt"
-
-
 def test_server_accepts_a_fake_node_reading(broker, node, server_env):
     """A reading the fake node signs and publishes passes every check and
     prints as one line with its values."""
@@ -191,7 +186,7 @@ def test_server_stops_with_an_error_when_it_cannot_verify_the_broker(
     """A broker certificate the CA did not sign stops the server at start."""
     # A CA that did not sign the broker's certificate, as when infra/certs on
     # this machine and on the broker's machine differ, or someone poses as the broker.
-    other_ca = make_another_ca(tmp_path / "other-certs")
+    other_ca = make_certs(tmp_path / "other-certs") / "ca.crt"
     env = broker.write_server_env(
         tmp_path / "server.env", node, **influx_env, MQTT_CA_FILE=str(other_ca)
     )

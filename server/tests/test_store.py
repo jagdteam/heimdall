@@ -206,3 +206,11 @@ def test_a_hostile_node_id_cannot_change_the_query(store, node_id, hostile):
     store.write_reading(reading(node_id, boot=4, seq=2))
     store.write_reset(node_id, "flash erased")
     assert store.position(hostile) == NodePosition(last=None, reset_ms=None)
+
+
+def test_the_test_helpers_see_a_reading_stamped_ahead_of_influxdbs_clock(store, influxdb, node_id):
+    """The checks accept a reading up to 60 s ahead of the server's clock, so
+    the helpers that read points back must too, or a test fails whenever
+    InfluxDB's clock runs a little behind the host's."""
+    store.write_reading(reading(node_id, ts=now_ms() + 30_000))
+    assert len(stored_points(influxdb, "node_reading", node_id)) == 1
