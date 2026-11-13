@@ -48,7 +48,7 @@ def altitudes(influxdb: InfluxDB) -> list[dict]:
 
 
 def test_a_replayed_flight_is_corrected_with_the_live_node_and_stored(
-    own_broker: Broker, influxdb: InfluxDB, tmp_path
+    own_broker: Broker, influxdb: InfluxDB, influx_env: dict[str, str], tmp_path
 ):
     """With the fake node's fresh, armed reading accepted before takeoff, every
     replayed altitude is corrected by the node and lands in InfluxDB: 0 m at
@@ -57,7 +57,7 @@ def test_a_replayed_flight_is_corrected_with_the_live_node_and_stored(
     env = own_broker.write_server_env(
         tmp_path / "server.env",
         node,
-        **influxdb.env(),
+        **influx_env,
         CEILING_M="3.0",
         CEILING_ALERT_MARGIN_M="0.5",
     )

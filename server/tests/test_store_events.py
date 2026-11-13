@@ -1,0 +1,74 @@
+"""Tests for the store's node_reject and node_state writes against the test
+InfluxDB: each lands as docs/data-schema.md (InfluxDB) lays it out, and a
+store that cannot write says so with what and where."""
+
+from datetime import UTC, datetime
+
+import pytest
+
+from heimdall_server.settings import InfluxSettings
+from heimdall_server.store import Store, StoreError
+from tests.influxdb_setup import query, stored_points
+
+
+def test_reject_is_stored_with_its_node_and_reason(store, influxdb, node_id):
+    """A dropped message becomes one node_reject point tagged with the node and
+    the reason, with count = 1, at the time it was received."""
+    before = datetime.now(UTC)
+    store.write_reject(node_id, "bad_signature")
+    [point] = stored_points(influxdb, "node_reject", node_id)
+    assert before <= point.pop("_time") <= datetime.now(UTC)
+    assert point == {"node": node_id, "count": 1}
+    assert reasons(influxdb, node_id) == ["bad_signature"]
+
+
+def test_two_rejects_in_a_row_are_both_counted(store, influxdb, node_id):
+    """Two drops for the same reason moments apart stay two points: they are
+    timed to the nanosecond, so one never overwrites the other and the count
+    on the dashboard is right."""
+    store.write_reject(node_id, "bad_signature")
+    store.write_reject(node_id, "bad_signature")
+    assert reasons(influxdb, node_id) == ["bad_signature", "bad_signature"]
+
+
+def test_a_message_from_an_unknown_node_is_stored_under_unknown(store, influxdb):
+    """The schema tags a message whose node has no key as node "unknown", so a
+    stream of made-up ids cannot grow the number of series."""
+    store.write_reject("unknown", "unknown_id")
+    assert "unknown_id" in reasons(influxdb, "unknown")
+
+
+def test_node_state_is_stored_with_its_age(store, influxdb, node_id):
+    """Node state becomes one node_state point with the state and the age of
+    the newest accepted reading in seconds, as a float."""
+    store.write_state(node_id, "stale", 17)
+    [point] = stored_points(influxdb, "node_state", node_id)
+    point.pop("_time")
+    assert point == {"node": node_id, "state": "stale", "age_s": 17.0}
+    assert type(point["age_s"]) is float
+
+
+def test_a_node_with_no_reading_yet_has_its_state_stored_without_an_age(store, influxdb, node_id):
+    """A node the server has had no reading from since it started is stale
+    with no age to give, so age_s is left out, as a null tilt_deg is."""
+    store.write_state(node_id, "stale", None)
+    [point] = stored_points(influxdb, "node_state", node_id)
+    point.pop("_time")
+    assert point == {"node": node_id, "state": "stale"}
+
+
+def test_reject_and_state_writes_fail_loudly(influxdb, node_id):
+    """With InfluxDB out of reach, both writes raise StoreError naming what and
+    where, never a silent success."""
+    unreachable = InfluxSettings.from_env(influxdb.env(INFLUXDB_URL="http://localhost:9"))
+    with Store(unreachable) as down:
+        with pytest.raises(StoreError, match=f"node_reject {node_id} bad_time .*localhost:9"):
+            down.write_reject(node_id, "bad_time")
+        with pytest.raises(StoreError, match=f"node_state {node_id} .*localhost:9"):
+            down.write_state(node_id, "ok", 2)
+
+
+def reasons(influxdb, node: str) -> list[str]:
+    """The reason tag of every node_reject point for the node, read straight
+    from InfluxDB, oldest first."""
+    return [record.values["reason"] for record in query(influxdb, "node_reject", node)]

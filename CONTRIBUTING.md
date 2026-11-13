@@ -50,6 +50,7 @@ On the GitHub free plan, a private repo cannot require an approval or block a di
 - Never swallow an error: log it with context, then re-throw it or stop.
 - Python: 3.11+, one virtualenv per package (`server/`, `drone/`), `pyproject.toml` (not requirements.txt), Ruff for lint and format.
 - Firmware: PlatformIO with the Arduino framework; every pin in one header, one comment per pin.
+- Gjallarhorn (`gjallarhorn/`): Node 22. Before pushing, run `npm ci`, `npm test`, and `npm run typecheck` from `gjallarhorn/`, the same commands CI runs on every pull request that changes it.
 
 ## Secrets
 

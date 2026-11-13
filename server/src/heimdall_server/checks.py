@@ -18,11 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from heimdall_server import jws
 from heimdall_server.nodes import Nodes
-from heimdall_server.store import INTEGER_FIELDS, Reading, wanted_kind
-from heimdall_server.subscriber import printable
-
-# A node id as docs/data-schema.md (Conventions) allows it.
-NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
+from heimdall_server.store import INTEGER_FIELDS, NODE_ID, Reading, wanted_kind
+from heimdall_server.text import printable
 
 # Every node's reading topic; the middle level is the node id.
 READING_TOPIC = re.compile(r"heimdall/v1/node/([^/]*)/reading")
@@ -179,7 +176,9 @@ def parse_body(body: bytes, topic_node: str, message: str) -> Reading:
     range, or its node is not the topic's. Unknown fields are ignored."""
     try:
         fields = json.loads(body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+    # ValueError covers JSONDecodeError, bad UTF-8, and a whole number of more
+    # than 4300 digits; RecursionError is arrays or objects nested too deep.
+    except (ValueError, RecursionError) as error:
         raise BodyError(f"the body is not JSON: {error}") from error
     if not isinstance(fields, dict):
         raise BodyError("the body is not a JSON object")

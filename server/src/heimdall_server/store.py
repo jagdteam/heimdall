@@ -1,13 +1,14 @@
-"""The server's InfluxDB store: writes each accepted reading, each operator
-reset, and the drone's states and altitudes as docs/data-schema.md (InfluxDB)
-lays them out, and reads back where a node left off, so a restarted server
-does not reopen replays.
+"""The server's InfluxDB store: writes each accepted reading, reject, node
+state, and operator reset, and the drone's states and altitudes, as
+docs/data-schema.md (InfluxDB) lays them out, and reads back where a node
+left off, so a restarted server does not reopen replays.
 
 Every call goes to InfluxDB at once and raises StoreError when it fails, so a
 reading is never dropped without a word; what to do then is the caller's call.
 """
 
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -21,6 +22,9 @@ from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
 TIMEOUT_MS = 10_000
+
+# A node id as docs/data-schema.md (Conventions) allows it.
+NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
 
 # Where UTC milliseconds count from, for exact conversions to and from datetimes.
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -121,7 +125,17 @@ def wanted_kind(name: str, value: object) -> str | None:
         return None if isinstance(value, bool) else "true or false"
     if name == "tilt_deg" and value is None:
         return None
-    return None if is_number and math.isfinite(value) else "a finite number"
+    return None if is_number and is_finite(value) else "a finite number"
+
+
+def is_finite(value: int | float) -> bool:
+    """True when value is a number a float can hold exactly enough to store:
+    not NaN or infinite, and not a whole number too large for a float, which
+    JSON allows and math.isfinite would raise OverflowError on."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def now_ms() -> int:
@@ -193,34 +207,40 @@ class Store:
             point.field("tilt_deg", float(reading.tilt_deg))
         self._write(point, f"node_reading {reading.node} boot {reading.boot} seq {reading.seq}")
 
+    def write_reject(self, node: str, reason: str) -> None:
+        """Writes a node_reject point for one dropped message, tagged with the
+        node ("unknown" when its id has no key) and the reason, with count 1.
+        It is timed now to the nanosecond, so two drops in the same millisecond
+        stay two points and the count stays right."""
+        point = Point("node_reject").tag("node", node).tag("reason", reason).field("count", 1)
+        self._write(point.time(time.time_ns(), WritePrecision.NS), f"node_reject {node} {reason}")
+
+    def write_state(self, node: str, state: str, age_s: float | None) -> None:
+        """Writes a node_state point now: the node's state and the age of its
+        newest accepted reading, in seconds, always as a float. age_s is None,
+        and left out as a null tilt_deg is, before the node's first reading."""
+        point = Point("node_state").tag("node", node).field("state", state)
+        if age_s is not None:
+            point.field("age_s", float(age_s))
+        self._write(point.time(now_ms(), WritePrecision.MS), f"node_state {node}")
+
     def write_drone_state(self, state: DroneState) -> None:
         """Writes one drone state as a drone_state point at its ts. baro_m is
         written as a float even when whole, so the field never changes type."""
-        point = (
-            Point("drone_state")
-            .tag("drone", state.drone)
-            .field("baro_m", float(state.baro_m))
-            .field("h_cm", state.h_cm)
-            .field("tof_cm", state.tof_cm)
-            .field("bat_pct", state.bat_pct)
-            .field("motor_s", state.motor_s)
-            .time(state.ts, WritePrecision.MS)
-        )
+        point = Point("drone_state").tag("drone", state.drone).field("baro_m", float(state.baro_m))
+        for name in ("h_cm", "tof_cm", "bat_pct", "motor_s"):
+            point.field(name, getattr(state, name))
+        point.time(state.ts, WritePrecision.MS)
         self._write(point, f"drone_state {state.drone} at {state.ts}")
 
     def write_drone_altitude(self, drone: str, ts: int, altitude: Altitude) -> None:
         """Writes one drone altitude as a drone_altitude point at ts, its
         heights as floats and corrected and ceiling_alert as true or false."""
-        point = (
-            Point("drone_altitude")
-            .tag("drone", drone)
-            .field("alt_m", float(altitude.alt_m))
-            .field("corrected", bool(altitude.corrected))
-            .field("ceiling_margin_m", float(altitude.ceiling_margin_m))
-            .field("ceiling_alert", bool(altitude.ceiling_alert))
-            .time(ts, WritePrecision.MS)
-        )
-        self._write(point, f"drone_altitude {drone} at {ts}")
+        point = Point("drone_altitude").tag("drone", drone).field("alt_m", float(altitude.alt_m))
+        point.field("corrected", bool(altitude.corrected))
+        point.field("ceiling_margin_m", float(altitude.ceiling_margin_m))
+        point.field("ceiling_alert", bool(altitude.ceiling_alert))
+        self._write(point.time(ts, WritePrecision.MS), f"drone_altitude {drone} at {ts}")
 
     def write_reset(self, node: str, reason: str) -> int:
         """Writes a node_reset point for the node, with the operator's reason,

@@ -1,15 +1,21 @@
 """The test InfluxDB: only the influxdb service from infra/, started once per
 run with throwaway passwords, and the server's token made the way
-infra/README.md says. conftest.py loads this file as a pytest plugin, so its
-fixtures are there for every test."""
+infra/README.md says, plus the helpers the store tests share: a store on it, a
+reading to write, and a way to read points straight back. conftest.py loads
+this file as a pytest plugin, so its fixtures are there for every test."""
 
 import secrets
 import subprocess
+import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import pytest
+from influxdb_client import InfluxDBClient
 
+from heimdall_server.settings import InfluxSettings
+from heimdall_server.store import FAR_FUTURE, Reading, Store
 from tests.conftest import COMPOSE_FILE, compose_environment, docker_is_running
 
 # The test InfluxDB's host port, apart from the real 8086 and the stack tests' 18086.
@@ -92,3 +98,69 @@ def influxdb(tmp_path_factory: pytest.TempPathFactory):
 def node_id() -> str:
     """A node id no other test uses, so tests sharing the InfluxDB never see each other's points."""
     return f"node-{secrets.token_hex(4)}"
+
+
+@pytest.fixture
+def store(influxdb: InfluxDB):
+    """A store on the test InfluxDB, with the server's token, closed after the test."""
+    with Store(InfluxSettings.from_env(influxdb.env())) as opened:
+        yield opened
+
+
+@pytest.fixture
+def influx_env(influxdb: InfluxDB, store) -> dict[str, str]:
+    """The test InfluxDB's settings for the server. node-01 is reset first, as
+    after a flash erase, so the readings other tests stored for it never count
+    as its last accepted."""
+    store.write_reset("node-01", "a new test")
+    return influxdb.env()
+
+
+def now_ms() -> int:
+    """The time now in UTC milliseconds since the epoch, as readings carry it."""
+    return time.time_ns() // 1_000_000
+
+
+def reading(node: str, boot: int = 3, seq: int = 51204, ts: int | None = None, **changes):
+    """An accepted reading for the given node with the schema example's values,
+    taken a minute ago unless ts says otherwise, with the given fields changed."""
+    values = {
+        "node": node,
+        "boot": boot,
+        "seq": seq,
+        "ts": now_ms() - 60_000 if ts is None else ts,
+        "up_ms": 9_015_000,
+        "p_hpa": 1009.842,
+        "temp_c": 21.63,
+        "tilt_deg": 0.2,
+        "armed": True,
+        "tamper": False,
+        "jws": "eyJhbGciOiJFUzI1NiJ9.e30.c2lnbmF0dXJl",
+    }
+    values.update(changes)
+    return Reading(**values)
+
+
+def query(influxdb: InfluxDB, measurement: str, node: str) -> list:
+    """Every record of the measurement for the node, read straight from
+    InfluxDB and not through the store, oldest first. It reads up to far in
+    the future, as the store does, since a reading may be stamped ahead of
+    InfluxDB's clock."""
+    flux = (
+        f'from(bucket: "{influxdb.bucket}") |> range(start: 0, stop: {FAR_FUTURE}) '
+        f'|> filter(fn: (r) => r._measurement == "{measurement}" and r.node == "{node}")'
+    )
+    with InfluxDBClient(url=influxdb.url, token=influxdb.token, org=influxdb.org) as client:
+        return [record for table in client.query_api().query(flux) for record in table.records]
+
+
+def stored_points(influxdb: InfluxDB, measurement: str, node: str) -> list[dict]:
+    """Every point of the measurement for the node, one dict per point: its
+    time under "_time", its node tag, and each field under its name with the
+    type InfluxDB keeps it as."""
+    points: dict[datetime, dict] = {}
+    for record in query(influxdb, measurement, node):
+        point = points.setdefault(record.get_time(), {"_time": record.get_time()})
+        point[record.get_field()] = record.get_value()
+        point["node"] = record.values["node"]
+    return list(points.values())
