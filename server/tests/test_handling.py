@@ -17,7 +17,7 @@ from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.state import NodeState
-from heimdall_server.store import NodePosition, Reading
+from heimdall_server.store import NodePosition, Reading, StoreError
 from tests.check_helpers import body, signed
 from tests.fake_node import FakeNode
 
@@ -129,7 +129,7 @@ def test_a_duplicate_does_not_make_the_ack_rejecting(handler, node):
 def test_each_tick_logs_only_the_states_that_changed(handler, node, nodes, caplog):
     """Every 5 s each node's state is worked out; the log shows a node's
     first state and each change, not the same state every 5 s."""
-    states = NodeStates(nodes, ("node-01",))
+    states = NodeStates(nodes, ("node-01",), StateRecorder())
     message = node.next_reading()
     now = json.loads(jws.split(message.encode()).body)["ts"]
     with caplog.at_level(logging.INFO, logger="heimdall_server.handling"):
@@ -143,14 +143,53 @@ def test_each_tick_logs_only_the_states_that_changed(handler, node, nodes, caplo
 
 def test_a_tick_covers_every_node_with_a_key(nodes):
     """A node that has never sent anything still gets a state every 5 s: stale."""
-    assert NodeStates(nodes, ("node-01",)).tick(0) == {"node-01": NodeState.STALE}
+    assert NodeStates(nodes, ("node-01",), StateRecorder()).tick(0) == {"node-01": NodeState.STALE}
 
 
 def test_the_tick_runs_until_the_server_stops(nodes):
     """The tick runs on its own thread from the start, and ends once the server stops."""
     stopping = threading.Event()
-    thread = threading.Thread(target=NodeStates(nodes, ("node-01",)).run, args=(stopping,))
+    thread = threading.Thread(
+        target=NodeStates(nodes, ("node-01",), StateRecorder()).run, args=(stopping,)
+    )
     thread.start()
     stopping.set()
     thread.join(timeout=2)
     assert not thread.is_alive()
+
+
+class StateRecorder:
+    """Stands in for the store's node_state writes, keeping each as (node, state, age_s)."""
+
+    def __init__(self, fail: bool = False) -> None:
+        """Starts with nothing written; fail makes every write raise as a down InfluxDB does."""
+        self.states: list[tuple[str, str, float | None]] = []
+        self.fail = fail
+
+    def write_state(self, node: str, state: str, age_s: float | None) -> None:
+        """Keeps one node_state write, or fails as the store does."""
+        if self.fail:
+            raise StoreError(f"could not write node_state {node} to InfluxDB at http://localhost:9")
+        self.states.append((node, state, age_s))
+
+
+def test_each_tick_stores_every_nodes_state_and_reading_age(handler, node, nodes):
+    """Every 5 s each node's state is stored as node_state, with the age of
+    its newest accepted reading in seconds, or no age before its first."""
+    recorder = StateRecorder()
+    states = NodeStates(nodes, ("node-01",), recorder)
+    message = node.next_reading()
+    ts = json.loads(jws.split(message.encode()).body)["ts"]
+    states.tick(ts)
+    handler(TOPIC, message.encode())
+    states.tick(ts + 2500)
+    assert recorder.states == [("node-01", "stale", None), ("node-01", "ok", 2.5)]
+
+
+def test_a_tick_that_cannot_store_logs_it_and_keeps_going(nodes, caplog):
+    """With InfluxDB down, the state write is logged and skipped: the next
+    tick, 5 s later, writes a fresh state, so there is nothing to retry."""
+    states = NodeStates(nodes, ("node-01",), StateRecorder(fail=True))
+    with caplog.at_level(logging.ERROR, logger="heimdall_server.handling"):
+        assert states.tick(0) == {"node-01": NodeState.STALE}
+    assert "could not write node_state node-01" in caplog.text
