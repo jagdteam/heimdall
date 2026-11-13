@@ -14,8 +14,9 @@ requires-python = ">=3.11"
 # Each dependency is held to its current major version, so an upgrade that
 # could break the server is a choice, never a surprise on a fresh install.
 dependencies = [
-  "paho-mqtt>=2.2,<3",     # the MQTT client
-  "python-dotenv>=1.2,<2", # reads .env at the repo root
+  "influxdb-client>=1.50,<2", # writes to and reads from InfluxDB 2
+  "paho-mqtt>=2.2,<3",        # the MQTT client
+  "python-dotenv>=1.2,<2",    # reads .env at the repo root
 ]
 
 [project.optional-dependencies]

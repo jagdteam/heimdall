@@ -26,6 +26,9 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 import pytest
 
+# The test InfluxDB and its fixtures live in their own file, to keep this one short.
+pytest_plugins = ["tests.influxdb_setup"]
+
 INFRA_DIR = Path(__file__).resolve().parents[2] / "infra"
 COMPOSE_FILE = INFRA_DIR / "docker-compose.yml"
 BROKER_PORT = 18886

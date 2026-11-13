@@ -1,9 +1,11 @@
 """The server's settings: where the MQTT broker is and how to log in to it,
-read from .env at the repo root (.env.example lists every key)."""
+and where InfluxDB is, read from .env at the repo root (.env.example lists
+every key)."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # The password placeholder in .env.example; a server must never run with it.
 # Ruff's S105 reads this as a hardcoded password; it is the known placeholder that is refused.
@@ -40,6 +42,39 @@ class Settings:
             mqtt_port=_port(env),
             mqtt_password=_password(env),
             ca_file=ca_file if ca_file.is_absolute() else base_dir / ca_file,
+        )
+
+
+@dataclass(frozen=True)
+class InfluxSettings:
+    """Where InfluxDB is, the server's token, and the org and bucket that hold
+    every point (docs/data-schema.md, InfluxDB). Kept apart from Settings so a
+    command that only touches InfluxDB, such as reset-node, needs no broker
+    settings. The token is left out of repr, so printing or logging the
+    settings never shows it."""
+
+    url: str
+    token: str = field(repr=False)
+    org: str
+    bucket: str
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "InfluxSettings":
+        """Builds the settings from .env values. Raises SettingsError naming the
+        first key that is missing, empty, or still a placeholder, or an
+        INFLUXDB_URL that is not an http or https address."""
+        url = _required(env, "INFLUXDB_URL")
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise SettingsError(
+                f"INFLUXDB_URL must be an http:// or https:// address, such as "
+                f"http://localhost:8086, not {url!r}"
+            )
+        return cls(
+            url=url,
+            token=_required(env, "INFLUXDB_TOKEN"),
+            org=_required(env, "INFLUXDB_ORG"),
+            bucket=_required(env, "INFLUXDB_BUCKET"),
         )
 
 
