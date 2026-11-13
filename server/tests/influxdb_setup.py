@@ -143,9 +143,13 @@ def reading(node: str, boot: int = 3, seq: int = 51204, ts: int | None = None, *
 
 def query(influxdb: InfluxDB, measurement: str, node: str) -> list:
     """Every record of the measurement for the node, read straight from
-    InfluxDB and not through the store, oldest first."""
+    InfluxDB and not through the store, oldest first. It reads up to 2100, as
+    the store does, not up to InfluxDB's now: points are timed by this
+    machine's clock, which can run a few ms ahead of InfluxDB's in Docker, so
+    a point written just before the query could otherwise be missed."""
     flux = (
-        f'from(bucket: "{influxdb.bucket}") |> range(start: 0) '
+        f'from(bucket: "{influxdb.bucket}") '
+        "|> range(start: 0, stop: 2100-01-01T00:00:00Z) "
         f'|> filter(fn: (r) => r._measurement == "{measurement}" and r.node == "{node}")'
     )
     with InfluxDBClient(url=influxdb.url, token=influxdb.token, org=influxdb.org) as client:
