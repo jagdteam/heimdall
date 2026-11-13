@@ -5,7 +5,6 @@ conftest.py starts and removes the broker."""
 
 import json
 import queue
-import time
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -24,9 +23,9 @@ def node() -> FakeNode:
 
 
 @pytest.fixture
-def server_env(broker: Broker, node: FakeNode, tmp_path):
+def server_env(broker: Broker, node: FakeNode, influx_env, tmp_path):
     """A .env for a server that knows the fake node and signs acks with a throwaway key."""
-    return broker.write_server_env(tmp_path / "server.env", node)
+    return broker.write_server_env(tmp_path / "server.env", node, **influx_env)
 
 
 def listen(broker: Broker, node: FakeNode) -> AckListener:
@@ -77,8 +76,10 @@ def test_an_accepted_reading_gets_a_signed_ok_ack(broker, node, server_env):
 
 
 def test_each_ack_carries_the_state_after_its_reading(broker, node, server_env):
-    """Unarmed, tamper, stale, and rejecting each reach the node in the ack of
-    the reading that caused them, and a re-armed fresh reading goes back to ok."""
+    """Unarmed, tamper, and rejecting each reach the node in the ack of the
+    reading that caused them, and a re-armed fresh reading goes back to ok.
+    (Stale is in test_handling.py: here, the reset each test starts with
+    drops a reading old enough to be stale as a replay.)"""
     server = ServerProcess(server_env)
     try:
         server.wait_for(SUBSCRIBED)
@@ -89,9 +90,6 @@ def test_each_ack_carries_the_state_after_its_reading(broker, node, server_env):
             assert checked_ack(acks, server_env)["state"] == "tamper"
             send(broker, node)
             assert checked_ack(acks, server_env)["state"] == "ok"
-            # Taken 20 s ago, as a reading the node buffered through an outage.
-            send(broker, node, ts=int(time.time() * 1000) - 20_000)
-            assert checked_ack(acks, server_env)["state"] == "stale"
             # A message that fails a check makes the node rejecting for 60 s.
             node.publish(
                 broker.host, broker.port, broker.ca_file, broker.passwords["node-01"], "not.a.jws"

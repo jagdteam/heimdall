@@ -33,7 +33,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node |
 | `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
-The `reset-node` command below needs only the InfluxDB keys, refused the same way:
+The server also needs the InfluxDB keys, refused the same way. The `reset-node` command below needs only these:
 
 | Key | Value |
 |---|---|
@@ -44,13 +44,13 @@ The `reset-node` command below needs only the InfluxDB keys, refused the same wa
 
 ## Run
 
-Start the broker first (`infra/README.md`), then from this folder:
+Start the broker and InfluxDB first (`infra/README.md`), then from this folder:
 
 ```
 .venv/bin/python -m heimdall_server
 ```
 
-Every reading goes through the seven checks in `docs/data-schema.md` (Server checks), in order: `unknown_id`, `malformed`, `bad_signature`, `bad_body`, `duplicate`, `replay`, `bad_time`. One that passes prints as one line:
+Every reading goes through the seven checks in `docs/data-schema.md` (Server checks), in order: `unknown_id`, `malformed`, `bad_signature`, `bad_body`, `duplicate`, `replay`, `bad_time`. One that passes is stored in InfluxDB, then prints as one line:
 
 ```
 accepted node-01 boot 3 seq 51204 at 2026-11-09T08:19:05.678+00:00 p_hpa 1009.842 temp_c 21.63 tilt_deg 0.2 armed true tamper false, acked ok
@@ -58,15 +58,41 @@ accepted node-01 boot 3 seq 51204 at 2026-11-09T08:19:05.678+00:00 p_hpa 1009.84
 
 Each accepted reading gets one ack on `heimdall/v1/node/<node>/ack` (QoS 0, not retained), signed with the server's key, carrying the node's state worked out right after that reading (`docs/data-schema.md`, Ack and Node state). The node shows REF OK only while it holds a valid ack with state `ok`. A dropped message gets no ack.
 
-One that fails is dropped and logged with the first check it failed, why, and how many of those its node has had since the server started:
+One that fails is dropped, stored as a `node_reject` point, and logged with the first check it failed, why, and how many of those its node has had since the server started. A `duplicate` logs at INFO, since the broker sends a reading again after a lost confirmation:
 
 ```
 server: WARNING dropped a message from node-01: bad_signature (the signature does not verify; 1 bad_signature from it so far)
 ```
 
-A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the server started), `unarmed`, `ok`. It logs each node's first state and every change, such as `server: INFO node-01 state: ok`. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Until step 5 stores readings, the last accepted `(boot, seq)` is kept in memory only, so a restart forgets it. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
+A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the server started), `unarmed`, `ok`. It logs each node's first state and every change, such as `server: INFO node-01 state: ok`. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
 
 Readings that arrive while the server is stopped are kept by the broker and checked when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
+
+## How readings are stored (step 5)
+
+`src/heimdall_server/pipeline.py` handles each reading, one at a time in the order the broker sent them:
+
+1. The checks in `docs/data-schema.md` (Server checks) accept or drop it, given where its node left off.
+2. The server stores what they decided: a `node_reading` point for an accepted reading, or a `node_reject` point with the reason for a dropped one.
+3. Only then does it send the node its signed ack, for an accepted reading, and confirm the reading to the broker (decision 0016 in the team brain).
+
+Where each node left off is read back from InfluxDB on its first message after the server starts, then kept in memory.
+
+While InfluxDB is down, the server logs each failure, ending `trying again in 5 s`, and tries the same reading again every 5 seconds. The readings behind it wait, the broker sending at most 20 ahead of the one being stored, so none is lost or stored out of order, even if the server is stopped meanwhile: the broker sends every reading not yet confirmed again when the server is back. After a reconnect, a copy of a reading the server already handled is confirmed without being checked again; after a restart, one that was in fact stored is dropped as `duplicate`. No reading is accepted meanwhile, so after 15 s the node is stale and the drone falls back to its uncorrected height.
+
+## Why is a node stale
+
+A node is `stale` once its newest accepted reading is more than 15 s old (`docs/data-schema.md`, Node state). Find which case it is:
+
+| What you see | What it means | Look next at |
+|---|---|---|
+| `node-01 boot 3: seq 11 to 13 missed (3 readings)` in the server log | The node skipped readings it could not take, such as with a BMP280 wire loose (decision 0017), or the server dropped them, which it logs as below | The node's serial log, where each skip is one `ERROR:` line naming the field and why, and its OLED |
+| `node-01 started boot 4 (was boot 3, last seq 10)` in the server log | The node rebooted | The node's serial log from its start |
+| Readings arriving late, with no gap in `seq` | The node lost Wi-Fi or the broker and is sending what it buffered | The broker log (`infra/README.md`) for `node-01` disconnecting and connecting again |
+| Nothing at all, and the broker log shows `node-01` disconnected | The node is off or cannot connect | The node's power, Wi-Fi, and serial log |
+| `dropped a message from node-01: <reason>` in the server log, and `node_reject` points | The server dropped its messages for that reason | The reason in `docs/data-schema.md` (Server checks) |
+| `trying again in 5 s` in the server log | InfluxDB is down, so nothing is stored or confirmed | `infra/README.md` (InfluxDB) |
+| The server stopped with `could not handle a reading` | A bug in the server's checks. That reading and every one after it wait at the broker, so nothing is lost | The error it printed; fix it, then start the server again |
 
 ## Make the server's key
 
@@ -82,7 +108,7 @@ It writes the private key to `SERVER_PRIVATE_KEY_PATH`, readable by this user on
 
 Erasing the node's flash starts its boot counter over at 1, and the server would drop every reading after that as a replay of an older one. So before the node comes back, record the reset (`docs/data-schema.md`, Server checks): from then on the server counts only readings taken after it, and drops any reading taken before it, so nothing from before the erase can be replayed. The history stays in InfluxDB.
 
-1. Unplug the node, so it sends nothing more, and stop the server with Ctrl-C. Once the server stores readings (step 5), it reads each node's latest reset when it starts, so a running server would not see a new one. Until then the command only records the reset.
+1. Unplug the node, so it sends nothing more, and stop the server with Ctrl-C. The server reads each node's latest reset on the node's first message after it starts, so a running server would not see a new one.
 2. Wait one minute, then from this folder, with the node's id and why:
 
    ```
@@ -102,4 +128,4 @@ Erasing the node's flash starts its boot counter over at 1, and the server would
 .venv/bin/ruff format --check .
 ```
 
-`tests/test_server_with_broker.py` starts its own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and removes it afterwards; it needs Docker running and is skipped, with the reason shown, when Docker is not. `tests/test_store.py` and `tests/test_reset_node.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
+`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
