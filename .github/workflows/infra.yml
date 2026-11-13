@@ -1,18 +1,22 @@
 # Infra check: run the certificate, broker, and stack tests on each push and
-# pull request that changes infra/, so a change that loosens the broker's
-# access rules or breaks the stack turns the check red instead of merging green.
+# pull request that changes infra/ or dashboard/, so a change that loosens the
+# broker's access rules or breaks the stack turns the check red instead of
+# merging green.
 name: Infra
 
-# Only changes to infra/ or to this workflow can break what this checks, so
-# other pull requests skip it and save CI minutes.
+# Only changes to infra/, to dashboard/ (which Grafana in the stack loads), or
+# to this workflow can break what this checks, so other pull requests skip it
+# and save CI minutes.
 on:
   push:
     paths:
       - "infra/**"
+      - "dashboard/**"
       - ".github/workflows/infra.yml"
   pull_request:
     paths:
       - "infra/**"
+      - "dashboard/**"
       - ".github/workflows/infra.yml"
 
 # A read-only token: no step needs to write, so no step can change the repo.
