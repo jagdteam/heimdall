@@ -71,6 +71,13 @@ class Nodes:
             record.drops[reason] += 1
             return record.drops[reason]
 
+    def newest_ts(self, node: str) -> int | None:
+        """When the node's newest accepted reading was taken, in UTC ms, or
+        None before its first since the server started."""
+        with self._lock:
+            newest = self.record(node).newest
+        return newest.ts if newest else None
+
     def state(self, node: str, now_ms: int) -> NodeState:
         """The node's state at now_ms (docs/data-schema.md, Node state)."""
         with self._lock:

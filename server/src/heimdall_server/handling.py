@@ -2,20 +2,21 @@
 pipeline has checked and stored a reading (pipeline.py), an accepted one is
 printed and acked to its node with the node's state, before the subscriber
 confirms it to the broker (decision 0016 in the team brain); and every 5 s
-each node's state is worked out.
+each node's state is worked out and stored as node_state.
 """
 
 import logging
 import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Protocol
 
 from heimdall_server.acks import AckSigner
 from heimdall_server.checks import Accepted
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.state import NodeState
-from heimdall_server.store import Reading, now_ms
+from heimdall_server.store import Reading, StoreError, now_ms
 
 # How often each node's state is worked out, in seconds (docs/data-schema.md, Node state).
 TICK_SECONDS = 5.0
@@ -60,24 +61,46 @@ class AckedReadings:
         return self._signer.ack(reading, state)
 
 
-class NodeStates:
-    """Works out every node's state every 5 s, and logs each node's first
-    state and every change, not the same state every 5 s."""
+class StateWriter(Protocol):
+    """Where each node's state goes every 5 s: store.Store."""
 
-    def __init__(self, nodes: Nodes, node_ids: Iterable[str]) -> None:
-        """Covers the given nodes, every node with a key, as nodes remembers them."""
+    def write_state(self, node: str, state: str, age_s: float | None) -> None:
+        """Stores one node's state and the age of its newest reading."""
+        ...
+
+
+class NodeStates:
+    """Works out every node's state every 5 s and stores it as node_state, and
+    logs each node's first state and every change, not the same state every 5 s."""
+
+    def __init__(self, nodes: Nodes, node_ids: Iterable[str], writer: StateWriter) -> None:
+        """Covers the given nodes, every node with a key, as nodes remembers
+        them, and stores their states with writer."""
         self._nodes = nodes
         self._node_ids = tuple(node_ids)
+        self._writer = writer
         self._shown: dict[str, NodeState] = {}
 
     def tick(self, at_ms: int) -> dict[str, NodeState]:
-        """Works out every node's state at at_ms, logs what changed, and returns them all."""
+        """Works out every node's state at at_ms, stores and logs it, and returns them all."""
         states = {node: self._nodes.state(node, at_ms) for node in self._node_ids}
         for node, state in states.items():
             if self._shown.get(node) != state:
                 log.info("%s state: %s", node, state)
                 self._shown[node] = state
+            self._store(node, state, at_ms)
         return states
+
+    def _store(self, node: str, state: NodeState, at_ms: int) -> None:
+        """Stores one node's state with the age of its newest reading. A failed
+        write is logged and skipped, not retried: the next tick, 5 s later,
+        stores a fresh state, and the readings are what must never be lost."""
+        newest_ts = self._nodes.newest_ts(node)
+        age_s = None if newest_ts is None else (at_ms - newest_ts) / 1000
+        try:
+            self._writer.write_state(node, str(state), age_s)
+        except StoreError as error:
+            log.error("%s; the next state goes in 5 s", error)
 
     def run(self, stopping: threading.Event) -> None:
         """Ticks now and then every 5 s until stopping is set."""

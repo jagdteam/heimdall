@@ -5,8 +5,8 @@ python -m heimdall_server [--env-file PATH]
     stores the outcome in InfluxDB before confirming it to the broker: an
     accepted reading is written, prints as one line starting "accepted", and
     is acked to its node with the node's state, and a dropped one is written
-    as a node_reject and logged with its reason. Every 5 s it works out each
-    node's state.
+    as a node_reject and logged with its reason. Every 5 s it stores each
+    node's state as node_state.
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 python -m heimdall_server [--env-file PATH] make-server-key
@@ -221,14 +221,18 @@ def run_server(env_file: Path) -> int:
     except SettingsError as error:
         log.error("%s", error)
         return 1
-    with Store(influx) as store:
-        return serve(settings, keys, signer, store)
+    # The 5 s state tick has its own connection, so it never waits on a reading's write.
+    with Store(influx) as store, Store(influx) as state_store:
+        return serve(settings, keys, signer, store, state_store)
 
 
-def serve(settings: Settings, keys: NodeKeys, signer: AckSigner, store: Store) -> int:
+def serve(
+    settings: Settings, keys: NodeKeys, signer: AckSigner, store: Store, state_store: Store
+) -> int:
     """Runs the server until Ctrl-C or SIGTERM, checking readings against the
-    given keys, storing them in the given store, and acking them with the
-    given signer, and returns the exit code run_server describes."""
+    given keys, storing them in store, acking them with signer, and storing
+    each node's state every 5 s in state_store, and returns the exit code
+    run_server describes."""
     log.info("checking readings from %s", ", ".join(keys.nodes))
     nodes = Nodes()
     # Set once the server starts to stop: it ends the subscriber's worker, any
@@ -240,7 +244,7 @@ def serve(settings: Settings, keys: NodeKeys, signer: AckSigner, store: Store) -
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1
-    states = NodeStates(nodes, keys.nodes)
+    states = NodeStates(nodes, keys.nodes, state_store)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
     try:
         return listen(settings, subscriber)
