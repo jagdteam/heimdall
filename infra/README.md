@@ -69,6 +69,8 @@ You need Docker running. From the repo root:
 
 To stop it, run `docker compose --env-file ../.env down` from `infra/`; queued messages, readings, and Grafana's settings are kept. `down -v` also deletes them.
 
+Every clone names this stack `heimdall`, so on one machine all clones share one stack and its data: `down -v` in any of them deletes the readings of all. To rehearse from a second clone on the stack's machine, stop the stack first (both use the same ports), then run `export COMPOSE_PROJECT_NAME=heimdall-rehearsal` in that clone's terminal before its `docker compose` commands. It then gets a stack and data of its own.
+
 When this machine's address changes, run `make-certs.sh` again with the new address, then `docker compose --env-file ../.env restart mosquitto`. It keeps the CA, so the node needs no new firmware.
 
 ## Test it
