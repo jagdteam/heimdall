@@ -12,7 +12,7 @@ from influxdb_client import InfluxDBClient
 
 from heimdall_server.altitude import Altitude, DroneState
 from heimdall_server.settings import InfluxSettings
-from heimdall_server.store import Store
+from heimdall_server.store import FAR_FUTURE, Store
 from tests.influxdb_setup import InfluxDB
 
 
@@ -33,7 +33,7 @@ def stored(influxdb: InfluxDB, measurement: str, drone: str) -> list[dict]:
     """Every point of the measurement for the drone, read straight from InfluxDB:
     one dict per point, its time under "_time" and each field under its name."""
     flux = (
-        f'from(bucket: "{influxdb.bucket}") |> range(start: 0) '
+        f'from(bucket: "{influxdb.bucket}") |> range(start: 0, stop: {FAR_FUTURE}) '
         f'|> filter(fn: (r) => r._measurement == "{measurement}" and r.drone == "{drone}")'
     )
     points: dict[datetime, dict] = {}

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from influxdb_client import InfluxDBClient
 
+from heimdall_server.store import FAR_FUTURE
 from tests.conftest import Broker, ServerProcess
 from tests.fake_node import FakeNode
 from tests.influxdb_setup import InfluxDB
@@ -38,7 +39,7 @@ def write_flight(path: Path) -> Path:
 def altitudes(influxdb: InfluxDB) -> list[dict]:
     """Every tello-01 drone_altitude point, oldest first, read straight from InfluxDB."""
     flux = (
-        f'from(bucket: "{influxdb.bucket}") |> range(start: 0) '
+        f'from(bucket: "{influxdb.bucket}") |> range(start: 0, stop: {FAR_FUTURE}) '
         '|> filter(fn: (r) => r._measurement == "drone_altitude" and r.drone == "tello-01") '
         '|> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value") '
         '|> sort(columns: ["_time"])'
