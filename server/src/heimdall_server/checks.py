@@ -18,11 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from heimdall_server import jws
 from heimdall_server.nodes import Nodes
-from heimdall_server.store import INTEGER_FIELDS, Reading, wanted_kind
+from heimdall_server.store import INTEGER_FIELDS, NODE_ID, Reading, wanted_kind
 from heimdall_server.subscriber import printable
-
-# A node id as docs/data-schema.md (Conventions) allows it.
-NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
 
 # Every node's reading topic; the middle level is the node id.
 READING_TOPIC = re.compile(r"heimdall/v1/node/([^/]*)/reading")
