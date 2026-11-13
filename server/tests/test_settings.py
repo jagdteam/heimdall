@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heimdall_server.__main__ import load_settings
+from heimdall_server.__main__ import load_node_keys, load_settings
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError
 
 BASE_DIR = Path("/repo")
@@ -23,6 +23,7 @@ def valid_env(**changes: str) -> dict[str, str]:
         "MQTT_PORT": "8883",
         "MQTT_PASSWORD": TEST_PASSWORD,
         "MQTT_CA_FILE": "infra/certs/ca.crt",
+        "NODE_PUBLIC_KEY_PATH": "keys/node-01.pub",
     }
     env.update(changes)
     return env
@@ -35,6 +36,7 @@ def test_reads_every_setting():
     assert settings.mqtt_port == 8883
     assert settings.mqtt_password == TEST_PASSWORD
     assert settings.ca_file == Path("/etc/heimdall/ca.crt")
+    assert settings.node_key_file == Path("/repo/keys/node-01.pub")
 
 
 def test_relative_ca_file_is_resolved_from_the_env_files_folder():
@@ -43,7 +45,7 @@ def test_relative_ca_file_is_resolved_from_the_env_files_folder():
     assert settings.ca_file == Path("/repo/infra/certs/ca.crt")
 
 
-ALL_KEYS = ["MQTT_HOST", "MQTT_PORT", "MQTT_PASSWORD", "MQTT_CA_FILE"]
+ALL_KEYS = ["MQTT_HOST", "MQTT_PORT", "MQTT_PASSWORD", "MQTT_CA_FILE", "NODE_PUBLIC_KEY_PATH"]
 
 
 @pytest.mark.parametrize("key", ALL_KEYS)
@@ -163,3 +165,45 @@ def test_influxdb_token_never_shows_when_settings_are_printed():
     settings = InfluxSettings.from_env(valid_influx_env())
     assert TEST_PASSWORD not in repr(settings)
     assert TEST_PASSWORD not in str(settings)
+
+
+def test_an_absolute_node_key_path_is_kept():
+    """An absolute NODE_PUBLIC_KEY_PATH is used as it is."""
+    settings = Settings.from_env(
+        valid_env(NODE_PUBLIC_KEY_PATH="/etc/heimdall/node-01.pub"), BASE_DIR
+    )
+    assert settings.node_key_file == Path("/etc/heimdall/node-01.pub")
+
+
+def write_env_file(folder: Path, node_key_path: str) -> Path:
+    """Writes a complete .env in the folder, with a CA file that exists and
+    the given NODE_PUBLIC_KEY_PATH, and returns its path."""
+    (folder / "ca.crt").write_text("a CA certificate\n")
+    env_file = folder / ".env"
+    env_file.write_text(
+        "MQTT_HOST=localhost\n"
+        "MQTT_PORT=8883\n"
+        f"MQTT_PASSWORD={TEST_PASSWORD}\n"
+        "MQTT_CA_FILE=ca.crt\n"
+        f"NODE_PUBLIC_KEY_PATH={node_key_path}\n"
+    )
+    return env_file
+
+
+def test_a_missing_node_key_file_is_refused_by_name(tmp_path, monkeypatch):
+    """With no file at NODE_PUBLIC_KEY_PATH the server refuses to start, naming
+    the key, rather than dropping every reading as unknown_id."""
+    for key in ALL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    with pytest.raises(SettingsError, match="NODE_PUBLIC_KEY_PATH.*node-01.pub"):
+        load_settings(write_env_file(tmp_path, "keys/node-01.pub"))
+
+
+def test_a_node_key_file_that_is_not_a_public_key_is_refused_by_name(tmp_path, monkeypatch):
+    """A file at NODE_PUBLIC_KEY_PATH that holds no P-256 public key is refused, naming the key."""
+    for key in ALL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / "node-01.pub").write_text("not a key\n")
+    settings = load_settings(write_env_file(tmp_path, "node-01.pub"))
+    with pytest.raises(SettingsError, match="NODE_PUBLIC_KEY_PATH"):
+        load_node_keys(settings)

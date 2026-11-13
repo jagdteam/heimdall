@@ -30,6 +30,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `MQTT_PORT` | `8883` |
 | `MQTT_PASSWORD` | The same value the broker's machine has in its `.env`: letters and digits only |
 | `MQTT_CA_FILE` | `infra/certs/ca.crt`, copied from the broker's machine when it is another one |
+| `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node |
 
 The `reset-node` command below needs only the InfluxDB keys, refused the same way:
 
@@ -48,9 +49,21 @@ Start the broker first (`infra/README.md`), then from this folder:
 .venv/bin/python -m heimdall_server
 ```
 
-Each reading prints as one line, the topic then the message, such as `heimdall/v1/node/node-01/reading eyJhbGciOiJFUzI1NiJ9....`. Anything in a message that is not plain printable text prints escaped as `\xNN`, so a message cannot send the terminal control codes. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
+Every reading goes through the seven checks in `docs/data-schema.md` (Server checks), in order: `unknown_id`, `malformed`, `bad_signature`, `bad_body`, `duplicate`, `replay`, `bad_time`. One that passes prints as one line:
 
-Readings that arrive while the server is stopped are kept by the broker and printed when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
+```
+accepted node-01 boot 3 seq 51204 at 2026-11-09T08:19:05.678+00:00 p_hpa 1009.842 temp_c 21.63 tilt_deg 0.2 armed true tamper false
+```
+
+One that fails is dropped and logged with the first check it failed, why, and how many of those its node has had since the server started:
+
+```
+server: WARNING dropped a message from node-01: bad_signature (the signature does not verify; 1 bad_signature from it so far)
+```
+
+A message on the topic of a node with no key counts against `unknown`. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Until step 5 stores readings, the last accepted `(boot, seq)` is kept in memory only, so a restart forgets it. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
+
+Readings that arrive while the server is stopped are kept by the broker and checked when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
 
 ## How readings are stored (step 5)
 
