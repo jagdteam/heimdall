@@ -18,6 +18,9 @@ class NetLink {
   // reasons. Cheap; call it every loop pass.
   void poll();
 
+  // True while Wi-Fi is connected (as of the last poll()).
+  bool wifiUp() const;
+
   // True once the clock has been set from the network.
   bool clockSet() const;
 

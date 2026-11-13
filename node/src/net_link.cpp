@@ -59,6 +59,8 @@ void NetLink::poll() {
   }
 }
 
+bool NetLink::wifiUp() const { return wifiUp_; }
+
 bool NetLink::clockSet() const { return clockSet_; }
 
 uint64_t NetLink::nowEpochMs() const {

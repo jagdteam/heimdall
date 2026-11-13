@@ -10,6 +10,7 @@
 #include "boot_counter.h"
 #include "oled_display.h"
 #include "pins.h"
+#include "mqtt_link.h"
 #include "net_link.h"
 #include "pressure_sensor.h"
 #include "reading_range.h"
@@ -30,6 +31,7 @@ static ArmSequence sequence;
 static ButtonTracker button;
 static BootCounter bootCounter;
 static NetLink netLink;
+static MqttLink mqttLink;
 static ReadingReport readingReport;
 static bool bootCounterFailed = false;  // true when the flash boot counter could not be updated
 static uint32_t lastReadingMs = 0;
@@ -171,6 +173,27 @@ static PressureReading readPressureChecked() {
 }
 
 // Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
+// Publishes one reading body, or skips it with a WARNING. A skipped reading keeps its seq, so the
+// server sees the gap as a missed reading (docs/data-schema.md); replaying from flash is step 6.
+static void sendReading(const char* body, uint32_t now) {
+  uint32_t seq = readingReport.lastSeq();
+  if (!mqttLink.connected()) {
+    Serial.printf("WARNING: reading seq=%lu not sent: broker not connected\n", (unsigned long)seq);
+    return;
+  }
+  if (mqttLink.busy()) {
+    Serial.printf("WARNING: reading seq=%lu not sent: previous reading still waits for its PUBACK\n",
+                  (unsigned long)seq);
+    return;
+  }
+  int id = mqttLink.publish(body, now);
+  if (id < 0) {
+    Serial.printf("WARNING: reading seq=%lu not sent: MQTT client refused it\n", (unsigned long)seq);
+    return;
+  }
+  Serial.printf("SENT: seq=%lu msg=%d\n", (unsigned long)seq, id);
+}
+
 static void showReadingIfDue(uint32_t now) {
   if (!readingDue && lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
     return;
@@ -188,8 +211,12 @@ static void showReadingIfDue(uint32_t now) {
   }
   printReading(pressure, tiltDegrees);
   if (netLink.clockSet()) {
-    readingReport.report(netLink.nowEpochMs(), pressure.pressureHpa, pressure.temperatureC,
-                         tiltDegrees, sequence.record().armed, sequence.record().tamper);
+    const char* body = readingReport.report(netLink.nowEpochMs(), pressure.pressureHpa,
+                                            pressure.temperatureC, tiltDegrees,
+                                            sequence.record().armed, sequence.record().tamper);
+    if (body != nullptr) {
+      sendReading(body, now);
+    }
   }
   if (oledReady) {
     oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees, statusText());
@@ -228,6 +255,7 @@ void setup() {
   }
   readingReport.setBoot(boot);
   netLink.begin();
+  mqttLink.begin();
   Serial.println("heimdall node: sensors ready");
 }
 
@@ -237,6 +265,7 @@ void loop() {
   uint32_t now = millis();
   bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
   netLink.poll();
+  mqttLink.poll(netLink.wifiUp(), now);
   announce(sequence.onButton(button.update(pressed, now), now));
   if (now - lastSampleMs >= kSampleIntervalMs) {
     lastSampleMs = now;

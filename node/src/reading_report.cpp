@@ -3,12 +3,11 @@
 
 #include <Arduino.h>
 #include <esp_timer.h>
-#include <reading_body.h>
 
 void ReadingReport::setBoot(uint32_t boot) { boot_ = boot; }
 
-void ReadingReport::report(uint64_t tsMs, double pHpa, double tempC, double tiltDeg, bool armed,
-                           bool tamper) {
+const char* ReadingReport::report(uint64_t tsMs, double pHpa, double tempC, double tiltDeg,
+                                  bool armed, bool tamper) {
   ReadingFields f;
   f.node = "node-01";
   f.boot = boot_;
@@ -20,14 +19,16 @@ void ReadingReport::report(uint64_t tsMs, double pHpa, double tempC, double tilt
   f.tiltDeg = tiltDeg;
   f.armed = armed;
   f.tamper = tamper;
-  char body[kReadingBodyMax];
-  if (packReadingBody(f, body, sizeof(body)) == 0) {
+  if (packReadingBody(f, body_, sizeof(body_)) == 0) {
     Serial.println("ERROR: reading skipped: pressure or temperature unknown");
     skipped_ = true;
-    return;
+    return nullptr;
   }
-  Serial.printf("BODY: %s\n", body);
+  Serial.printf("BODY: %s\n", body_);
   skipped_ = false;
+  return body_;
 }
+
+uint32_t ReadingReport::lastSeq() const { return seq_ - 1; }
 
 bool ReadingReport::skipped() const { return skipped_; }
