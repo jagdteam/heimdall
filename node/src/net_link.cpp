@@ -25,7 +25,7 @@ void NetLink::begin() {
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { lastReason = info.wifi_sta_disconnected.reason; },
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);  // the core gives up after some failure reasons; poll() retries instead
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // returns at once; the link comes up in the background
   joinStartMs_ = millis();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
@@ -40,7 +40,8 @@ void NetLink::poll() {
       reasonPrinted_ = 0;
     } else {
       Serial.println("WIFI: lost");
-      joinStartMs_ = millis();  // give the core's own reconnect a full kRetryMs first
+      WiFi.reconnect();  // returns at once
+      joinStartMs_ = millis();
     }
   }
   uint8_t reason = lastReason;
@@ -49,8 +50,7 @@ void NetLink::poll() {
     Serial.printf("WARNING: Wi-Fi join failed, reason %u\n", reason);
   }
   if (!up && millis() - joinStartMs_ >= kRetryMs) {
-    WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // returns at once
+    WiFi.reconnect();  // returns at once; same network and password
     joinStartMs_ = millis();
   }
   if (!clockSet_ && time(nullptr) >= kClockSetEpoch) {
