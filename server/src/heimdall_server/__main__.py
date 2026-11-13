@@ -1,9 +1,10 @@
 """Runs the server, or one of its operator commands:
 
 python -m heimdall_server [--env-file PATH]
-    Step 4 checks every reading it receives (docs/data-schema.md, Server
-    checks): an accepted one prints as one line starting "accepted", and a
-    dropped one is logged with its reason. Nothing is stored yet.
+    Checks every reading it receives (docs/data-schema.md, Server checks) and
+    stores the outcome in InfluxDB before confirming it to the broker: an
+    accepted reading is written and prints as one line starting "accepted",
+    and a dropped one is written as a node_reject and logged with its reason.
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 
@@ -16,6 +17,7 @@ import os
 import signal
 import ssl
 import sys
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,8 +25,9 @@ from dotenv import dotenv_values
 
 from heimdall_server.checks import Accepted, NodeKeys, ReadingChecker
 from heimdall_server.nodes import Nodes
+from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError
-from heimdall_server.store import NODE_ID, Reading, Store, StoreError, now_ms
+from heimdall_server.store import NODE_ID, Reading, Store, StoreError
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,
@@ -51,33 +54,20 @@ def describe(reading: Reading) -> str:
     )
 
 
-class CheckedReadings:
-    """Step 4's handling of each reading: runs the checks, prints an accepted
-    reading, and logs a dropped one with its reason and how many of those its
-    node has had. Nothing is stored yet, so each outcome is recorded in Nodes
-    right away; HMDL-32 stores it first (decision 0016 in the team brain)."""
+class StoredReadings:
+    """The server's handling of each reading: the pipeline checks and stores
+    it (pipeline.py), logging any drop, and once it is stored an accepted
+    reading prints as one line."""
 
-    def __init__(self, checker: ReadingChecker, nodes: Nodes) -> None:
-        """Handles readings with the given checks and memory of each node."""
-        self._checker = checker
-        self._nodes = nodes
+    def __init__(self, pipeline: ReadingPipeline) -> None:
+        """Handles readings through the given pipeline."""
+        self._pipeline = pipeline
 
     def __call__(self, topic: str, payload: bytes) -> None:
-        """Checks one received reading and reports the outcome."""
-        result = self._checker.check(topic, payload, now_ms())
+        """Checks and stores one received reading, then prints it if accepted."""
+        result = self._pipeline.handle(topic, payload)
         if isinstance(result, Accepted):
-            self._nodes.accepted(result.reading)
             print(f"accepted {describe(result.reading)}", flush=True)
-            return
-        count = self._nodes.dropped(result.node, result.reason)
-        log.warning(
-            "dropped a message from %s: %s (%s; %d %s from it so far)",
-            result.node,
-            result.reason,
-            result.detail,
-            count,
-            result.reason,
-        )
 
 
 def read_env(env_file: Path) -> dict[str, str]:
@@ -145,7 +135,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m heimdall_server",
         usage="%(prog)s [-h] [--env-file ENV_FILE] [COMMAND ...]",
-        description="Receive the heimdall node's readings from the MQTT broker and print them.",
+        description=(
+            "Receive the heimdall node's readings from the MQTT broker, check them, "
+            "store them in InfluxDB, and print each accepted one."
+        ),
     )
     parser.add_argument(
         "--env-file",
@@ -203,14 +196,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = load_settings(args.env_file)
         keys = load_node_keys(settings)
+        influx = InfluxSettings.from_env(read_env(args.env_file))
     except SettingsError as error:
         log.error("%s", error)
         return 1
+    with Store(influx) as store:
+        return serve(settings, keys, store)
+
+
+def serve(settings: Settings, keys: NodeKeys, store: Store) -> int:
+    """Runs the server until Ctrl-C or SIGTERM, checking readings against the
+    given keys and storing them in the given store, and returns the exit code
+    main() describes."""
     log.info("checking readings from %s", ", ".join(keys.nodes))
     nodes = Nodes()
-    readings = CheckedReadings(ReadingChecker(keys, nodes), nodes)
+    # Set once the server starts to stop: it ends the subscriber's worker and
+    # any wait for InfluxDB in the pipeline together.
+    stopping = threading.Event()
+    pipeline = ReadingPipeline(store, ReadingChecker(keys, nodes), nodes, stopping)
     try:
-        subscriber = ReadingSubscriber(settings, readings)
+        subscriber = ReadingSubscriber(settings, StoredReadings(pipeline), stopping)
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1

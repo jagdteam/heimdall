@@ -4,59 +4,38 @@ let the subscriber confirm it to the broker. While InfluxDB is down, the
 reading waits here, tried again every few seconds with each failure logged,
 and the broker holds everything behind it.
 
-The checks are HMDL-28's (docs/data-schema.md, Server checks). They are pure:
-given the topic, the payload, the node's position, and the time, they return a
-Reading to store or a Reject. The pipeline keeps each node's position, read
-back from InfluxDB on its first message, so the checks never touch the store.
+The checks are checks.py's (docs/data-schema.md, Server checks). They only
+decide, against what Nodes remembers of each node; the pipeline fills Nodes in
+from InfluxDB on a node's first message and records each outcome in it only
+once that outcome is stored, as nodes.py asks.
 """
 
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
+from heimdall_server.checks import Accepted, Reason, Rejected
+from heimdall_server.nodes import Nodes
 from heimdall_server.store import NODE_ID, NodePosition, Reading, StoreError, now_ms
 from heimdall_server.subscriber import NotStored
 
 # How long to wait before trying InfluxDB again, in seconds.
 RETRY_SECONDS = 5.0
 
-# Why a message is dropped, in the order the checks run (docs/data-schema.md, Server checks).
-REASONS = (
-    "unknown_id",
-    "malformed",
-    "bad_signature",
-    "bad_body",
-    "duplicate",
-    "replay",
-    "bad_time",
-)
-
 log = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
 
-@dataclass(frozen=True)
-class Reject:
-    """A message the checks dropped: the node it is stored under ("unknown"
-    when the topic's id has no key) and the reason, one of REASONS."""
+class Checker(Protocol):
+    """What the pipeline needs from checks.ReadingChecker. A check never
+    raises: a message it cannot read is Rejected as bad_body, since an error
+    stops the server and leaves the message first in line for the next start."""
 
-    node: str
-    reason: str
-
-    def __post_init__(self) -> None:
-        """Refuses a reason the schema does not name, so a typo never becomes a new series."""
-        if self.reason not in REASONS:
-            raise ValueError(f"reason must be one of {', '.join(REASONS)}, not {self.reason!r}")
-
-
-# The checks: the topic, the payload, the node's position, and the time now in
-# UTC milliseconds, to a Reading to store or a Reject. They never raise: a
-# message they cannot read is Reject(node, "bad_body"), since an error stops
-# the server and leaves the message first in line for the next start.
-Check = Callable[[str, bytes, NodePosition, int], Reading | Reject]
+    def check(self, topic: str, payload: bytes, now_ms: int) -> Accepted | Rejected:
+        """The reading to store, or why the message is dropped."""
+        ...
 
 
 class ReadingStore(Protocol):
@@ -85,58 +64,72 @@ def topic_node(topic: str) -> str:
 
 
 class ReadingPipeline:
-    """Checks each message, stores the result, and keeps every node's
-    position. handle() is called by one thread at a time, the subscriber's worker."""
+    """Checks each message, stores the result, and keeps Nodes up to date.
+    handle() is called by one thread at a time, the subscriber's worker."""
 
     def __init__(
         self,
         store: ReadingStore,
-        check: Check,
+        checker: Checker,
+        nodes: Nodes,
         stopping: threading.Event,
         retry_seconds: float = RETRY_SECONDS,
     ) -> None:
-        """Prepares the pipeline. stopping is set when the server starts to
-        stop, which ends any wait for InfluxDB at once."""
+        """Prepares the pipeline. nodes is the memory checker reads, and
+        stopping is set when the server starts to stop, which ends any wait
+        for InfluxDB at once."""
         self._store = store
-        self._check = check
+        self._checker = checker
+        self._nodes = nodes
         self._stopping = stopping
         self._retry_seconds = retry_seconds
-        self._positions: dict[str, NodePosition] = {}
+        self._started: set[str] = set()
 
-    def handle(self, topic: str, payload: bytes) -> None:
-        """Checks one message and returns once what the check decided is
+    def handle(self, topic: str, payload: bytes) -> Accepted | Rejected:
+        """Checks one message and returns what the check decided once it is
         stored, so the subscriber may confirm it. Raises NotStored when the
         server stops first."""
-        position = self._position(topic_node(topic))
-        result = self._check(topic, payload, position, now_ms())
-        if isinstance(result, Reject):
-            self._retrying(lambda: self._store.write_reject(result.node, result.reason))
+        self._start(topic_node(topic))
+        result = self._checker.check(topic, payload, now_ms())
+        if isinstance(result, Rejected):
+            reason = str(result.reason)
+            self._retrying(lambda: self._store.write_reject(result.node, reason))
+            count = self._nodes.dropped(result.node, reason)
             # A duplicate is normal after the broker sends a reading again.
-            level = logging.INFO if result.reason == "duplicate" else logging.WARNING
-            log.log(level, "dropped a message from %s: %s", result.node, result.reason)
-            return
-        self._retrying(lambda: self._store.write_reading(result))
-        self._accepted(result, position)
+            level = logging.INFO if result.reason == Reason.DUPLICATE else logging.WARNING
+            log.log(
+                level,
+                "dropped a message from %s: %s (%s; %d %s from it so far)",
+                result.node,
+                reason,
+                result.detail,
+                count,
+                reason,
+            )
+            return result
+        reading = result.reading
+        before = self._nodes.record(reading.node).last
+        self._retrying(lambda: self._store.write_reading(reading))
+        self._nodes.accepted(reading)
+        self._log_order(reading, before)
+        return result
 
-    def _position(self, node: str) -> NodePosition:
-        """The node's last accepted (boot, seq) and latest reset: kept from its
-        last message, or read back from InfluxDB on its first. An id the schema
-        does not allow has none, and is never sent to InfluxDB."""
-        if not NODE_ID.fullmatch(node):
-            return NodePosition(last=None, reset_ms=None)
-        if node not in self._positions:
-            self._positions[node] = self._retrying(lambda: self._store.position(node))
-        return self._positions[node]
-
-    def _accepted(self, reading: Reading, before: NodePosition) -> None:
-        """Makes the reading the node's last accepted, and logs a new boot or a
-        gap in seq within one boot: readings the node skipped (decision 0017)."""
-        self._positions[reading.node] = NodePosition(
-            last=(reading.boot, reading.seq), reset_ms=before.reset_ms
-        )
-        if before.last is None:
+    def _start(self, node: str) -> None:
+        """Fills in where the node left off from InfluxDB, the first time the
+        node sends anything, so a restart does not reopen replays. An id the
+        schema does not allow is never sent to InfluxDB; the checks drop it."""
+        if node in self._started or not NODE_ID.fullmatch(node):
             return
-        boot, seq = before.last
+        position = self._retrying(lambda: self._store.position(node))
+        self._nodes.start_from(node, position)
+        self._started.add(node)
+
+    def _log_order(self, reading: Reading, before: tuple[int, int] | None) -> None:
+        """Logs a new boot, or a gap in seq within one boot: readings the node
+        skipped (decision 0017), or that the server dropped."""
+        if before is None:
+            return
+        boot, seq = before
         if reading.boot > boot:
             log.info(
                 "%s started boot %d (was boot %d, last seq %d)",
