@@ -2,7 +2,8 @@
 # Tests for the Mosquitto broker in infra/docker-compose.yml: each login may
 # publish and read exactly the topics docs/adr/0005 gives it, the broker
 # refuses wrong or missing passwords, plaintext, and placeholder passwords,
-# and readings queued for an offline server survive a broker restart.
+# refuses messages over its size limit, and readings queued for an offline
+# server survive a broker restart.
 #
 # Starts its own broker as the compose project heimdall-test, with fresh
 # certificates and random passwords in a scratch folder, so it never touches
@@ -233,6 +234,26 @@ test_broker_starts_without_warnings() {
     sed 's/^/    /' "$OUT"
     exit 1
   fi
+}
+
+# ---- Message size ----
+
+# A message over the broker's size limit is dropped, and the login can still
+# publish after it, so one oversized message cannot fill the queue for an
+# offline server. A message just under the limit still gets through.
+test_oversized_message_is_refused() {
+  local near_limit oversized
+  near_limit=$(head -c 4000 /dev/zero | tr '\0' n)
+  oversized=$(head -c 5000 /dev/zero | tr '\0' x)
+  subscribe server srv-size heimdall/v1/node/+/reading
+  publish node-01 heimdall/v1/node/node-01/reading "$oversized"
+  publish node-01 heimdall/v1/node/node-01/reading "$near_limit"
+  publish node-01 heimdall/v1/node/node-01/reading after-oversized
+  receive server srv-size 2 heimdall/v1/node/+/reading
+  # Each message as its topic and length, so a failure prints a short line.
+  awk '{ print $1, length($2) }' "$OUT" > "$OUT.lengths" && mv "$OUT.lengths" "$OUT"
+  assert_output "heimdall/v1/node/node-01/reading 4000" \
+    "heimdall/v1/node/node-01/reading 15"
 }
 
 # ---- Holding readings for an offline server ----
