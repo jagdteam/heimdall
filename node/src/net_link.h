@@ -11,8 +11,10 @@ class NetLink {
   // Starts Wi-Fi (station mode, auto reconnect) and SNTP. Warns when the placeholder secrets are used.
   void begin();
 
-  // Prints "WIFI: connected <ip>" or "WIFI: lost" once per change, and "TIME: set" the first time
-  // the clock reads 2026-01-01 or later. Cheap; call it every loop pass.
+  // Prints "WIFI: connected <ip>" or "WIFI: lost" once per change, "WARNING: Wi-Fi join failed,
+  // reason <n>" when the failure reason changes, and "TIME: set" the first time the clock reads
+  // 2026-01-01 or later. Starts a fresh join when Wi-Fi has been down for kRetryMs, because the
+  // core's auto reconnect gives up after some failure reasons. Cheap; call it every loop pass.
   void poll();
 
   // True once the clock has been set from the network.
@@ -22,8 +24,12 @@ class NetLink {
   uint64_t nowEpochMs() const;
 
  private:
-  bool wifiUp_ = false;    // last Wi-Fi state printed
-  bool clockSet_ = false;  // true once SNTP has set the clock
+  static const uint32_t kRetryMs = 15000;  // fresh join after this long without Wi-Fi
+
+  bool wifiUp_ = false;          // last Wi-Fi state printed
+  bool clockSet_ = false;        // true once SNTP has set the clock
+  uint32_t joinStartMs_ = 0;     // millis() of the last WiFi.begin
+  uint8_t reasonPrinted_ = 0;    // last failure reason printed, 0 for none
 };
 
 #endif

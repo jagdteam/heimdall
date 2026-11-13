@@ -15,13 +15,19 @@
 
 static const time_t kClockSetEpoch = 1767225600;  // 2026-01-01 UTC; earlier means not set yet
 
+// Set on the Wi-Fi event task, read in poll() on the loop task. A byte write is atomic on the ESP32.
+static volatile uint8_t lastReason = 0;
+
 void NetLink::begin() {
 #ifdef SECRETS_PLACEHOLDER
   Serial.println("WARNING: include/secrets.h missing; using placeholder Wi-Fi, will not connect");
 #endif
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { lastReason = info.wifi_sta_disconnected.reason; },
+               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // returns at once; the link comes up in the background
+  joinStartMs_ = millis();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 }
 
@@ -31,9 +37,21 @@ void NetLink::poll() {
     wifiUp_ = up;
     if (up) {
       Serial.printf("WIFI: connected %s\n", WiFi.localIP().toString().c_str());
+      reasonPrinted_ = 0;
     } else {
       Serial.println("WIFI: lost");
+      joinStartMs_ = millis();  // give the core's own reconnect a full kRetryMs first
     }
+  }
+  uint8_t reason = lastReason;
+  if (!up && reason != 0 && reason != reasonPrinted_) {
+    reasonPrinted_ = reason;
+    Serial.printf("WARNING: Wi-Fi join failed, reason %u\n", reason);
+  }
+  if (!up && millis() - joinStartMs_ >= kRetryMs) {
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // returns at once
+    joinStartMs_ = millis();
   }
   if (!clockSet_ && time(nullptr) >= kClockSetEpoch) {
     clockSet_ = true;
