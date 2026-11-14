@@ -36,8 +36,11 @@ class FrameSummary:
         self._last = frame.time_s
         self.count += 1
 
-    def line(self, skipped: int | None = None, errors: int | None = None) -> str:
-        """The summary, with what the relay skipped and could not decode when given."""
+    def line(
+        self, skipped: int | None = None, corrupt: int | None = None, errors: int | None = None
+    ) -> str:
+        """The summary, with what the relay skipped, decoded with damage, and
+        could not decode, when given."""
         if self.count == 0:
             return "no frames"
         width, height = self._size
@@ -48,9 +51,21 @@ class FrameSummary:
             parts.append(f"longest gap {self._longest_gap:.3f} s")
         if skipped is not None:
             parts.append(f"{skipped} frames skipped before the first keyframe")
+        if corrupt is not None:
+            parts.append(f"{corrupt} corrupt")
         if errors is not None:
-            parts.append(f"{errors} decode error" + ("" if errors == 1 else "s"))
+            parts.append(f"{errors} refused by the decoder")
         return ", ".join(parts)
+
+
+def seconds(text: str) -> float:
+    """A number of seconds above 0, for argparse; 0 or less would stop
+    reading the relay at once."""
+    value = float(text)
+    # Written so NaN, which fails every comparison, is refused too.
+    if not value > 0:
+        raise argparse.ArgumentTypeError(f"{text} is not a number of seconds above 0")
+    return value
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -65,7 +80,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     source.add_argument("--relay-port", type=int, help="the local UDP port Gjallarhorn relays to")
     parser.add_argument(
         "--idle-s",
-        type=float,
+        type=seconds,
         default=5.0,
         help="once the relay has started, stop when nothing has arrived for this many "
         "seconds (default 5)",
@@ -96,7 +111,8 @@ def main(argv: list[str]) -> int:
         with RelayReader(args.relay_port) as reader:
             log.info("waiting on 127.0.0.1:%d for Gjallarhorn's relay", args.relay_port)
             summarize(reader.frames(args.idle_s), summary)
-            print(summary.line(reader.decoder.skipped, reader.decoder.errors))
+            decoder = reader.decoder
+            print(summary.line(decoder.skipped, decoder.corrupt, decoder.errors))
             return 0
     except (RecordingError, ValueError, OSError) as error:
         log.error("%s", error)

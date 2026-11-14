@@ -9,7 +9,7 @@ import av
 import numpy as np
 
 # FFmpeg prints a line for every broken frame it conceals; H264Frames counts
-# them instead, so a lossy link does not flood the terminal.
+# them instead (corrupt and errors), so a lossy link does not flood the terminal.
 av.logging.set_level(av.logging.PANIC)
 
 log = logging.getLogger(__name__)
@@ -59,13 +59,18 @@ class H264Frames:
         self._parsed = 0
         self._keyframe_seen = False
         self._count = 0
-        # Packets dropped before the first keyframe, and packets the decoder refused.
+        # Packets dropped before the first keyframe, frames FFmpeg decoded but
+        # marked corrupt (data was lost, and it filled the gap), and packets it refused.
         self.skipped = 0
+        self.corrupt = 0
         self.errors = 0
 
     def feed(self, data: bytes, time_s: float) -> list[Frame]:
         """Takes the next piece of the stream, which arrived at time_s, and
         returns every frame it completed."""
+        if not data:
+            # An empty datagram carries nothing, and parse(b"") would end the stream.
+            return []
         self._fed += len(data)
         self._pieces.append((self._fed, time_s))
         return self._decode_all(self._decoder.parse(data))
@@ -111,9 +116,12 @@ class H264Frames:
             return []
 
     def _frames(self, decoded: list[av.VideoFrame], time_s: float) -> list[Frame]:
-        """Numbers each decoded frame in turn and gives it time_s."""
+        """Numbers each decoded frame in turn and gives it time_s, counting
+        those FFmpeg marks corrupt. They still come out: the next steps see the
+        damage, and a keyframe soon replaces it."""
         frames = []
         for video in decoded:
+            self.corrupt += video.is_corrupt
             frames.append(Frame(self._count, time_s, video))
             self._count += 1
         return frames
