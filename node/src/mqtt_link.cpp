@@ -86,6 +86,7 @@ void MqttLink::begin() {
   config.client_id = kClientId;
   config.username = MQTT_USERNAME;
   config.password = MQTT_PASSWORD;
+  config.keepalive = 30;  // seconds; esp-mqtt's default 120 s would notice a dead link late
   config.reconnect_timeout_ms = 5000;
   config.network_timeout_ms = 10000;
   client = esp_mqtt_client_init(&config);
@@ -140,6 +141,9 @@ void MqttLink::poll(bool wifiUp, uint32_t nowMs) {
   if (s.connected != connectedPrinted_) {
     connectedPrinted_ = s.connected;
     Serial.println(s.connected ? "MQTT: connected" : "MQTT: lost");
+    if (s.connected) {
+      memset(lastErrorKey, 0, sizeof(lastErrorKey));  // the same error after a recovery prints again
+    }
   }
   if (s.errorCount != errorCountSeen) {
     errorCountSeen = s.errorCount;

@@ -21,7 +21,9 @@ class NetLink {
   // True while Wi-Fi is connected (as of the last poll()).
   bool wifiUp() const;
 
-  // True once the clock has been set from the network.
+  // True once the clock reads 2026-01-01 or later. Usually SNTP set it, but after a software or
+  // watchdog reset the ESP32 keeps its clock, so it can be true before SNTP answers this boot
+  // (docs/data-schema.md leaves that case to step 6).
   bool clockSet() const;
 
   // The current UTC time in ms since the Unix epoch.
@@ -31,7 +33,7 @@ class NetLink {
   static const uint32_t kRetryMs = 8000;  // retry the join after this long without Wi-Fi
 
   bool wifiUp_ = false;          // last Wi-Fi state printed
-  bool clockSet_ = false;        // true once SNTP has set the clock
+  bool clockSet_ = false;        // true once the clock reads 2026 or later
   uint32_t joinStartMs_ = 0;     // millis() of the last WiFi.begin
   uint8_t reasonPrinted_ = 0;    // last failure reason printed, 0 for none
 };

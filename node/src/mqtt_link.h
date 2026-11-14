@@ -17,7 +17,7 @@ class MqttLink {
 
   // Starts the client the first time Wi-Fi is up (esp-mqtt reconnects on its own after that),
   // prints "MQTT: connected" and "MQTT: lost" once per change, prints broker errors, and frees
-  // the in-flight slot on PUBACK ("PUBACK: msg=<id>"), outbox drop, or 30 s timeout. Cheap;
+  // the in-flight slot on PUBACK ("PUBACK: msg=<id>"), outbox drop, or 35 s timeout. Cheap;
   // call it every loop pass.
   void poll(bool wifiUp, uint32_t nowMs);
 
