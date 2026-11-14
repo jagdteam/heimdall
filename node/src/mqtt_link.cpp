@@ -105,8 +105,11 @@ static void printError(const Shared& s) {
                   s.refusedCode);
     return;
   }
+  // esp-tls hands over mbedtls's error code as a positive number (the bench showed 0x2700 for
+  // mbedtls's -0x2700); print its size with the minus sign mbedtls uses, whichever sign it has.
+  int tls = s.tlsErr < 0 ? -s.tlsErr : s.tlsErr;
   Serial.printf("ERROR: broker connection failed (esp 0x%x, tls -0x%x, cert flags 0x%x)\n",
-                s.espErr, -s.tlsErr, s.verifyFlags);
+                s.espErr, tls, s.verifyFlags);
   if (s.verifyFlags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) {
     Serial.println("ERROR: the broker's certificate is not signed by our CA");
   }
