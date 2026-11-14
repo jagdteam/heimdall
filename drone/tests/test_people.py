@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 from ultralytics.utils import ASSETS
 
-from heimdall_drone.people import MODELS, ClipCount, Person, PersonTracker, clip_count, count_clip
+from heimdall_drone.people import MODELS, ClipCount, Person, PeopleFinder, clip_count, count_clip
 from heimdall_drone.recording import read_recording
 from tests.samples import write_image_mp4
 
@@ -18,8 +18,8 @@ from tests.samples import write_image_mp4
 BUS_PHOTO = ASSETS / "bus.jpg"
 
 
-class ScriptedTracker:
-    """Stands in for PersonTracker: gives each frame the next number of people
+class ScriptedFinder:
+    """Stands in for PeopleFinder: gives each frame the next number of people
     from a script, so the counting is tested without the model."""
 
     def __init__(self, counts: list[int]) -> None:
@@ -28,7 +28,7 @@ class ScriptedTracker:
 
     def people(self, frame: object) -> list[Person]:
         """The next scripted number of made-up people."""
-        return [Person(track, 0.9, (0.0, 0.0, 1.0, 1.0)) for track in range(next(self._counts))]
+        return [Person(number, 0.9, (0.0, 0.0, 1.0, 1.0)) for number in range(next(self._counts))]
 
 
 def test_a_clips_count_is_the_one_held_longest():
@@ -47,9 +47,9 @@ def test_a_clip_with_no_frames_is_refused():
         clip_count([])
 
 
-def test_count_clip_asks_the_tracker_about_every_frame():
-    """count_clip counts each frame with the tracker and gives the clip's count."""
-    assert count_clip(range(5), ScriptedTracker([1, 2, 2, 2, 0])).people == 2
+def test_count_clip_asks_the_finder_about_every_frame():
+    """count_clip counts each frame with the finder and gives the clip's count."""
+    assert count_clip(range(5), ScriptedFinder([1, 2, 2, 2, 0])).people == 2
 
 
 def test_the_real_model_counts_the_4_people_in_ultralytics_bus_photo(tmp_path):
@@ -57,8 +57,8 @@ def test_the_real_model_counts_the_4_people_in_ultralytics_bus_photo(tmp_path):
     4 people. The first run downloads the model into drone/models/."""
     photo = np.asarray(Image.open(BUS_PHOTO).convert("RGB"))
     clip = write_image_mp4(tmp_path / "bus.mp4", photo, 10)
-    tracker = PersonTracker(MODELS / "yolov8s.pt")
-    assert count_clip(read_recording(clip), tracker) == ClipCount(people=4, share=1.0, frames=10)
+    finder = PeopleFinder(MODELS / "yolov8s.pt")
+    assert count_clip(read_recording(clip), finder) == ClipCount(people=4, share=1.0, frames=10)
 
 
 def test_loading_the_people_count_turns_off_ultralytics_usage_reports():
@@ -69,14 +69,16 @@ def test_loading_the_people_count_turns_off_ultralytics_usage_reports():
     script = (
         "from ultralytics.utils import SETTINGS\n"
         "from ultralytics.utils.events import events\n"
-        "before = SETTINGS['sync']\n"
+        "before, sync_before = events.enabled, SETTINGS['sync']\n"
         "import heimdall_drone.people\n"
-        "print(events.enabled, before, SETTINGS['sync'])\n"
+        "print(before, events.enabled, sync_before, SETTINGS['sync'])\n"
     )
     env = {name: value for name, value in os.environ.items() if name != "PYTEST_CURRENT_TEST"}
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, env=env, check=True
     )
-    reports_on, sync_before, sync_after = result.stdout.split()
-    assert reports_on == "False"
+    on_before, on_after, sync_before, sync_after = result.stdout.split()
+    if on_before == "False":
+        pytest.skip("usage reports were already off here (offline or sync off), so this shows nothing")
+    assert on_after == "False"
     assert sync_after == sync_before

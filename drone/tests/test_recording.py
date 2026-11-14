@@ -47,14 +47,24 @@ def test_a_file_that_is_not_video_is_refused(tmp_path):
         list(read_recording(notes))
 
 
-def test_a_phone_portrait_clip_comes_out_upright(tmp_path):
-    """A phone stores a portrait clip sideways with a -90 degree flag;
-    bgr() turns it upright, as a player shows it."""
-    clip = write_image_mp4(tmp_path / "portrait.mp4", corner_image(), 2, rotation=-90)
-    image = next(read_recording(clip)).bgr()
-    assert image.shape == (WIDTH, HEIGHT, 3)
-    # Turned a quarter clockwise, the top left block lands top right.
-    assert bright_quarter(image) == "top right"
+@pytest.mark.parametrize(
+    ("rotation", "corner", "upright_size"),
+    [
+        # A phone's portrait clip: turned a quarter clockwise, top left lands top right.
+        (-90, "top right", (HEIGHT, WIDTH)),
+        (90, "bottom left", (HEIGHT, WIDTH)),
+        (180, "bottom right", (WIDTH, HEIGHT)),
+    ],
+)
+def test_a_flagged_clip_comes_out_upright(tmp_path, rotation, corner, upright_size):
+    """A phone stores a portrait clip sideways with a rotation flag; bgr()
+    turns it upright as a player shows it, and width and height are upright too."""
+    clip = write_image_mp4(tmp_path / "turned.mp4", corner_image(), 2, rotation=rotation)
+    frame = next(read_recording(clip))
+    image = frame.bgr()
+    assert bright_quarter(image) == corner
+    assert (frame.width, frame.height) == upright_size
+    assert image.shape == (upright_size[1], upright_size[0], 3)
 
 
 def test_an_unflagged_clip_is_left_as_it_is(tmp_path):
