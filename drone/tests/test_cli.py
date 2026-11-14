@@ -1,6 +1,7 @@
 """Tests for the command line: python -m heimdall_drone reads a recording or
 the relay and prints one summary line of what came through."""
 
+import dataclasses
 import subprocess
 import sys
 
@@ -48,8 +49,9 @@ def test_no_frames_says_so():
 def test_the_summary_adds_what_the_relay_skipped_and_could_not_decode():
     decoder = H264Frames()
     summary = FrameSummary()
-    for frame in decoder.feed(h264_stream(3), 10.0) + decoder.flush(10.5):
-        summary.add(frame)
+    frames = decoder.feed(h264_stream(3), 10.0) + decoder.flush()
+    for frame, time_s in zip(frames, [10.0, 10.25, 10.5], strict=True):
+        summary.add(dataclasses.replace(frame, time_s=time_s))
     line = summary.line(skipped=4, errors=1)
     assert line.startswith("3 frames, 160x120, 10.000 s to 10.500 s")
-    assert line.endswith("4 pieces skipped before the first keyframe, 1 decode error")
+    assert line.endswith("4 frames skipped before the first keyframe, 1 decode error")

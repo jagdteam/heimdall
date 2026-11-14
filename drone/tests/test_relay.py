@@ -18,11 +18,13 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def send_later(port: int, pieces: list[bytes]) -> threading.Thread:
-    """Starts sending pieces to port, 1 ms apart, from another thread, as the relay would."""
+def send_later(port: int, pieces: list[bytes], delay_s: float = 0.0) -> threading.Thread:
+    """Starts sending pieces to port, 1 ms apart, from another thread after
+    delay_s, as the relay would."""
 
     def send() -> None:
-        """Sends every piece, then stops."""
+        """Waits delay_s, sends every piece, then stops."""
+        time.sleep(delay_s)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
             for piece in pieces:
                 sender.sendto(piece, ("127.0.0.1", port))
@@ -65,8 +67,17 @@ def test_frames_sent_to_the_port_come_out_whole_with_their_times():
     assert reader.datagrams == len(datagrams(h264_stream(30)))
 
 
-def test_nothing_sent_ends_after_the_idle_time_with_no_frames():
+def test_a_relay_starting_later_than_the_idle_time_is_still_read():
+    port = free_port()
+    with RelayReader(port) as reader:
+        sender = send_later(port, datagrams(h264_stream(5)), delay_s=0.4)
+        frames = list(reader.frames(idle_s=0.2, first_wait_s=5.0))
+        sender.join()
+    assert len(frames) == 5
+
+
+def test_nothing_sent_ends_after_the_first_wait_with_no_frames():
     with RelayReader(free_port()) as reader:
         started = time.monotonic()
-        assert list(reader.frames(idle_s=0.2)) == []
+        assert list(reader.frames(idle_s=5.0, first_wait_s=0.2)) == []
     assert 0.2 <= time.monotonic() - started < 1.0
