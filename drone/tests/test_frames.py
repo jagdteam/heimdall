@@ -1,10 +1,10 @@
 """Tests for H264Frames: H.264 arriving in pieces comes out as whole frames,
-in order, each with the time it was complete."""
+in order, each with the time its last byte arrived."""
 
 import numpy as np
 
 from heimdall_drone.frames import H264Frames
-from tests.samples import HEIGHT, WIDTH, datagrams, frame_index, h264_stream
+from tests.samples import DATAGRAM, HEIGHT, WIDTH, datagrams, frame_ends, frame_index, h264_stream
 
 
 def feed_all(frames: H264Frames, pieces: list[bytes]) -> list:
@@ -22,12 +22,15 @@ def indexes(frames: list) -> list[int]:
 
 
 def test_every_frame_comes_out_once_in_order():
+    """30 frames fed in datagrams come out as 30 frames, numbered and in order."""
     out = feed_all(H264Frames(), datagrams(h264_stream(30)))
     assert indexes(out) == list(range(30))
     assert [frame.index for frame in out] == list(range(30))
 
 
 def test_a_frame_is_held_until_the_next_one_starts_then_flush_gives_the_last():
+    """A frame is known to be whole only once the next starts, so the last
+    one waits for flush()."""
     stream = datagrams(h264_stream(3))
     frames = H264Frames()
     before_flush = [frame for piece in stream for frame in frames.feed(piece, 0.0)]
@@ -35,33 +38,46 @@ def test_a_frame_is_held_until_the_next_one_starts_then_flush_gives_the_last():
     assert indexes(frames.flush()) == [2]
 
 
-def test_each_frame_has_the_time_its_last_byte_arrived():
+def test_each_frame_has_the_time_of_the_datagram_holding_its_last_byte():
+    """Every frame's time is that of the datagram its last byte came in,
+    worked out here from where the parser cuts the stream."""
     stream = h264_stream(30)
-    pieces = datagrams(stream)
+    expected = [float((end - 1) // DATAGRAM) for end in frame_ends(stream)]
+    out = feed_all(H264Frames(), datagrams(stream))
+    assert [frame.time_s for frame in out] == expected
+
+
+def test_pieces_cut_exactly_at_frame_ends_time_each_frame_by_its_own_piece():
+    """When each piece is exactly one frame, each frame has its own piece's
+    time, not the next one's."""
+    stream = h264_stream(10)
+    ends = frame_ends(stream)
+    pieces = [stream[start:end] for start, end in zip([0, *ends[:-1]], ends, strict=True)]
     out = feed_all(H264Frames(), pieces)
-    times = [frame.time_s for frame in out]
-    assert times == sorted(times)
-    assert times[0] < times[-1]
-    # The last frame ends with the last piece, though it comes out only at the flush.
-    assert times[-1] == len(pieces) - 1
-
-
-def test_a_frame_ending_inside_a_piece_has_that_pieces_time():
-    stream = h264_stream(2)
-    frames = H264Frames()
-    # Frame 0 ends in the first half, and frame 1 starts there too.
-    first = frames.feed(stream[: len(stream) - 10], 1.0)
-    rest = frames.feed(stream[len(stream) - 10 :], 2.0) + frames.flush()
-    assert [frame.time_s for frame in first + rest] == [1.0, 2.0]
+    assert [frame.time_s for frame in out] == [float(position) for position in range(10)]
 
 
 def test_one_piece_holding_many_frames_gives_them_all():
+    """A piece with many frames in it gives all but the last, with its time."""
     out = H264Frames().feed(h264_stream(12), 5.0)
     assert indexes(out) == list(range(11))
     assert all(frame.time_s == 5.0 for frame in out)
 
 
+def test_an_empty_piece_changes_nothing():
+    """An empty datagram neither cuts the frame being received short nor
+    gives a frame."""
+    stream = h264_stream(3)
+    frames = H264Frames()
+    out = frames.feed(stream[:-5], 1.0) + frames.feed(b"", 2.0) + frames.feed(stream[-5:], 3.0)
+    out += frames.flush()
+    assert indexes(out) == [0, 1, 2]
+    assert frames.corrupt == 0
+
+
 def test_joining_mid_stream_skips_frames_until_a_keyframe():
+    """Frames before the first keyframe cannot be decoded, so they are
+    skipped and counted, not refused."""
     pieces = datagrams(h264_stream(30, keyframe_every=10))
     frames = H264Frames()
     out = feed_all(frames, pieces[len(pieces) // 2 :])
@@ -72,17 +88,28 @@ def test_joining_mid_stream_skips_frames_until_a_keyframe():
     assert frames.errors == 0
 
 
-def test_a_broken_piece_never_stops_the_stream():
+def test_a_broken_piece_never_stops_the_stream_and_its_frames_are_counted():
+    """A damaged piece gives a frame FFmpeg marks corrupt, which is counted,
+    and every frame from the next keyframe on comes out whole."""
     stream = h264_stream(30, keyframe_every=10)
     # Small pieces, so the one broken in the middle falls between keyframes 10 and 20.
     pieces = [stream[start : start + 100] for start in range(0, len(stream), 100)]
     pieces[len(pieces) // 2] = bytes(range(100))
-    out = feed_all(H264Frames(), pieces)
-    # Everything from the keyframe after the damage still comes out whole.
+    frames = H264Frames()
+    out = feed_all(frames, pieces)
     assert indexes(out)[-10:] == list(range(20, 30))
+    assert frames.corrupt >= 1
+
+
+def test_flush_with_nothing_fed_gives_nothing():
+    """Flushing before any video arrived gives no frames and no error."""
+    frames = H264Frames()
+    assert frames.flush() == []
+    assert frames.errors == 0
 
 
 def test_bgr_gives_the_frame_as_rows_of_blue_green_red_bytes():
+    """bgr() is the height x width x 3 byte array OpenCV takes."""
     frame = H264Frames().feed(h264_stream(2), 0.0)[0]
     image = frame.bgr()
     assert image.shape == (HEIGHT, WIDTH, 3)
