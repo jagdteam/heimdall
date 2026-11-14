@@ -216,6 +216,7 @@ def test_server_stops_with_an_error_when_the_node_key_is_missing(
     server = ServerProcess(env)
     assert server.wait_for_exit() == 1
     server.wait_for("NODE_PUBLIC_KEY_PATH: no node public key")
+    server.wait_for("run the stand-in node, python -m tests.stand_in_node")
 
 
 def test_server_logs_each_failed_reconnect_and_carries_on(own_broker, node, influx_env, tmp_path):
