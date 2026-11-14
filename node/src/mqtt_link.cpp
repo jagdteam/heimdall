@@ -18,7 +18,6 @@ static const char* kTopic = "heimdall/v1/node/node-01/reading";
 static const char* kClientId = "node-01";
 
 static esp_mqtt_client_handle_t client = nullptr;
-static char uri[128];
 
 // What the esp-mqtt task saw, read by poll() on the loop task under the spinlock.
 struct Shared {
@@ -77,9 +76,12 @@ void MqttLink::begin() {
     Serial.println("ERROR: MQTT_HOST in include/secrets.h is still the placeholder; MQTT stays off");
     return;
   }
-  snprintf(uri, sizeof(uri), "mqtts://%s:%d", MQTT_HOST, MQTT_PORT);
   esp_mqtt_client_config_t config = {};
-  config.uri = uri;
+  // Host, port and transport, not a mqtts:// URI: esp-mqtt's URI parser refuses a host name
+  // with an underscore, such as a Windows laptop's <pc-name>.local.
+  config.host = MQTT_HOST;
+  config.port = MQTT_PORT;
+  config.transport = MQTT_TRANSPORT_OVER_SSL;
   config.cert_pem = kBrokerCaPem;  // the broker must chain to our CA and name MQTT_HOST
   config.client_id = kClientId;
   config.username = MQTT_USERNAME;
