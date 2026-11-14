@@ -13,6 +13,8 @@ Here now:
 - `lib/banner_art/`: the HEIMDALL banner art (block letters, colors, pixel glyphs), free of Arduino code and tested on the host; `SerialBanner` animates it on serial and `OledDisplay` on the OLED at boot.
 - `lib/reading_range/`: marks a pressure or temperature outside the BMP280's measuring range as unknown (NAN), free of Arduino code and tested on the host.
 - `lib/reading_format/`: turns a reading into text for the OLED (`--` when unknown), free of Arduino code and tested on the host; `OledDisplay` shows the live readings with it.
+- `lib/cryptoauthlib/`: Microchip's CryptoAuthLib v3.8.0, the part the node uses, copied unmodified (`HEIMDALL.md` there says from where and how to check it); `lib/atecc_hal/` connects it to the ATECC608A over the same I2C bus as the sensors.
+- `provision/`: the one-time program that locks the ATECC608A and makes its signing key (see its README and "ATECC608A slot layout" below). It is a separate PlatformIO project, never part of the firmware.
 - `include/secrets.example.h`: the template for the node's Wi-Fi and MQTT credentials. Copy it to `include/secrets.h`, which git ignores, and put the real values there.
 
 Filled in by step:
@@ -67,3 +69,58 @@ The node checks every 20 ms while armed. Armed, tamper and the reference are sav
 After updating from an older build, re-arm once: the old per-value flash keys are not read, so the node boots disarmed.
 
 The saved state survives a reboot: at boot an armed node averages 0.5 s of readings and sets `tamper` if the mean is more than 5 degrees from the reference, meaning it was moved more than 5 degrees while off.
+
+## ATECC608A slot layout (step 4)
+
+Status: locked on 2026-11-13 (config zone 16:18, data zone 16:22), with this layout unchanged; slot 0 is not locked by itself. Slot 0's public key is `keys/node-01.pub`. The chip is at I2C 0x60 and was read on 2026-11-12 with a read-only probe (Wake, Read, Sleep only): ATECC608A, RevNum `00 00 60 02`, both zones unlocked (bytes 86 and 87 are `55`), no slot locked (bytes 88 and 89 are `FF FF`), Microchip's factory configuration.
+
+The kit has one ATECC608A ([ADR 0004](../docs/adr/0004-sign-payloads-with-atecc608a.md)), and two of the three locks below can never be undone, so this layout was signed off before any lock (Johnny, 2026-11-13).
+
+### The plan: lock the factory configuration unchanged
+
+We keep every one of the 128 configuration bytes exactly as the chip shipped. Slot 0 already is the signing key the schema needs, and the factory rules keep the other slots as open as they can be.
+
+| Lock | What it freezes | Undo? | Plan |
+|---|---|---|---|
+| Config lock (byte 87) | All 128 configuration bytes, so every slot's rules | Never | Lock with Lock mode `0x00`, which makes the chip check a CRC-16 of the 128 bytes we reviewed and refuse on any difference |
+| Data lock (byte 86) | Turns the slot rules on for good; before it, the rules are not enforced | Never | Lock only after slot 0's key exists, `keys/node-01.pub` is saved, and a test signature verifies off the device |
+| Slot 0's own lock (SlotLocked bit 0) | Stops GenKey from ever replacing slot 0's key | Never | Off until the end of the class, so the key can still be replaced; then lock with Lock mode `0x02` |
+
+### Slots after both locks
+
+| Slot | SlotConfig | KeyConfig | Rules after both locks | Use |
+|---|---|---|---|---|
+| 0 | `2083` | `0033` | P-256 private key, never readable. Made inside the chip by GenKey, which stays allowed (so the key can be replaced until slot 0's own lock). No PrivWrite (no key loaded from outside). Signs an outside 32-byte digest and internal messages. No ECDH. The public key can be recomputed at any time (GenKey mode `0x00`). | The node's signing key |
+| 1 | `2087` | `0033` | Same as slot 0, plus ECDH with the shared secret given back in clear | Spare key |
+| 2 | `208F` | `0033` | Same as slot 0, plus ECDH with the shared secret written into slot 3 | Spare key |
+| 3 | `8FC4` | `001C` | Not a key slot. Never writable after the data lock; readable only encrypted | Unused |
+| 4, 5 | `8F8F` | `001C` | Not a key slot. Never readable, never writable after the data lock | Unused |
+| 6 | `8F9F` | `001C` | As 4 and 5 | Unused |
+| 7, 15 | `8FAF` | `001C` | As 4 and 5, plus limited use | Unused |
+| 8 to 14 | `0000` | `003C` | Open storage: anyone on the I2C bus can read and write it in clear. Each can get its own lock later | Spare, public data only |
+
+Slots 3 to 7 and 15 can be written once between the config lock and the data lock. We leave them empty; Heimdall does not need them.
+
+Other configuration bytes, all unchanged from the factory: I2C address byte `C0` (0x60); ChipMode `00` (1 s watchdog, normal clock); Counter0 and Counter1 at their factory start; UseLock, VolatileKeyPermission, SecureBoot, KDF, ChipOptions and X509format all `00` (off); CountMatch `00` (off).
+
+### Full configuration (128 bytes, offsets in decimal)
+
+```
+000: 01 23 F8 56 00 00 60 02 F1 AE 39 33 EE C1 51 00
+016: C0 00 00 00 83 20 87 20 8F 20 C4 8F 8F 8F 8F 8F
+032: 9F 8F AF 8F 00 00 00 00 00 00 00 00 00 00 00 00
+048: 00 00 AF 8F FF FF FF FF 00 00 00 00 FF FF FF FF
+064: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+080: 00 00 00 00 00 00 55 55 FF FF 00 00 00 00 00 00
+096: 33 00 33 00 33 00 1C 00 1C 00 1C 00 1C 00 1C 00
+112: 3C 00 3C 00 3C 00 3C 00 3C 00 3C 00 3C 00 1C 00
+```
+
+Each SlotConfig and KeyConfig is two bytes, little-endian: slot 0's SlotConfig is bytes 20 and 21 (`83 20`), so `0x2083`.
+
+### How each value was decoded
+
+- SlotConfig bits: ReadKey 0 to 3, NoMac 4, LimitedUse 5, EncryptRead 6, IsSecret 7, WriteKey 8 to 11, WriteConfig 12 to 15. For a private key slot, ReadKey means: bit 0 outside signatures, bit 1 internal signatures, bit 2 ECDH, bit 3 ECDH secret into slot N+1. WriteConfig `001x` and `1xxx` mean never written by Write; for a private key slot, WriteConfig bit 13 allows GenKey and bit 14 allows PrivWrite.
+- KeyConfig bits: Private 0, PubInfo 1, KeyType 2 to 4 (4 is P-256, 7 is not a key), Lockable 5, ReqRandom 6, ReqAuth 7, AuthKey 8 to 11, PersistentDisable 12, RFU 13, X509id 14 and 15.
+- Sources: the public ATECC508A full datasheet (tables 2-5 to 2-14, sections 9.7, 9.10, 9.18, 9.21), which shares this layout; Microchip's full ATECC608A datasheet is under NDA. CryptoAuthLib's `lib/calib/calib_device.h` (`ATCA_SLOT_CONFIG_*`, `ATCA_KEY_CONFIG_*`) and `python/cryptoauthlib/device.py` for the bit positions and the 608A-only fields.
+- One open point: CryptoAuthLib's `ATCA_SLOT_CONFIG_GEN_KEY_SHIFT` is 8, while the datasheet puts GenKey at bit 13. We follow the datasheet. Arduino's ArduinoECCX08 locks both zones with this same slot 0 value (`83 20`, `ECCX08DefaultTLSConfig.h`) and only then makes a key in that slot (`ECCX08CSR` example, `generatePrivateKey`), which works only with bit 13. Making the first key does not depend on it, since GenKey runs before the data lock; replacing the key after the data lock does.
