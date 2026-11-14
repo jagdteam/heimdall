@@ -50,6 +50,38 @@ In code, `read_recording(path)` and `RelayReader(port).frames(idle_s)` both yiel
 
 A reader slower than 30 fps falls further behind and holds every datagram meanwhile. Live steps that cannot keep up, such as the people count (HMDL-50), should drop old frames and keep the newest.
 
+## Count people
+
+YOLOv8s finds the people in each frame and ByteTrack follows each one from frame to frame, through Ultralytics, on the Mac's GPU. Frames are shrunk to the Tello's 960 px first, and phone clips filmed in portrait are turned upright. Installing it brings PyTorch, about 1 GB. The model (22 MB) downloads into `drone/models/` the first time, which git ignores.
+
+One clip:
+
+```
+.venv/bin/python -m heimdall_drone.clips --file clip.mp4
+```
+
+```
+clip.mp4: counted 3 (3 in 92% of 300 frames)
+```
+
+A clip's count is the one held for the most frames, so a person missed for a moment does not change it; a tie goes to the lower count.
+
+The check (decision 0007 step 3) is the right count in at least 9 of the 10 test clips. The clips sit in a team Drive folder, never in git, filmed only with the consent of everyone in them (decision 0009). Next to them, `clips.csv` gives each clip and how many people are in view for most of it:
+
+```
+clip,people
+kitchen-3.mp4,3
+hall-empty.mov,0
+```
+
+```
+.venv/bin/python -m heimdall_drone.clips --clips <folder>/clips.csv
+```
+
+It prints a line per clip and then, for example, `9 of 10 clips right, 9 needed: pass`, and exits 1 on a fail.
+
+Ultralytics sends anonymous usage reports online by default; loading the people count turns them off for that run, without changing your Ultralytics settings. On macOS, PyAV and OpenCV (which Ultralytics brings) each bundle FFmpeg's camera-capture library, so Python prints a warning about duplicate `AVFFrameReceiver` classes. Nothing here captures from a camera, so it is harmless.
+
 ## Tests
 
 ```
@@ -57,9 +89,10 @@ A reader slower than 30 fps falls further behind and holds every datagram meanwh
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
 
-The tests make their own video with PyAV, so they need no drone and no recordings: H.264 sent over UDP as Gjallarhorn relays it, and MP4 files as a recording is saved.
+The tests make their own video with PyAV, so they need no drone and no recordings: H.264 sent over UDP as Gjallarhorn relays it, and MP4 files as a recording is saved. Two tests run the real model on Ultralytics' own photo of a street with 4 people in it (`bus.jpg`, shipped with the package), so the first run needs the internet to download the model.
 
 ## Checked so far
 
 - Gjallarhorn's 960x720 test clip (`gjallarhorn/fixtures/synthetic/`), sent to the reader over UDP in 1460-byte datagrams at 30 fps as Gjallarhorn's fake Tello does: 90 of 90 frames, 29.9 fps, longest gap 0.043 s, none corrupt. The same clip as an MP4: 90 frames at 30.0 fps.
+- People count: all 4 people in Ultralytics' bus photo, as a 10-frame clip, in every frame. YOLOv8n found only 3 there, so YOLOv8s is the default. No real test clips yet: the 10 for the check are still to be filmed.
 - Not yet checked: a live flight, and the relay's delay, which must stay under 0.3 s. Both wait for Gjallarhorn's relay (HMDL-45), which also sets the port and how a recording stores each frame's time.
