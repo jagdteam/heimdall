@@ -37,3 +37,6 @@ __pycache__/
 
 # Raw drone flight recordings, too large for git.
 drone/recorder/recordings/
+
+# YOLO model weights, downloaded on first use (drone/README.md).
+drone/models/
