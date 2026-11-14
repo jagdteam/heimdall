@@ -1,0 +1,53 @@
+# heimdall's drone vision: reads the Tello's video from Gjallarhorn's relay or
+# from a recorded flight, never from the Tello itself.
+# Install in its own virtualenv with Python 3.11 or newer, from this folder (see drone/README.md):
+#   python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "heimdall-drone"
+version = "0.1.0"
+description = "Reads the Tello's video from Gjallarhorn's relay or a recording, with each frame's time"
+requires-python = ">=3.11"
+# Each dependency is held to its current major version, so an upgrade that
+# could break the vision code is a choice, never a surprise on a fresh install.
+dependencies = [
+  "av>=19,<20",       # PyAV: FFmpeg's H.264 decoder and MP4 reader, bundled in its wheels
+  "numpy>=2.5,<3",    # frames as arrays for the vision steps after this one
+]
+
+[project.optional-dependencies]
+# Only for development and tests: never needed to read video.
+dev = [
+  "pytest>=9.2,<10",
+  "ruff>=0.17,<0.18",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# -rs lists every skipped test and why, so a test that did not run is never mistaken for one that passed.
+addopts = "-rs"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# E, W: style errors. F: likely bugs. I: import order. B: common bug patterns.
+# UP: modern Python. S: security checks (bandit's rules).
+select = ["E", "W", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.isort]
+# This project's own code, sorted after third-party imports.
+known-first-party = ["heimdall_drone", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use assert by design (S101) and run the reader as a subprocess with
+# fixed arguments, never with input from outside (S603).
+"tests/*" = ["S101", "S603"]
