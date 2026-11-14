@@ -1,6 +1,6 @@
-// heimdall node, order of work step 2: read the BMP280 and MPU-6050, print the readings
-// over serial every 5 s, show them and the arm status on the OLED after a boot splash, and arm
-// or disarm tamper detection with the button.
+// heimdall node, order of work step 3: read the BMP280 and MPU-6050 every 5 s, print and show
+// the readings and the arm status, arm or disarm tamper detection with the button, and publish
+// each reading over MQTT with TLS once Wi-Fi is up and the clock is set.
 #include <Arduino.h>
 #include <Wire.h>
 #include <arm_sequence.h>
@@ -161,22 +161,29 @@ static void checkTamperAtBoot() {
   }
 }
 
-// Reads the BMP280 and marks a value outside its measuring range as unknown (NAN).
-static PressureReading readPressureChecked() {
-  PressureReading pressure = pressureSensor.read();
-  pressure.pressureHpa = rangeCheckedValue(pressure.pressureHpa, kBmp280MinHpa, kBmp280MaxHpa);
-  pressure.temperatureC = rangeCheckedValue(pressure.temperatureC, kBmp280MinC, kBmp280MaxC);
-  if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
-    Serial.println("WARNING: BMP280 reading out of range; pressure or temperature unknown");
-  }
+// Returns the BMP280 reading with each value outside its measuring range marked unknown (NAN),
+// for the serial line and the OLED. The raw values go to ReadingReport, which names them when it
+// skips a reading.
+static PressureReading rangeChecked(const PressureReading& raw) {
+  PressureReading pressure = raw;
+  pressure.pressureHpa = rangeCheckedValue(raw.pressureHpa, kBmp280MinHpa, kBmp280MaxHpa);
+  pressure.temperatureC = rangeCheckedValue(raw.temperatureC, kBmp280MinC, kBmp280MaxC);
   return pressure;
 }
 
-// Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
-// Publishes one reading body, or skips it with a WARNING. A skipped reading keeps its seq, so the
-// server sees the gap as a missed reading (docs/data-schema.md); replaying from flash is step 6.
+// Publishes one reading body that ReadingReport packed. When it cannot go out now (boot counter
+// failed, broker down, or the last reading still waits for its PUBACK), prints why and drops it:
+// its seq stays used, so the server sees a gap (docs/data-schema.md). Sensor skips are printed by
+// ReadingReport as ERROR lines (decision 0017); replaying from flash is step 6.
 static void sendReading(const char* body, uint32_t now) {
   uint32_t seq = readingReport.lastSeq();
+  if (bootCounterFailed) {
+    // Every reading would carry boot 0, which the server drops as a replay, so a flash fault
+    // would look like an attack. Say what it is instead.
+    Serial.printf("ERROR: reading seq=%lu not sent: the boot counter in flash failed\n",
+                  (unsigned long)seq);
+    return;
+  }
   if (!mqttLink.connected()) {
     Serial.printf("WARNING: reading seq=%lu not sent: broker not connected\n", (unsigned long)seq);
     return;
@@ -194,6 +201,8 @@ static void sendReading(const char* body, uint32_t now) {
   Serial.printf("SENT: seq=%lu msg=%d\n", (unsigned long)seq, id);
 }
 
+// Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
+// Once the clock is set, numbers it, packs it and publishes it.
 static void showReadingIfDue(uint32_t now) {
   if (!readingDue && lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
     return;
@@ -201,7 +210,8 @@ static void showReadingIfDue(uint32_t now) {
   readingDue = false;
   lastReadingMs = now;
 
-  PressureReading pressure = readPressureChecked();
+  PressureReading raw = pressureSensor.read();
+  PressureReading pressure = rangeChecked(raw);
   float x, y, z;
   float tiltDegrees = NAN;  // stays NAN (null) while not armed
   if (!tiltSensor.readAcceleration(x, y, z)) {
@@ -211,12 +221,15 @@ static void showReadingIfDue(uint32_t now) {
   }
   printReading(pressure, tiltDegrees);
   if (netLink.clockSet()) {
-    const char* body = readingReport.report(netLink.nowEpochMs(), pressure.pressureHpa,
-                                            pressure.temperatureC, tiltDegrees,
+    const char* body = readingReport.report(netLink.nowEpochMs(), raw.pressureHpa,
+                                            raw.temperatureC, tiltDegrees,
                                             sequence.record().armed, sequence.record().tamper);
     if (body != nullptr) {
       sendReading(body, now);
     }
+  } else if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
+    Serial.println(
+        "WARNING: BMP280 pressure or temperature unusable; readings start once the clock is set");
   }
   if (oledReady) {
     oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees, statusText());
