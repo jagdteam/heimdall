@@ -36,10 +36,20 @@ class Frame:
         """The frame's height in pixels."""
         return self.video.height
 
-    def bgr(self) -> np.ndarray:
+    def bgr(self, max_side: int | None = None) -> np.ndarray:
         """The frame as a height x width x 3 array of blue, green, red bytes,
-        the layout OpenCV and the vision steps after this one take."""
-        return self.video.to_ndarray(format="bgr24")
+        the layout OpenCV and the vision steps after this one take. It is
+        turned upright when its video is flagged to be shown turned, as a
+        phone flags a portrait clip, and with max_side, shrunk so its longer
+        side is at most that many pixels."""
+        width, height = self.video.width, self.video.height
+        scale = 1.0 if max_side is None else min(1.0, max_side / max(width, height))
+        # Even sizes, which every pixel format FFmpeg converts through accepts.
+        size = (2 * round(width * scale / 2), 2 * round(height * scale / 2))
+        image = self.video.reformat(width=size[0], height=size[1], format="bgr24").to_ndarray()
+        # The flag is the turn counterclockwise in degrees, a multiple of 90;
+        # np.rot90 turns counterclockwise by 90 per step.
+        return np.ascontiguousarray(np.rot90(image, round(self.video.rotation / 90)))
 
 
 class H264Frames:
