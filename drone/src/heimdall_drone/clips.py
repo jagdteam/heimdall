@@ -15,7 +15,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from heimdall_drone.people import DEFAULT_WEIGHTS, ClipCount, PersonTracker, Tracker, count_clip
+import av
+
+from heimdall_drone.people import DEFAULT_WEIGHTS, ClipCount, Finder, PeopleFinder, count_clip
 from heimdall_drone.recording import RecordingError, read_recording
 
 log = logging.getLogger("heimdall_drone.clips")
@@ -25,7 +27,8 @@ NEEDED_SHARE = 0.9
 
 
 class ClipsError(Exception):
-    """A manifest that cannot be used: missing, with the wrong header, or a bad line."""
+    """A manifest that cannot be used (missing, with the wrong header, or a bad
+    line), or a clip that cannot be counted."""
 
 
 @dataclass(frozen=True)
@@ -38,15 +41,19 @@ class LabeledClip:
 
 def read_manifest(path: Path) -> list[LabeledClip]:
     """The clips the manifest at path lists, each path taken from the
-    manifest's own folder. Raises ClipsError, saying where, on anything wrong."""
+    manifest's own folder and checked to be there, so a misnamed clip is found
+    before any counting. Raises ClipsError, saying where, on anything wrong."""
     try:
-        text = path.read_text()
-    except OSError as error:
+        # utf-8-sig drops the byte order mark Excel's CSV UTF-8 export starts with.
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as error:
         raise ClipsError(f"{path}: cannot read it: {error}") from error
     rows = csv.DictReader(text.splitlines())
-    if rows.fieldnames != ["clip", "people"]:
+    if [name.strip() for name in rows.fieldnames or []] != ["clip", "people"]:
         raise ClipsError(f"{path}: the first line must be clip,people")
-    clips = [_clip(path, line, row) for line, row in enumerate(rows, start=2)]
+    rows.fieldnames = ["clip", "people"]
+    # line_num is the line just read, as an editor numbers it, blank lines included.
+    clips = [_clip(path, rows.line_num, row) for row in rows]
     if not clips:
         raise ClipsError(f"{path}: lists no clips")
     return clips
@@ -57,7 +64,10 @@ def _clip(manifest: Path, line: int, row: dict[str, str]) -> LabeledClip:
     name, people = (row.get("clip") or "").strip(), (row.get("people") or "").strip()
     if not name or not people.isdigit():
         raise ClipsError(f"{manifest} line {line}: needs a clip name and a count of 0 or more")
-    return LabeledClip(manifest.parent / name, int(people))
+    clip = manifest.parent / name
+    if not clip.is_file():
+        raise ClipsError(f"{manifest} line {line}: {name} is not there")
+    return LabeledClip(clip, int(people))
 
 
 def needed(clips: int) -> int:
@@ -70,24 +80,43 @@ def describe(count: ClipCount) -> str:
     return f"({count.people} in {count.share:.0%} of {count.frames} frames)"
 
 
+def count_file(path: Path, finder: Finder) -> ClipCount:
+    """Counts the people in the clip at path with finder. Raises ClipsError
+    naming the clip when it cannot be read or holds no frames."""
+    try:
+        return count_clip(read_recording(path), finder)
+    except (RecordingError, av.error.FFmpegError) as error:
+        raise ClipsError(f"{path.name}: cannot read it: {error}") from error
+    except ValueError as error:
+        if "no frames" not in str(error):
+            raise
+        raise ClipsError(f"{path.name}: holds no frames") from error
+
+
 def check_clips(
-    clips: list[LabeledClip], new_tracker: Callable[[], Tracker]
-) -> tuple[list[str], bool]:
-    """Counts each clip with a fresh tracker from new_tracker. Returns one line
-    per clip and a last line with the result, and whether it passed."""
-    lines, right = [], 0
+    clips: list[LabeledClip], new_finder: Callable[[], Finder], say: Callable[[str], None]
+) -> bool:
+    """Counts each clip with a fresh finder from new_finder, since a finder
+    remembers who it has seen. Says one line per clip as soon as it is
+    counted, then the result, and returns whether it passed."""
+    right = 0
     for clip in clips:
-        count = count_clip(read_recording(clip.path), new_tracker())
+        count = count_file(clip.path, new_finder())
         verdict = "right" if count.people == clip.people else "wrong"
         right += verdict == "right"
-        lines.append(
+        say(
             f"{clip.path.name}: counted {count.people}, expected {clip.people}, "
             f"{verdict} {describe(count)}"
         )
     passed = right >= needed(len(clips))
     result = "pass" if passed else "fail"
-    lines.append(f"{right} of {len(clips)} clips right, {needed(len(clips))} needed: {result}")
-    return lines, passed
+    say(f"{right} of {len(clips)} clips right, {needed(len(clips))} needed: {result}")
+    return passed
+
+
+def say(line: str) -> None:
+    """Prints line at once, so each clip's result shows while the next is counted."""
+    print(line, flush=True)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -112,13 +141,13 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     try:
         if args.file is not None:
-            count = count_clip(read_recording(args.file), PersonTracker(args.weights))
+            count = count_file(args.file, PeopleFinder(args.weights))
             print(f"{args.file.name}: counted {count.people} {describe(count)}")
             return 0
-        lines, passed = check_clips(read_manifest(args.clips), lambda: PersonTracker(args.weights))
-        print("\n".join(lines))
+        clips = read_manifest(args.clips)
+        passed = check_clips(clips, lambda: PeopleFinder(args.weights), say)
         return 0 if passed else 1
-    except (ClipsError, RecordingError, ValueError) as error:
+    except ClipsError as error:
         log.error("%s", error)
         return 1
 

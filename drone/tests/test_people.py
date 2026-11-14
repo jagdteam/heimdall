@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 from ultralytics.utils import ASSETS
 
-from heimdall_drone.people import MODELS, ClipCount, Person, PeopleFinder, clip_count, count_clip
+from heimdall_drone.people import MODELS, ClipCount, PeopleFinder, Person, clip_count, count_clip
 from heimdall_drone.recording import read_recording
 from tests.samples import write_image_mp4
 
@@ -79,6 +79,8 @@ def test_loading_the_people_count_turns_off_ultralytics_usage_reports():
     )
     on_before, on_after, sync_before, sync_after = result.stdout.split()
     if on_before == "False":
-        pytest.skip("usage reports were already off here (offline or sync off), so this shows nothing")
+        pytest.skip(
+            "usage reports were already off here (offline or sync off), so this shows nothing"
+        )
     assert on_after == "False"
     assert sync_after == sync_before

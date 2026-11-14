@@ -71,7 +71,8 @@ def test_a_bad_line_after_a_blank_one_is_named_by_its_real_line(tmp_path):
 
 
 def test_a_clip_that_is_not_there_is_refused_before_any_counting(tmp_path):
-    """A misnamed clip is found when the manifest is read, not after the other clips took minutes."""
+    """A misnamed clip is found when the manifest is read, not after the
+    other clips took minutes to count."""
     manifest = tmp_path / "clips.csv"
     manifest.write_text("clip,people\nkitchen.mp4,3\n")
     with pytest.raises(ClipsError, match="line 2: kitchen.mp4 is not there"):

@@ -1,6 +1,7 @@
 """The people count: YOLOv8 finds the people in each frame and ByteTrack
 follows each one from frame to frame, both through Ultralytics, run natively so
-they can use the Mac's GPU (decision 0007)."""
+they can use the Mac's GPU (decision 0007). In this repo "track" means only the
+TAK map's term (CONTRIBUTING.md), so the code here says find and follow."""
 
 from collections import Counter
 from collections.abc import Iterable
@@ -32,23 +33,23 @@ MAX_SIDE = 960
 
 @dataclass(frozen=True)
 class Person:
-    """One person in one frame: the ByteTrack number that follows them from
-    frame to frame, how sure YOLO is (0 to 1), and their box in pixels (left,
-    top, right, bottom)."""
+    """One person in one frame: the number ByteTrack gives them, which stays
+    with them from frame to frame, how sure YOLO is (0 to 1), and their box in
+    pixels (left, top, right, bottom)."""
 
-    track: int
+    number: int
     confidence: float
     box: tuple[float, float, float, float]
 
 
-class Tracker(Protocol):
-    """Anything that gives the people in a frame, as PersonTracker does."""
+class Finder(Protocol):
+    """Anything that gives the people in a frame, as PeopleFinder does."""
 
     def people(self, frame: Frame) -> list[Person]:
         """The people in frame."""
 
 
-class PersonTracker:
+class PeopleFinder:
     """YOLOv8 and ByteTrack on one stream of frames. It remembers who it has
     seen, so a person YOLO misses for a frame keeps their number; use a new one
     for each clip or flight."""
@@ -78,7 +79,7 @@ class PersonTracker:
         if boxes is None or boxes.id is None:
             return []
         rows = zip(boxes.id.tolist(), boxes.conf.tolist(), boxes.xyxy.tolist(), strict=True)
-        return [Person(int(track), float(conf), tuple(box)) for track, conf, box in rows]
+        return [Person(int(number), float(conf), tuple(box)) for number, conf, box in rows]
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,6 @@ def clip_count(counts: list[int]) -> ClipCount:
     return ClipCount(people, held[people] / len(counts), len(counts))
 
 
-def count_clip(frames: Iterable[Frame], tracker: Tracker) -> ClipCount:
-    """Counts the people in every frame with tracker and gives the clip's count."""
-    return clip_count([len(tracker.people(frame)) for frame in frames])
+def count_clip(frames: Iterable[Frame], finder: Finder) -> ClipCount:
+    """Counts the people in every frame with finder and gives the clip's count."""
+    return clip_count([len(finder.people(frame)) for frame in frames])
