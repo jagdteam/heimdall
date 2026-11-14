@@ -1,0 +1,24 @@
+# The InfluxDB data source, made by Grafana at every start (infra/docker-compose.yml
+# mounts this folder), so a fresh start needs no clicking. Dashboards name it by its uid.
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB
+    uid: heimdall-influxdb
+    type: influxdb
+    access: proxy
+    # InfluxDB's name on the compose network; nothing leaves the machine.
+    url: http://influxdb:8086
+    isDefault: true
+    # Changed only in this file, never in Grafana's settings page.
+    editable: false
+    # Grafana's own login, which can only read the bucket (infra/influxdb/grafana-login.sh).
+    user: grafana
+    jsonData:
+      version: InfluxQL
+      # The bucket, by the database name grafana-login.sh maps to it.
+      dbName: ${INFLUXDB_BUCKET}
+      httpMode: POST
+    # Filled in from .env by Grafana at start; stored encrypted in its database.
+    secureJsonData:
+      password: ${GRAFANA_INFLUXDB_PASSWORD}

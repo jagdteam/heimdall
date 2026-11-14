@@ -1,9 +1,13 @@
-# Services heimdall runs on one team machine (docs/adr/0005-broker-influxdb-grafana-in-docker.md).
-# Step 3: the Mosquitto broker. Step 5 adds InfluxDB and Grafana, step 7 FreeTAKServer.
+# Services heimdall runs on one team machine (docs/adr/0005-broker-influxdb-grafana-in-docker.md):
+# the Mosquitto broker (step 3), InfluxDB and Grafana (step 5). Step 7 adds FreeTAKServer.
 #
 # Every password comes from .env at the repo root; none is written here. Start
 # from this folder (infra/README.md has the full steps):
-#   docker compose --env-file ../.env up -d
+#   docker compose --env-file ../.env up -d --wait
+#
+# Only the broker's passwords use ${NAME:?...}: Compose checks those for every
+# service in this file, even one it is not starting, and the broker's tests
+# start only the broker. InfluxDB and Grafana check their own at start instead.
 
 name: heimdall
 
@@ -38,5 +42,91 @@ services:
     tmpfs:
       - /mosquitto/run
 
+  influxdb:
+    # InfluxDB 2, pinned by version and by digest like the broker.
+    image: influxdb:2.9.1-alpine@sha256:cc8083573dc3969c191d1bfb768954eaf7a4c615af12e661034fd4f63c7b5570
+    restart: unless-stopped
+    # start.sh checks the passwords, then runs the image's own entrypoint.
+    entrypoint: ["/bin/sh", "/start.sh"]
+    # Port 8086 on this machine's loopback only, for the server, which runs on
+    # this machine outside Docker. Nothing off the machine can reach it.
+    # Grafana reaches it inside Docker as http://influxdb:8086.
+    ports:
+      - "127.0.0.1:${INFLUXDB_PORT:-8086}:8086"
+    environment:
+      # The first start, on an empty data volume, makes the admin login, the
+      # org, and the bucket, then runs grafana-login.sh. Later starts skip
+      # all of it, so these are read only once.
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_ADMIN_PASSWORD:-}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUXDB_ORG:-heimdall}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUXDB_BUCKET:-heimdall}
+      # docs/data-schema.md: the bucket keeps at least 30 days.
+      DOCKER_INFLUXDB_INIT_RETENTION: 30d
+      # Grafana's read-only login, made by grafana-login.sh.
+      GRAFANA_INFLUXDB_PASSWORD: ${GRAFANA_INFLUXDB_PASSWORD:-}
+    volumes:
+      - ./require-password.sh:/require-password.sh:ro
+      - ./influxdb/start.sh:/start.sh:ro
+      # The image runs every executable .sh here once, after the first start's setup.
+      - ./influxdb/grafana-login.sh:/docker-entrypoint-initdb.d/grafana-login.sh:ro
+      # Makes the server's token when run by hand (infra/README.md, step 4).
+      - ./influxdb/server-token.sh:/server-token.sh:ro
+      # The data, and the admin's command-line login that the first start makes.
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    # Healthy once InfluxDB answers on port 8086, which on the first start is
+    # only after the setup and grafana-login.sh are done.
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  grafana:
+    # Grafana OSS, pinned by version and by digest like the broker.
+    image: grafana/grafana:13.2.6@sha256:b21409d7951ddcfd63a4b49083e4ef2cc35bc1437d071813bf82bfb238b00bca
+    restart: unless-stopped
+    # start.sh checks the passwords, then runs the image's own start script.
+    entrypoint: ["/bin/sh", "/start.sh"]
+    # Port 3000 on this machine's loopback only: open http://localhost:3000 on this machine.
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      # The admin login. Grafana reads the password only on its first start,
+      # when it makes its database.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      # No visitor without a login, and nobody can make their own account.
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Filled into the data source file, dashboard/provisioning/datasources/influxdb.yml.
+      INFLUXDB_BUCKET: ${INFLUXDB_BUCKET:-heimdall}
+      GRAFANA_INFLUXDB_PASSWORD: ${GRAFANA_INFLUXDB_PASSWORD:-}
+    volumes:
+      - ./require-password.sh:/require-password.sh:ro
+      - ./grafana/start.sh:/start.sh:ro
+      # The data source and where the dashboards are, then the dashboards
+      # themselves, so a fresh start needs no clicking. Each provisioning
+      # folder is mounted on its own, so the image's other, empty ones stay.
+      - ../dashboard/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../dashboard/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../dashboard:/etc/grafana/dashboards:ro
+      # Grafana's own database: the admin login and its settings.
+      - grafana-data:/var/lib/grafana
+    # The data source is useless until InfluxDB is ready.
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
 volumes:
   mosquitto-data:
+  influxdb-data:
+  influxdb-config:
+  grafana-data:

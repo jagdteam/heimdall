@@ -1,0 +1,14 @@
+# Tells Grafana to load every dashboard JSON file in dashboard/ at start
+# (infra/docker-compose.yml mounts that folder at /etc/grafana/dashboards).
+apiVersion: 1
+
+providers:
+  - name: heimdall
+    type: file
+    # The files in git are the only copy that counts: Grafana cannot save
+    # changes over them or delete them. To change a dashboard, edit it in
+    # Grafana, export its JSON, and commit it here.
+    allowUiUpdates: false
+    disableDeletion: true
+    options:
+      path: /etc/grafana/dashboards
