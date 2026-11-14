@@ -1,19 +1,33 @@
-// Tilt math for the node: angle between the board's z axis and gravity.
+// Tilt, jolt and tamper math for the node.
 #include "tilt_math.h"
 
 #include <math.h>
 
-float tiltFromVerticalDegrees(float accelX, float accelY, float accelZ) {
-  // Gravity's share in the board's own plane (x and y together).
-  float sideways = sqrtf(accelX * accelX + accelY * accelY);
+float angleBetweenDegrees(float ax, float ay, float az, float bx, float by, float bz) {
+  float lengthA = sqrtf(ax * ax + ay * ay + az * az);
+  float lengthB = sqrtf(bx * bx + by * by + bz * bz);
 
   // A zero vector has no direction, so there is no angle to report.
-  if (sideways == 0.0f && accelZ == 0.0f) {
+  if (lengthA == 0.0f || lengthB == 0.0f) {
     return NAN;
   }
 
-  // atan2 of the sideways part against the z part gives 0 to 180 degrees,
-  // and depends only on the ratio, never on the sensor's overall scale.
-  float radians = atan2f(sideways, accelZ);
-  return radians * 180.0f / static_cast<float>(M_PI);
+  // Cosine of the angle is the dot product over the two lengths. Rounding can push
+  // it just outside [-1, 1], where acosf would return NAN, so clamp it first.
+  float cosine = (ax * bx + ay * by + az * bz) / (lengthA * lengthB);
+  cosine = fminf(1.0f, fmaxf(-1.0f, cosine));
+  return acosf(cosine) * 180.0f / static_cast<float>(M_PI);
+}
+
+float joltG(float ax, float ay, float az, float refMagnitude) {
+  if (refMagnitude <= 0.0f) {
+    return NAN;
+  }
+  float magnitude = sqrtf(ax * ax + ay * ay + az * az);
+  return fabsf(magnitude - refMagnitude) / refMagnitude;
+}
+
+bool isTampered(float angleDeg, float joltG) {
+  // Comparisons with NAN are false, so an unknown value cannot trip its own check.
+  return angleDeg > kTamperTiltDegrees || joltG > kTamperJoltG;
 }

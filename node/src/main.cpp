@@ -1,9 +1,12 @@
-// heimdall node, order of work step 2: read the BMP280 and MPU-6050 and print
-// pressure, temperature and tilt over serial every 5 s. The OLED shows a splash at
-// boot, then the same three readings, refreshed with each one.
+// heimdall node, order of work step 2: read the BMP280 and MPU-6050, print the readings
+// over serial every 5 s, show them and the arm status on the OLED after a boot splash, and arm
+// or disarm tamper detection with the button.
 #include <Arduino.h>
 #include <Wire.h>
+#include <arm_sequence.h>
+#include <button_tracker.h>
 
+#include "arm_state.h"
 #include "oled_display.h"
 #include "pins.h"
 #include "pressure_sensor.h"
@@ -13,12 +16,18 @@
 
 static const uint32_t kSerialBaud = 115200;
 static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
+static const uint32_t kSampleIntervalMs = 20;     // accelerometer sample for arming and tamper
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
 static OledDisplay oled;
 static bool oledReady = false;  // true once the OLED buffer is allocated; an unplugged screen stays blank
+static ArmState armState;
+static ArmSequence sequence;
+static ButtonTracker button;
 static uint32_t lastReadingMs = 0;
+static bool readingDue = true;  // set to show a reading at once, such as after an arm or a tamper
+static uint32_t lastSampleMs = 0;
 
 // Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
 static void haltWithError(const char* message) {
@@ -29,12 +38,148 @@ static void haltWithError(const char* message) {
 }
 
 // Prints one line with every reading, in a key=value form that is easy to read and to parse.
+// tiltDegrees is NAN while not armed, which prints as null.
 static void printReading(const PressureReading& pressure, float tiltDegrees) {
-  Serial.printf("p_hpa=%.3f temp_c=%.2f tilt_deg=%.1f\n",
-                pressure.pressureHpa, pressure.temperatureC, tiltDegrees);
+  char tilt[16] = "null";
+  if (!isnan(tiltDegrees)) {
+    snprintf(tilt, sizeof(tilt), "%.1f", tiltDegrees);
+  }
+  const ArmRecord& record = sequence.record();
+  Serial.printf("p_hpa=%.3f temp_c=%.2f tilt_deg=%s armed=%s tamper=%s\n",
+                pressure.pressureHpa, pressure.temperatureC, tilt,
+                record.armed ? "true" : "false", record.tamper ? "true" : "false");
 }
 
-// Starts serial and the I2C bus, then both sensors; halts with a reason if one is missing.
+// Returns the status word for the OLED: ARMING, TAMPER, ARMED or UNARMED.
+static const char* statusText() {
+  if (sequence.phase() != ArmPhase::Idle) {
+    return "ARMING";
+  }
+  if (!sequence.record().armed) {
+    return "UNARMED";
+  }
+  return sequence.record().tamper ? "TAMPER" : "ARMED";
+}
+
+// Saves the arm record to flash. If that fails, says so and keeps tamper set in RAM too, so the
+// node fails closed instead of carrying on as if the state were safe.
+static void saveRecord() {
+  if (!armState.save(sequence.record())) {
+    Serial.println("ERROR: could not save arm state to flash");
+    sequence.markTamper();
+  }
+  readingDue = true;
+}
+
+// Prints what an event means, and saves the record when the event changed it. Shows a reading
+// at once so the serial line and the OLED follow.
+static void announce(ArmEvent event) {
+  switch (event) {
+    case ArmEvent::None:
+      return;
+    case ArmEvent::ArmingStarted:
+      Serial.println("ARMING");
+      readingDue = true;
+      return;
+    case ArmEvent::ArmFailed:
+      Serial.println("WARNING: MPU-6050 gave no reading; cannot arm");
+      readingDue = true;
+      return;
+    case ArmEvent::BootCheckSkipped:
+      Serial.println("WARNING: MPU-6050 gave no reading; boot tamper check skipped");
+      return;
+    case ArmEvent::Armed:
+      Serial.println("ARMED");
+      break;
+    case ArmEvent::Rearmed:
+      Serial.println("REARMED");
+      break;
+    case ArmEvent::Disarmed:
+      Serial.println("DISARMED");
+      break;
+    case ArmEvent::Tampered:
+      Serial.printf("TAMPER: tilt or jolt over the limit (angle %.1f deg, jolt %.2f g)\n",
+                    sequence.lastAngleDeg(), sequence.lastJoltG());
+      break;
+    case ArmEvent::SensorLost:
+      Serial.printf("TAMPER: MPU-6050 lost (%d failed reads in a row)\n", kSensorLostSamples);
+      break;
+  }
+  saveRecord();
+}
+
+// Loads the saved arm state into the sequence. If flash cannot be opened or read, says why and
+// fails closed: disarmed with tamper set, so the node shows the fault until it is re-armed.
+static void loadArmState() {
+  ArmRecord record;
+  bool ok = armState.begin();
+  if (!ok) {
+    Serial.println("ERROR: could not open flash storage; arm state unknown, tamper set");
+  } else if (!armState.load(record)) {
+    Serial.println("ERROR: saved arm state is unreadable; tamper set");
+    ok = false;
+  }
+  if (!ok) {
+    record = ArmRecord();
+    record.tamper = true;
+  }
+  sequence.load(record);
+}
+
+// At boot, an armed node checks whether it was moved while it was off. It compares the mean of
+// 25 samples (20 ms apart, so one noisy sample cannot trip it) with the saved reference.
+static void checkTamperAtBoot() {
+  for (int i = 0; i < kArmAverageSamples; ++i) {
+    float x = 0, y = 0, z = 0;
+    bool ok = tiltSensor.readAcceleration(x, y, z);
+    sequence.addBootSample(ok, x, y, z);
+    delay(kSampleIntervalMs);
+  }
+  ArmEvent event = sequence.finishBootCheck();
+  if (event == ArmEvent::Tampered) {
+    Serial.printf("TAMPER: moved while the node was off (angle %.1f deg, jolt %.2f g)\n",
+                  sequence.lastAngleDeg(), sequence.lastJoltG());
+    saveRecord();
+  } else {
+    announce(event);
+  }
+}
+
+// Reads the BMP280 and marks a value outside its measuring range as unknown (NAN).
+static PressureReading readPressureChecked() {
+  PressureReading pressure = pressureSensor.read();
+  pressure.pressureHpa = rangeCheckedValue(pressure.pressureHpa, kBmp280MinHpa, kBmp280MaxHpa);
+  pressure.temperatureC = rangeCheckedValue(pressure.temperatureC, kBmp280MinC, kBmp280MaxC);
+  if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
+    Serial.println("WARNING: BMP280 reading out of range; pressure or temperature unknown");
+  }
+  return pressure;
+}
+
+// Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
+static void showReadingIfDue(uint32_t now) {
+  if (!readingDue && lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
+    return;
+  }
+  readingDue = false;
+  lastReadingMs = now;
+
+  PressureReading pressure = readPressureChecked();
+  float x, y, z;
+  float tiltDegrees = NAN;  // stays NAN (null) while not armed
+  if (!tiltSensor.readAcceleration(x, y, z)) {
+    Serial.println("WARNING: MPU-6050 gave an all-zero reading; tilt unknown");
+  } else if (sequence.record().armed) {
+    tiltDegrees = sequence.angleFromReference(x, y, z);
+  }
+  printReading(pressure, tiltDegrees);
+  if (oledReady) {
+    oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees, statusText());
+  }
+}
+
+// Starts serial, the banner and OLED splash, the I2C bus, the button and both sensors; halts
+// with a reason if a sensor is missing.
 void setup() {
   Serial.begin(kSerialBaud);
   delay(300);  // let the serial monitor attach so the banner is not cut off
@@ -47,6 +192,7 @@ void setup() {
     oled.playSplash();
   }
 
+  pinMode(PIN_ARM_BUTTON, INPUT_PULLUP);
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
 
   if (!pressureSensor.begin()) {
@@ -55,29 +201,23 @@ void setup() {
   if (!tiltSensor.begin()) {
     haltWithError("MPU-6050 not found at 0x68; check wiring on D21/D22");
   }
+  loadArmState();
+  checkTamperAtBoot();
   Serial.println("heimdall node: sensors ready");
 }
 
-// Takes a reading every 5 s, prints it and shows it on the OLED, without blocking, so later steps can add work here.
+// Polls the button, feeds the arming sequence one accelerometer sample every 20 ms, and shows
+// a reading when due, all without blocking.
 void loop() {
   uint32_t now = millis();
-  if (lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
-    return;
+  bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
+  announce(sequence.onButton(button.update(pressed, now), now));
+  if (now - lastSampleMs >= kSampleIntervalMs) {
+    lastSampleMs = now;
+    float x = 0, y = 0, z = 0;
+    bool ok = tiltSensor.readAcceleration(x, y, z);
+    announce(sequence.onSample(ok, x, y, z, button.isBusy(now), now));
   }
-  lastReadingMs = now;
-
-  PressureReading pressure = pressureSensor.read();
-  pressure.pressureHpa = rangeCheckedValue(pressure.pressureHpa, kBmp280MinHpa, kBmp280MaxHpa);
-  pressure.temperatureC = rangeCheckedValue(pressure.temperatureC, kBmp280MinC, kBmp280MaxC);
-  if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
-    Serial.println("WARNING: BMP280 reading out of range; pressure or temperature unknown");
-  }
-  float tiltDegrees = tiltSensor.readTiltDegrees();
-  if (isnan(tiltDegrees)) {
-    Serial.println("WARNING: MPU-6050 gave an all-zero reading; tilt unknown");
-  }
-  printReading(pressure, tiltDegrees);
-  if (oledReady) {
-    oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees);
-  }
+  showReadingIfDue(now);
+  delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
 }
