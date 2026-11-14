@@ -42,13 +42,13 @@ void test_dropped_frees() {
   TEST_ASSERT_FALSE(f.busy());
 }
 
-// The timeout is 30000 ms: 29999 no, 30000 yes and frees the slot.
+// The timeout is 35000 ms: 34999 no, 35000 yes and frees the slot.
 void test_timeout_edge() {
   InFlight f;
   f.start(7, 1000);
-  TEST_ASSERT_FALSE(f.timedOut(30999));
+  TEST_ASSERT_FALSE(f.timedOut(35999));
   TEST_ASSERT_TRUE(f.busy());
-  TEST_ASSERT_TRUE(f.timedOut(31000));
+  TEST_ASSERT_TRUE(f.timedOut(36000));
   TEST_ASSERT_FALSE(f.busy());
 }
 
@@ -62,8 +62,8 @@ void test_free_slot_never_times_out() {
 void test_timeout_across_wrap() {
   InFlight f;
   f.start(7, 0xFFFFFFFFu - 10);
-  TEST_ASSERT_FALSE(f.timedOut(kInFlightTimeoutMs - 12));  // 29999 ms later
-  TEST_ASSERT_TRUE(f.timedOut(kInFlightTimeoutMs - 11));   // 30000 ms later
+  TEST_ASSERT_FALSE(f.timedOut(kInFlightTimeoutMs - 12));  // 34999 ms later
+  TEST_ASSERT_TRUE(f.timedOut(kInFlightTimeoutMs - 11));   // 35000 ms later
   TEST_ASSERT_FALSE(f.busy());
 }
 
