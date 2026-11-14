@@ -18,7 +18,7 @@ Here now:
 Filled in by step:
 
 - Step 2 (done): `platformio.ini`; BMP280 and then MPU-6050 readings printed over serial; the arm button and a tamper flag that stays set until re-armed, saved in flash; one header that holds every pin, with one comment per pin.
-- Step 3 (in progress): the boot counter in flash and NTP time are in; the reading body is printed on serial; MQTT is next. Plan: readings published in the format of `docs/data-schema.md` to the MQTT broker over TLS, unsigned until step 4; the broker's CA certificate, which is public, in a normal header.
+- Step 3 (done, bench test passed 2026-11-13): the boot counter in flash, Wi-Fi and NTP time; each reading published in the format of `docs/data-schema.md` to the MQTT broker over TLS at QoS 1, unsigned until step 4; the broker's CA certificate, which is public, built in from `infra/certs/ca.crt` (see Publishing to the broker below).
 - Step 4: every reading signed by the ATECC608A (ECDSA P-256), with a private key made inside the chip that never leaves it.
 - Step 5: the OLED and LEDs show the server's ack, and the tamper alarm sounds the buzzer and lights an LED (part of the vertical slice).
 - Step 6: flash buffer during outages, reconnect, watchdog.
@@ -76,8 +76,10 @@ The saved state survives a reboot: at boot an armed node averages 0.5 s of readi
 - While Wi-Fi is down the node retries the join every 8 s and prints `WARNING: Wi-Fi join failed, reason <n>` each time the reason changes (ESP-IDF `wifi_err_reason_t` codes).
 - A missing `include/secrets.h` still builds: the node uses the placeholder values from `secrets.example.h`, prints `WARNING: include/secrets.h missing; using placeholder Wi-Fi, will not connect`, and never joins Wi-Fi.
 - Once the clock is set, each 5 s reading also prints `BODY: <json>`, the body of `docs/data-schema.md` (boot, seq, ts, up_ms and the readings). `seq` starts at 0 at the first reading after the clock is set and goes up by 1 per reading taken. Before the clock is set there is no `BODY:` line.
-- If the pressure or temperature is unknown, no body can be made: the node prints `ERROR: reading skipped: pressure or temperature unknown` and the OLED status reads `NO REF` until a reading succeeds. The status priority is ARMING, TAMPER, FLASH ERR, NO REF, then ARMED or UNARMED.
-- `lib/inflight/`: the rule that only one publish waits for its ack at a time (30 s timeout), free of Arduino code and tested on the host.
+- If the pressure or temperature is unusable, the reading is skipped (decision 0017 in the team brain): it still uses its seq, so the server sees a gap, and the node prints one line naming each bad field, why, the raw value, and the skips this boot, for example `ERROR: reading seq=7 skipped: p_hpa out of range (read 0.00, BMP280 range 300 to 1100); 3 skipped this boot` or `... temp_c no value from the BMP280; ...`. The OLED status reads `NO REF` until a reading succeeds. The status priority is ARMING, TAMPER, FLASH ERR, NO REF, then ARMED or UNARMED.
+- `lib/reading_skip/`: the skip rules above (which field, why, the seq a skip uses, the count per boot) and the ERROR line, free of Arduino code and tested on the host.
+- If the boot counter could not be written, readings are packed but not published: each would carry boot 0, which the server drops as a replay. The node prints `ERROR: reading seq=<n> not sent: the boot counter in flash failed` instead.
+- `lib/inflight/`: the rule that only one publish waits for its ack at a time (35 s timeout, longer than esp-mqtt's own 30 s outbox expiry), free of Arduino code and tested on the host.
 
 ## Publishing to the broker (MQTT over TLS)
 
