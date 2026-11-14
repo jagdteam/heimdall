@@ -4,7 +4,16 @@ with its time from the start of the recording."""
 import pytest
 
 from heimdall_drone.recording import RecordingError, read_recording
-from tests.samples import FPS, frame_index, write_mp4
+from tests.samples import (
+    FPS,
+    HEIGHT,
+    WIDTH,
+    bright_quarter,
+    corner_image,
+    frame_index,
+    write_image_mp4,
+    write_mp4,
+)
 
 
 def test_every_frame_of_an_mp4_comes_out_with_its_time(tmp_path):
@@ -36,3 +45,30 @@ def test_a_file_that_is_not_video_is_refused(tmp_path):
     notes.write_text("not a video\n")
     with pytest.raises(RecordingError, match="notes.mp4"):
         list(read_recording(notes))
+
+
+def test_a_phone_portrait_clip_comes_out_upright(tmp_path):
+    """A phone stores a portrait clip sideways with a -90 degree flag;
+    bgr() turns it upright, as a player shows it."""
+    clip = write_image_mp4(tmp_path / "portrait.mp4", corner_image(), 2, rotation=-90)
+    image = next(read_recording(clip)).bgr()
+    assert image.shape == (WIDTH, HEIGHT, 3)
+    # Turned a quarter clockwise, the top left block lands top right.
+    assert bright_quarter(image) == "top right"
+
+
+def test_an_unflagged_clip_is_left_as_it_is(tmp_path):
+    """A clip with no rotation flag, as the Tello's, comes out unchanged."""
+    clip = write_image_mp4(tmp_path / "level.mp4", corner_image(), 2)
+    image = next(read_recording(clip)).bgr()
+    assert image.shape == (HEIGHT, WIDTH, 3)
+    assert bright_quarter(image) == "top left"
+
+
+def test_bgr_can_shrink_a_big_frame_keeping_its_shape(tmp_path):
+    """bgr(max_side) shrinks a frame so its longer side is max_side, so a
+    phone's 4K clip runs as fast as the Tello's 960 x 720."""
+    clip = write_image_mp4(tmp_path / "portrait.mp4", corner_image(), 2, rotation=-90)
+    frame = next(read_recording(clip))
+    assert frame.bgr(max_side=80).shape == (80, 60, 3)
+    assert frame.bgr(max_side=1000).shape == (WIDTH, HEIGHT, 3)
