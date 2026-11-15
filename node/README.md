@@ -6,7 +6,7 @@ Here now:
 
 - `platformio.ini`: two environments. `esp32` builds and flashes the firmware; `native` runs the host-side unit tests on your computer.
 - `include/pins.h`: every pin the node uses, one comment per pin, taken from the team brain's kit pinout.
-- `src/`: `main.cpp` prints one reading every 5 s, shows it on the OLED, and runs the arm button; `PressureSensor` wraps the BMP280 (0x76) and `TiltSensor` wraps the MPU-6050 (0x68), both on I2C D21/D22; `ArmState` saves the arm record (armed, tamper and the gravity reference) in flash as one block.
+- `src/`: `ReadingSigner` signs each reading body inside the ATECC608A; `main.cpp` prints one reading every 5 s, shows it on the OLED, and runs the arm button; `PressureSensor` wraps the BMP280 (0x76) and `TiltSensor` wraps the MPU-6050 (0x68), both on I2C D21/D22; `ArmState` saves the arm record (armed, tamper and the gravity reference) in flash as one block.
 - `lib/tilt_math/` and `lib/button_tracker/`: the tilt, jolt and tamper math and the button press logic, free of Arduino code so they are tested on the host; `test/` holds their tests.
 - `lib/reference_averager/` and `lib/tamper_detector/`: the mean of the accelerometer samples taken at arming, and the rule that a jolt trips at once but a tilt must last 0.5 s; both free of Arduino code and tested on the host.
 - `lib/arm_record/` and `lib/arm_sequence/`: the arm record as 15 bytes, and the arming sequence and tamper rules (press, hold, boot check, sensor lost) in one class; both free of Arduino code and tested on the host.
@@ -21,7 +21,7 @@ Filled in by step:
 
 - Step 2 (done): `platformio.ini`; BMP280 and then MPU-6050 readings printed over serial; the arm button and a tamper flag that stays set until re-armed, saved in flash; one header that holds every pin, with one comment per pin.
 - Step 3 (done, bench test passed 2026-11-13): the boot counter in flash, Wi-Fi and NTP time; each reading published in the format of `docs/data-schema.md` to the MQTT broker over TLS at QoS 1, unsigned until step 4; the broker's CA certificate, which is public, built in from `infra/certs/ca.crt` (see Publishing to the broker below).
-- Step 4: every reading signed by the ATECC608A (ECDSA P-256), with a private key made inside the chip that never leaves it.
+- Step 4 (in progress): every reading signed by the ATECC608A (ECDSA P-256), with a private key made inside the chip that never leaves it. Done: the chip is locked and slot 0's key made (`keys/node-01.pub`); the firmware signs every reading (see Signing each reading below). Left: the check with the server.
 - Step 5: the OLED and LEDs show the server's ack, and the tamper alarm sounds the buzzer and lights an LED (part of the vertical slice).
 - Step 6: flash buffer during outages, reconnect, watchdog.
 
@@ -92,6 +92,13 @@ The saved state survives a reboot: at boot an armed node averages 0.5 s of readi
 - The broker's certificate must name `MQTT_HOST` as a DNS name. arduino-esp32 2.0.17 ships mbedtls 2.28, which ignores IP addresses in a certificate, so connecting by IP fails the name check unless the certificate also lists that IP as a DNS name. Run `infra/make-certs.sh` with the laptop's mDNS name (for example `my-laptop.local`) and set `MQTT_HOST` to it.
 - The mDNS name is the computer's name plus `.local`, but Windows answers only to it in lower case with each `_` turned into `-`: a PC named `My_Laptop` is `my-laptop.local`. On the 2026-11-13 bench the hotspot was set to Private in Windows; Public was not tried with the right name. The node finds the name itself (lwIP sends a one-shot mDNS query), so no code is needed for it.
 - Broker errors print once each in plain words: a refused login, a certificate not signed by our CA, or a certificate that does not name `MQTT_HOST`.
+
+## Signing each reading (step 4)
+
+- Every body goes out as a compact JWS (ES256), exactly as `docs/data-schema.md` (Signing) says: `eyJhbGciOiJFUzI1NiJ9.` + base64url(body) is the signing input, the ESP32 hashes it with SHA-256 (mbedtls), the ATECC608A signs that digest with slot 0's key (`atcab_sign`), and `lib/jws` appends `.` + base64url(r || s). The server checks it against `keys/node-01.pub`.
+- A reading is signed only when it will be sent (broker up, no reading waiting for its PUBACK), so the chip signs at most once every 5 s.
+- The serial line becomes `SENT: seq=<n> msg=<id> sign_ms=<ms>`, with the chip's signing time; it was about 95 ms on the bench. The loop waits for it, so the 20 ms tamper check runs late by that much once per reading; the 0.5 s tilt hold is not affected.
+- Nothing goes out unsigned. If the chip does not answer at boot the node prints `ERROR: ATECC608A not answering at 0x60 (status <n>); readings will not be sent`, and each reading then prints `ERROR: reading seq=<n> not sent: <why>` (the chip did not start, refused to sign, or the message did not fit).
 
 ## ATECC608A slot layout (step 4)
 
