@@ -4,25 +4,29 @@ import * as c from "../src/commands";
 import { FakeTransport } from "./fake-transport";
 import { CMD, flush, makeHelpers } from "./session-helpers";
 
-describe("TelloSession connect, video and command guards", () => {
-  let t: FakeTransport;
-  let s: TelloSession;
-  let phases: Phase[];
-  beforeEach(() => {
-    vi.useFakeTimers();
-    t = new FakeTransport();
-    s = new TelloSession(t);
-    phases = [];
-    s.on("phase", (p) => phases.push(p));
-  });
-  afterEach(async () => {
-    await s.close();
-    vi.useRealTimers();
-  });
+let t: FakeTransport;
 
-  // shared helpers bound to this file's transport and session
-  const { cmdTexts, st, answer, toSdk, invalid } = makeHelpers(() => t, () => s);
+let s: TelloSession;
 
+let phases: Phase[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  t = new FakeTransport();
+  s = new TelloSession(t);
+  phases = [];
+  s.on("phase", (p) => phases.push(p));
+});
+
+afterEach(async () => {
+  await s.close();
+  vi.useRealTimers();
+});
+
+// shared helpers bound to this file's transport and session
+const { cmdTexts, st, answer, toSdk, invalid } = makeHelpers(() => t, () => s);
+
+describe("TelloSession connect, video and command guards (part 1)", () => {
   it("connects: idle > connecting > sdk", async () => {
     const p = s.connect();
     expect(s.phase).toBe("connecting");
@@ -50,7 +54,9 @@ describe("TelloSession connect, video and command guards", () => {
     await p2;
     expect(s.phase).toBe("sdk");
   });
+});
 
+describe("TelloSession connect, video and command guards (part 2)", () => {
   it("calls in a phase that does not allow them send nothing", async () => {
     for (const call of [
       () => s.takeoff(),
@@ -94,7 +100,9 @@ describe("TelloSession connect, video and command guards", () => {
     await a;
     expect(s.videoOn).toBe(false);
   });
+});
 
+describe("TelloSession connect, video and command guards (part 3)", () => {
   it("run() guards", async () => {
     await toSdk();
     await expect(s.run(c.rc(0, 0, 0, 0))).resolves.toEqual({

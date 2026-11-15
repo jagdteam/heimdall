@@ -10,7 +10,7 @@ const STATE_PORT = 18970;
 const harness = (o: { takeoffDelayMs?: number } = {}) => baseHarness(STATE_PORT, o);
 registerHarnessCleanup();
 
-describe("FlightController reset", () => {
+describe("FlightController reset (part 1)", () => {
   it("is refused while flying with the link OK", async () => {
     const h = await harness();
     await connectOnGround(h);
@@ -49,7 +49,9 @@ describe("FlightController reset", () => {
     expect(viewModel(h.ctl.snapshot()).canReset).toBe(false);
     expect(await h.ctl.reset()).toEqual({ ok: false, message: FLYING_REFUSAL });
   });
+});
 
+describe("FlightController reset (part 2)", () => {
   it("works while flying with the link lost, and a new session connects", async () => {
     const h = await harness();
     await flyThenLoseLink(h);
@@ -87,7 +89,9 @@ describe("FlightController reset", () => {
     expect((await h.ctl.land()).ok).toBe(true);
     await vi.waitFor(() => expect(h.ctl.snapshot().heightCm).toBe(0), { timeout: 1000 });
   });
+});
 
+describe("FlightController reset (part 3)", () => {
   it("emergency is enabled and accepted at sdk with h > 0", async () => {
     const h = await harness();
     await flyThenLoseLink(h);
@@ -110,7 +114,9 @@ describe("FlightController reset", () => {
     expect(vm.landEnabled).toBe(true);
     expect((await h.ctl.emergency()).ok).toBe(true);
   });
+});
 
+describe("FlightController reset (part 4)", () => {
   it("emergency is enabled and accepted right after the discard, with raw bytes reaching the drone", async () => {
     const h = await harness();
     await flyThenLoseLink(h);
@@ -149,7 +155,9 @@ describe("FlightController reset", () => {
     h.dropCommand = false;
     await r;
   }, 20000);
+});
 
+describe("FlightController reset (part 5)", () => {
   it("a reset whose connect times out leaves Emergency and Land live on the kept socket", async () => {
     const h = await harness();
     await flyThenLoseLink(h);
@@ -187,7 +195,9 @@ describe("FlightController reset", () => {
     expect(count(h, "command")).toBe(1);
     expect(files(h)).toHaveLength(2);
   });
+});
 
+describe("FlightController reset (part 6)", () => {
   it("closes the old flight log and starts a new one", async () => {
     const h = await harness();
     await flyThenLoseLink(h);

@@ -33,42 +33,45 @@ function scripted(fail: Set<string>, silent: Set<string> = new Set()) {
   return t;
 }
 
-describe("FlightController alert", () => {
-  let ctl: FlightController;
-  const fail = new Set<string>();
-  const silent = new Set<string>();
-  const extra: { takeoffLongHintMs?: number } = {};
+let ctl: FlightController;
 
-  async function flying() {
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "127.0.0.1",
-      commandPort: CMD,
-      localCommandPort: 0,
-      statePort: STATE,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode: "pretend",
-        ...extra,
-        createTransport: async () => scripted(fail, silent),
-      },
-      () => {},
-    );
-    expect((await ctl.connect()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
-    if (!silent.has("takeoff")) expect((await ctl.takeoff()).ok).toBe(true);
-    else void ctl.takeoff();
-  }
+const fail = new Set<string>();
 
-  afterEach(async () => {
-    fail.clear();
-    silent.clear();
-    delete extra.takeoffLongHintMs;
-    await ctl.close();
+const silent = new Set<string>();
+
+const extra: { takeoffLongHintMs?: number } = {};
+
+async function flying() {
+  const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
+    mode,
+    droneIp: "127.0.0.1",
+    commandPort: CMD,
+    localCommandPort: 0,
+    statePort: STATE,
   });
+  ctl = new FlightController(
+    {
+      endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
+      initialMode: "pretend",
+      ...extra,
+      createTransport: async () => scripted(fail, silent),
+    },
+    () => {},
+  );
+  expect((await ctl.connect()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
+  if (!silent.has("takeoff")) expect((await ctl.takeoff()).ok).toBe(true);
+  else void ctl.takeoff();
+}
 
+afterEach(async () => {
+  fail.clear();
+  silent.clear();
+  delete extra.takeoffLongHintMs;
+  await ctl.close();
+});
+
+describe("FlightController alert (part 1)", () => {
   it("starts with no alert", async () => {
     await flying();
     expect(ctl.snapshot().alert).toBeNull();
@@ -111,7 +114,9 @@ describe("FlightController alert", () => {
     ctl.dismissAlert();
     expect(ctl.snapshot().alert).toBeNull();
   });
+});
 
+describe("FlightController alert (part 2)", () => {
   it("does not alert for a cancelled land", async () => {
     await flying();
     fail.add("land");
@@ -154,7 +159,9 @@ describe("FlightController alert", () => {
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(Date.now());
   });
+});
 
+describe("FlightController alert (part 3)", () => {
   it("R1 UI: a takeoff running past the limit shows the hint, and it clears after", async () => {
     extra.takeoffLongHintMs = 150;
     silent.add("takeoff");

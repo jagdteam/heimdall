@@ -3,22 +3,25 @@ import { TelloSession } from "../src/session";
 import { FakeTransport } from "./fake-transport";
 import { CMD, flush, makeHelpers } from "./session-helpers";
 
-describe("TelloSession emergency", () => {
-  let t: FakeTransport;
-  let s: TelloSession;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    t = new FakeTransport();
-    s = new TelloSession(t);
-  });
-  afterEach(async () => {
-    await s.close();
-    vi.useRealTimers();
-  });
+let t: FakeTransport;
 
-  // shared helpers bound to this file's transport and session
-  const { cmdTexts, rcCount, toSdk, toFlying } = makeHelpers(() => t, () => s);
+let s: TelloSession;
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  t = new FakeTransport();
+  s = new TelloSession(t);
+});
+
+afterEach(async () => {
+  await s.close();
+  vi.useRealTimers();
+});
+
+// shared helpers bound to this file's transport and session
+const { cmdTexts, rcCount, toSdk, toFlying } = makeHelpers(() => t, () => s);
+
+describe("TelloSession emergency (part 1)", () => {
   it("emergency during takeoff cancels it, goes to sdk and leaves rc stopped", async () => {
     await toSdk();
     const tk = s.takeoff();
@@ -48,7 +51,9 @@ describe("TelloSession emergency", () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(rcCount()).toBe(n);
   });
+});
 
+describe("TelloSession emergency (part 2)", () => {
   it("emergency that fails while flying stays flying with rc running, land still allowed", async () => {
     await toFlying();
     const em = s.emergency();
@@ -82,7 +87,9 @@ describe("TelloSession emergency", () => {
     t.emit(CMD, "ok");
     await ln;
   });
+});
 
+describe("TelloSession emergency (part 3)", () => {
   it("emergency stops rc at call time, before any reply", async () => {
     await toFlying();
     void s.emergency();
@@ -111,7 +118,9 @@ describe("TelloSession emergency", () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(rcCount()).toBe(n);
   });
+});
 
+describe("TelloSession emergency (part 4)", () => {
   it("emergency during a deferred land is sent at once, no land follows, land resolves cancelled", async () => {
     await toSdk();
     const tk = s.takeoff();

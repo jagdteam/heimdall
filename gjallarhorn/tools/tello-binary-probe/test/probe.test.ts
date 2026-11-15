@@ -37,7 +37,7 @@ async function setup(opts: { expectedAckType?: number; logAckType?: number; ackR
   return { drone, probe, logFile };
 }
 
-describe("probe against the fake drone", () => {
+describe("probe against the fake drone (part 1)", () => {
   it("connects", async () => {
     const { probe } = await setup();
     await until(() => probe.state.connected);
@@ -66,7 +66,9 @@ describe("probe against the fake drone", () => {
     expect(probe.state.flight!.flags.down_visual).toBe(true);
     expect(probe.state.light).toBeDefined();
   });
+});
 
+describe("probe against the fake drone (part 2)", () => {
   it("never sends a disallowed id", async () => {
     const { drone, probe } = await setup();
     await until(() => probe.state.mvo !== undefined && drone.received.length > 8);
@@ -94,7 +96,9 @@ describe("probe against the fake drone", () => {
     }
     expect(sticks).toBeGreaterThan(0);
   });
+});
 
+describe("probe against the fake drone (part 3)", () => {
   it("does not send sticks with sticks=false", async () => {
     const drone = await startFakeBinaryDrone({});
     cleanup.push(() => drone.stop());

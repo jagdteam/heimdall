@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoldToConfirm } from "../src/renderer/hold-to-confirm";
 
-describe("HoldToConfirm", () => {
+describe("HoldToConfirm (part 1)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -43,6 +44,16 @@ describe("HoldToConfirm", () => {
     expect(p).toBeGreaterThan(0.4);
     expect(p).toBeLessThan(0.6);
   });
+});
+
+describe("HoldToConfirm (part 2)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("cancels on early end and never confirms", () => {
     const onConfirm = vi.fn();
@@ -69,6 +80,16 @@ describe("HoldToConfirm", () => {
     h.end();
     expect(onCancel).not.toHaveBeenCalled();
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HoldToConfirm (part 3)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("ignores repeated begin", () => {

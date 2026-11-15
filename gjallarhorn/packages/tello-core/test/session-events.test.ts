@@ -4,25 +4,29 @@ import * as c from "../src/commands";
 import { FakeTransport } from "./fake-transport";
 import { CMD, STATE, flush, makeHelpers } from "./session-helpers";
 
-describe("TelloSession events, link, keepalive and close", () => {
-  let t: FakeTransport;
-  let s: TelloSession;
-  let phases: Phase[];
-  beforeEach(() => {
-    vi.useFakeTimers();
-    t = new FakeTransport();
-    s = new TelloSession(t);
-    phases = [];
-    s.on("phase", (p) => phases.push(p));
-  });
-  afterEach(async () => {
-    await s.close();
-    vi.useRealTimers();
-  });
+let t: FakeTransport;
 
-  // shared helpers bound to this file's transport and session
-  const { cmdTexts, st, toSdk, toFlying, toFlyingFromSdk } = makeHelpers(() => t, () => s);
+let s: TelloSession;
 
+let phases: Phase[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  t = new FakeTransport();
+  s = new TelloSession(t);
+  phases = [];
+  s.on("phase", (p) => phases.push(p));
+});
+
+afterEach(async () => {
+  await s.close();
+  vi.useRealTimers();
+});
+
+// shared helpers bound to this file's transport and session
+const { cmdTexts, st, toSdk, toFlying, toFlyingFromSdk } = makeHelpers(() => t, () => s);
+
+describe("TelloSession events, link, keepalive and close (part 1)", () => {
   it("a throwing phase listener does not stop land from being sent", async () => {
     await toFlying();
     s.on("phase", () => {
@@ -64,7 +68,9 @@ describe("TelloSession events, link, keepalive and close", () => {
     await expect(s.close()).rejects.toThrow("close failed");
     expect(s.basePhase).toBe("idle");
   });
+});
 
+describe("TelloSession events, link, keepalive and close (part 2)", () => {
   it("keepalive sends battery? after 5 s idle", async () => {
     await toSdk();
     await vi.advanceTimersByTimeAsync(4999);
@@ -102,7 +108,9 @@ describe("TelloSession events, link, keepalive and close", () => {
     expect(s.link).toBe("ok");
     expect(links).toEqual(["ok"]);
   });
+});
 
+describe("TelloSession events, link, keepalive and close (part 3)", () => {
   it("on() returns an unsubscribe function", () => {
     const seen: unknown[] = [];
     const off = s.on("state", (v) => seen.push(v));
@@ -141,7 +149,9 @@ describe("TelloSession events, link, keepalive and close", () => {
     await toFlying();
     expect(phases).toEqual(["connecting", "sdk", "takingoff", "flying"]);
   });
+});
 
+describe("TelloSession events, link, keepalive and close (part 4)", () => {
   it("land works while the shown phase is lost", async () => {
     await toFlying();
     await vi.advanceTimersByTimeAsync(2500);

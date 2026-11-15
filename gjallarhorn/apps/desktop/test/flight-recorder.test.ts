@@ -63,7 +63,7 @@ describe("FlightRecorder", () => {
   });
 });
 
-describe("wrapTransport", () => {
+describe("wrapTransport (part 1)", () => {
   function fakeInner() {
     const sent: Array<[number, Uint8Array]> = [];
     const handlers = new Map<number, (d: Uint8Array) => void>();
@@ -77,6 +77,7 @@ describe("wrapTransport", () => {
     };
     return { inner, sent, handlers };
   }
+
   const events = (r: FlightRecorder) => lines(r.path!).slice(1);
 
   it("logs send and recv and forwards data unchanged", async () => {
@@ -106,6 +107,24 @@ describe("wrapTransport", () => {
     handlers.get(8889)!(new Uint8Array([0xcc, 0x6f, 0x6b]));
     expect(events(r)[0]).toMatchObject({ type: "recv", text: "ok", hex: "cc 6f 6b" });
   });
+});
+
+describe("wrapTransport (part 2)", () => {
+  function fakeInner() {
+    const sent: Array<[number, Uint8Array]> = [];
+    const handlers = new Map<number, (d: Uint8Array) => void>();
+    const inner: UdpTransport = {
+      send: async (port, data) => void sent.push([port, data]),
+      onMessage: (port, h) => {
+        handlers.set(port, h);
+        return () => handlers.delete(port);
+      },
+      close: async () => {},
+    };
+    return { inner, sent, handlers };
+  }
+
+  const events = (r: FlightRecorder) => lines(r.path!).slice(1);
 
   it("does not record datagrams on other ports", () => {
     const { inner, handlers } = fakeInner();
@@ -115,6 +134,24 @@ describe("wrapTransport", () => {
     handlers.get(8890)!(enc("pitch:0;"));
     expect(events(r)).toHaveLength(0);
   });
+});
+
+describe("wrapTransport (part 3)", () => {
+  function fakeInner() {
+    const sent: Array<[number, Uint8Array]> = [];
+    const handlers = new Map<number, (d: Uint8Array) => void>();
+    const inner: UdpTransport = {
+      send: async (port, data) => void sent.push([port, data]),
+      onMessage: (port, h) => {
+        handlers.set(port, h);
+        return () => handlers.delete(port);
+      },
+      close: async () => {},
+    };
+    return { inner, sent, handlers };
+  }
+
+  const events = (r: FlightRecorder) => lines(r.path!).slice(1);
 
   it("collapses rc frames into a change event plus one per second", async () => {
     vi.useFakeTimers();

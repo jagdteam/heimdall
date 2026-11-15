@@ -56,7 +56,7 @@ function scriptedController() {
   return { ctl, ...s };
 }
 
-describe("mayBeAirborne clears only after 3 consecutive fresh h == 0 samples", () => {
+describe("mayBeAirborne clears only after 3 consecutive fresh h == 0 samples (part 1)", () => {
   it("survives 1 or 2 samples and clears on the third", async () => {
     const t = scriptedController();
     try {
@@ -91,7 +91,9 @@ describe("mayBeAirborne clears only after 3 consecutive fresh h == 0 samples", (
       await t.ctl.close();
     }
   });
+});
 
+describe("mayBeAirborne clears only after 3 consecutive fresh h == 0 samples (part 2)", () => {
   it("h == 0 samples received while takingoff, flying or landing never count", async () => {
     const t = scriptedController();
     try {

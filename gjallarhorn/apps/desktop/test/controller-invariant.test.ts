@@ -18,106 +18,114 @@ interface Sample {
   label: string;
 }
 
-describe("airborne invariant: Emergency always, a way to land within a few seconds (real-drone busy rules)", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const samples: Sample[] = [];
-  let landsToDrop = 0;
+let fake: FakeTello;
 
-  async function setup(dropLands: number) {
-    landsToDrop = dropLands;
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      stateIntervalMs: 50,
-      takeoffDelayMs: 700,
-      landDelayMs: 200,
-      realBusy: true,
-    });
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "127.0.0.1",
-      commandPort: fake.port,
-      localCommandPort: 0,
-      statePort: STATE_PORT,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode: "pretend",
-        createTransport: async () => {
-          const inner = await createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: fake.port,
-            localCommandPort: 0,
-            statePort: STATE_PORT,
-            bindAddress: "127.0.0.1",
-          });
-          // The drone silently ignores the first N lands: they never reach the fake.
-          const wrapped: UdpTransport = {
-            send: (port, data) => {
-              if (landsToDrop > 0 && Buffer.from(data).toString("ascii") === "land") {
-                landsToDrop--;
-                return Promise.resolve();
-              }
-              return inner.send(port, data);
-            },
-            onMessage: (port, h) => inner.onMessage(port, h),
-            close: () => inner.close(),
-          };
-          return wrapped;
-        },
-        session: { link: { degradedMs: 1000, lostMs: 2000 } },
-      },
-      () => {},
-    );
-    expect((await ctl.connect()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
-  }
+let ctl: FlightController;
 
-  function startSampling() {
-    const t0 = Date.now();
-    timer = setInterval(() => {
-      const snap = ctl.snapshot();
-      const vm = viewModel(snap);
-      const b = snap.basePhase;
-      samples.push({
-        at: Date.now() - t0,
-        airborne: fake.flying || b === "takingoff" || b === "flying" || b === "landing",
-        emergency: vm.emergencyEnabled,
-        landWay: vm.landEnabled || snap.landPending === true,
-        label: vm.landLabel,
-      });
-    }, SAMPLE_MS);
-  }
+let timer: ReturnType<typeof setInterval> | undefined;
 
-  function check() {
-    const air = samples.filter((s) => s.airborne);
-    expect(air.length).toBeGreaterThan(0);
-    expect(air.filter((s) => !s.emergency)).toEqual([]);
-    let runStart: number | null = null;
-    let longest = 0;
-    for (const s of samples) {
-      if (s.airborne && !s.landWay) {
-        runStart ??= s.at;
-        longest = Math.max(longest, s.at - runStart);
-      } else {
-        runStart = null;
+const samples: Sample[] = [];
+
+let landsToDrop = 0;
+
+/** Wrap a transport so the drone silently ignores the first N lands: they never reach the fake. */
+function dropFirstLands(inner: UdpTransport): UdpTransport {
+  return {
+    send: (port, data) => {
+      if (landsToDrop > 0 && Buffer.from(data).toString("ascii") === "land") {
+        landsToDrop--;
+        return Promise.resolve();
       }
-    }
-    expect(longest).toBeLessThanOrEqual(MAX_NO_LAND_MS);
-  }
+      return inner.send(port, data);
+    },
+    onMessage: (port, h) => inner.onMessage(port, h),
+    close: () => inner.close(),
+  };
+}
 
-  afterEach(async () => {
-    if (timer) clearInterval(timer);
-    timer = undefined;
-    samples.length = 0;
-    await ctl.close();
-    await fake.close();
+/** Start the fake drone and a controller whose transport drops the first dropLands lands, then connect. */
+async function setup(dropLands: number) {
+  landsToDrop = dropLands;
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    stateIntervalMs: 50,
+    takeoffDelayMs: 700,
+    landDelayMs: 200,
+    realBusy: true,
   });
+  const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
+    mode,
+    droneIp: "127.0.0.1",
+    commandPort: fake.port,
+    localCommandPort: 0,
+    statePort: STATE_PORT,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
+      initialMode: "pretend",
+      createTransport: async () => {
+        const inner = await createNodeUdpTransport({
+          droneIp: "127.0.0.1",
+          commandPort: fake.port,
+          localCommandPort: 0,
+          statePort: STATE_PORT,
+          bindAddress: "127.0.0.1",
+        });
+        return dropFirstLands(inner);
+      },
+      session: { link: { degradedMs: 1000, lostMs: 2000 } },
+    },
+    () => {},
+  );
+  expect((await ctl.connect()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
+}
 
+function startSampling() {
+  const t0 = Date.now();
+  timer = setInterval(() => {
+    const snap = ctl.snapshot();
+    const vm = viewModel(snap);
+    const b = snap.basePhase;
+    samples.push({
+      at: Date.now() - t0,
+      airborne: fake.flying || b === "takingoff" || b === "flying" || b === "landing",
+      emergency: vm.emergencyEnabled,
+      landWay: vm.landEnabled || snap.landPending === true,
+      label: vm.landLabel,
+    });
+  }, SAMPLE_MS);
+}
+
+function check() {
+  const air = samples.filter((s) => s.airborne);
+  expect(air.length).toBeGreaterThan(0);
+  expect(air.filter((s) => !s.emergency)).toEqual([]);
+  let runStart: number | null = null;
+  let longest = 0;
+  for (const s of samples) {
+    if (s.airborne && !s.landWay) {
+      runStart ??= s.at;
+      longest = Math.max(longest, s.at - runStart);
+    } else {
+      runStart = null;
+    }
+  }
+  expect(longest).toBeLessThanOrEqual(MAX_NO_LAND_MS);
+}
+
+afterEach(async () => {
+  if (timer) clearInterval(timer);
+  timer = undefined;
+  samples.length = 0;
+  await ctl.close();
+  await fake.close();
+});
+
+describe("airborne invariant: Emergency always, a way to land within a few seconds (real-drone busy rules)", () => {
   it("land pressed during takeoff", async () => {
     await setup(0);
     startSampling();

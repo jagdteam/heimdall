@@ -29,6 +29,28 @@ export interface H {
 /** Every rig made so far; the cleanup closes them after each test. */
 const live: H[] = [];
 
+/** Wrap a real transport so the rig can drop "command", fail land and emergency sends, and raise socket errors. */
+function wrapTransport(inner: UdpTransport, h: H): UdpTransport & { onError: (fn: (e: Error) => void) => () => void } {
+  const wrapped: UdpTransport & { onError: (fn: (e: Error) => void) => () => void } = {
+    send: (port, data) => {
+      const text = Buffer.from(data).toString("ascii");
+      if (h.dropCommand && text === "command") return Promise.resolve();
+      if (h.failSend && (text === "land" || text === "emergency")) return Promise.reject(new Error("socket gone"));
+      return inner.send(port, data);
+    },
+    onMessage: (port, handler) => inner.onMessage(port, handler),
+    close: () => {
+      h.closes++;
+      return inner.close();
+    },
+    onError: (fn) => {
+      h.errorHandlers.add(fn);
+      return () => h.errorHandlers.delete(fn);
+    },
+  };
+  return wrapped;
+}
+
 /** Start a fake drone and a controller wired to it, with a throwaway log folder. */
 export async function harness(): Promise<H> {
   const dir = mkdtempSync(join(tmpdir(), "gj-hard-"));
@@ -55,24 +77,7 @@ export async function harness(): Promise<H> {
           statePort: STATE_PORT,
           bindAddress: "127.0.0.1",
         });
-        const wrapped: UdpTransport & { onError: (fn: (e: Error) => void) => () => void } = {
-          send: (port, data) => {
-            const text = Buffer.from(data).toString("ascii");
-            if (h.dropCommand && text === "command") return Promise.resolve();
-            if (h.failSend && (text === "land" || text === "emergency")) return Promise.reject(new Error("socket gone"));
-            return inner.send(port, data);
-          },
-          onMessage: (port, handler) => inner.onMessage(port, handler),
-          close: () => {
-            h.closes++;
-            return inner.close();
-          },
-          onError: (fn) => {
-            h.errorHandlers.add(fn);
-            return () => h.errorHandlers.delete(fn);
-          },
-        };
-        return wrapped;
+        return wrapTransport(inner, h);
       },
       session: { link: { degradedMs: 150, lostMs: 300 } },
       recorder: new FlightRecorder({ dir }),

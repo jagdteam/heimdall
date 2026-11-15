@@ -24,21 +24,25 @@ class Client {
   }
 }
 
-describe("fake-tello", () => {
-  let fake: FakeTello;
-  let c: Client;
-  const delays = { takeoffDelayMs: 60, landDelayMs: 60, moveDelayMs: 30, stateIntervalMs: 20 };
-  async function setup(extra: { realBusy?: boolean; emergencyReply?: boolean } = {}) {
-    const state = await bind();
-    const cmd = await bind();
-    fake = await startFakeTello({ commandPort: 0, stateSendPort: state.address().port, ...delays, ...extra });
-    c = new Client(cmd, state, fake);
-  }
-  afterEach(async () => {
-    await fake.close();
-    await c.close();
-  });
+let fake: FakeTello;
 
+let c: Client;
+
+const delays = { takeoffDelayMs: 60, landDelayMs: 60, moveDelayMs: 30, stateIntervalMs: 20 };
+
+async function setup(extra: { realBusy?: boolean; emergencyReply?: boolean } = {}) {
+  const state = await bind();
+  const cmd = await bind();
+  fake = await startFakeTello({ commandPort: 0, stateSendPort: state.address().port, ...delays, ...extra });
+  c = new Client(cmd, state, fake);
+}
+
+afterEach(async () => {
+  await fake.close();
+  await c.close();
+});
+
+describe("fake-tello (part 1)", () => {
   it("command -> ok and state starts", async () => {
     await setup();
     c.send("command");
@@ -76,7 +80,9 @@ describe("fake-tello", () => {
     await wait(60);
     expect(c.states.at(-1)).toContain("h:0;");
   });
+});
 
+describe("fake-tello (part 2)", () => {
   it("emergency cancels a pending land", async () => {
     await setup({ emergencyReply: true });
     c.send("command");
@@ -105,7 +111,9 @@ describe("fake-tello", () => {
     await c.waitReplies(3);
     expect(c.replies[2]).toBe("ok");
   });
+});
 
+describe("fake-tello (part 3)", () => {
   it("realBusy (default): commands during takeoff get no reply, land is dropped, takeoff ok is withheld", async () => {
     await setup();
     c.send("command");
@@ -149,7 +157,9 @@ describe("fake-tello", () => {
     expect(c.replies).toHaveLength(2);
     expect(fake.flying).toBe(false);
   });
+});
 
+describe("fake-tello (part 4)", () => {
   it("moves need flight; battery and other queries answer", async () => {
     await setup();
     c.send("command");
@@ -190,7 +200,9 @@ describe("fake-tello", () => {
     await wait(80);
     expect(c.states.length).toBeGreaterThan(n);
   });
+});
 
+describe("fake-tello (part 5)", () => {
   it("emergency sends no reply by default but stops the motors: time freezes, tof 10", async () => {
     await setup();
     c.send("command");
@@ -219,7 +231,9 @@ describe("fake-tello", () => {
     expect(fake.motorSeconds).toBeGreaterThanOrEqual(1);
     expect(c.states.at(-1)).toContain(`time:${fake.motorSeconds};`);
   });
+});
 
+describe("fake-tello (part 6)", () => {
   it("crash() stops the motors, tof 10, and answers nothing pending", async () => {
     await setup();
     c.send("command");

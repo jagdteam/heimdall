@@ -3,22 +3,25 @@ import { TelloSession } from "../src/session";
 import { FakeTransport } from "./fake-transport";
 import { CMD, flush, makeHelpers } from "./session-helpers";
 
-describe("TelloSession takeoff and land", () => {
-  let t: FakeTransport;
-  let s: TelloSession;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    t = new FakeTransport();
-    s = new TelloSession(t);
-  });
-  afterEach(async () => {
-    await s.close();
-    vi.useRealTimers();
-  });
+let t: FakeTransport;
 
-  // shared helpers bound to this file's transport and session
-  const { cmdTexts, rcCount, st, feed, answer, toSdk, toFlying } = makeHelpers(() => t, () => s);
+let s: TelloSession;
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  t = new FakeTransport();
+  s = new TelloSession(t);
+});
+
+afterEach(async () => {
+  await s.close();
+  vi.useRealTimers();
+});
+
+// shared helpers bound to this file's transport and session
+const { cmdTexts, rcCount, st, feed, answer, toSdk, toFlying } = makeHelpers(() => t, () => s);
+
+describe("TelloSession takeoff and land (part 1)", () => {
   it("takeoff ok enters flying and starts the rc loop", async () => {
     await toSdk();
     const p = s.takeoff();
@@ -62,7 +65,9 @@ describe("TelloSession takeoff and land", () => {
     expect(s.basePhase).toBe("sdk");
     expect(rcCount()).toBe(0);
   });
+});
 
+describe("TelloSession takeoff and land (part 2)", () => {
   it("land ok goes to sdk and stops rc with one neutral", async () => {
     await toFlying();
     s.setSticks({ lr: 20, fb: 0, ud: 0, yaw: 0 });
@@ -105,7 +110,9 @@ describe("TelloSession takeoff and land", () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(rcCount()).toBe(n);
   });
+});
 
+describe("TelloSession takeoff and land (part 3)", () => {
   it("land from sdk is allowed and stays sdk on ok", async () => {
     await toSdk();
     const ln = s.land();
@@ -144,7 +151,9 @@ describe("TelloSession takeoff and land", () => {
     t.emit(CMD, "ok");
     await flush();
   });
+});
 
+describe("TelloSession takeoff and land (part 4)", () => {
   it("takeoff is refused while the link is lost and sends nothing", async () => {
     await toSdk();
     await vi.advanceTimersByTimeAsync(2500);

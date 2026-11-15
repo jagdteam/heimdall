@@ -38,18 +38,18 @@ function deaf(state: boolean) {
   return t;
 }
 
-describe("FlightController reconnect hints", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-  function make(mode: DroneMode, createTransport: () => Promise<UdpTransport>) {
-    return new FlightController(
-      { endpoints: { pretend: endpoint("pretend"), real: endpoint("real") }, initialMode: mode, createTransport },
-      () => {},
-    );
-  }
+function make(mode: DroneMode, createTransport: () => Promise<UdpTransport>) {
+  return new FlightController(
+    { endpoints: { pretend: endpoint("pretend"), real: endpoint("real") }, initialMode: mode, createTransport },
+    () => {},
+  );
+}
 
+describe("FlightController reconnect hints (part 1)", () => {
   it("real connect timing out while state flows gives the not-answering hint", async () => {
     vi.useFakeTimers();
     const ctl = make("real", async () => deaf(true));
@@ -90,7 +90,9 @@ describe("FlightController reconnect hints", () => {
     );
     await ctl.close();
   });
+});
 
+describe("FlightController reconnect hints (part 2)", () => {
   it("other transport failures leave the hint alone", async () => {
     const ctl = make("real", () => Promise.reject(new Error("nope")));
     await ctl.connect();

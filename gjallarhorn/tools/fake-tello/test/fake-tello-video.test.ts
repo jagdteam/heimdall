@@ -4,44 +4,51 @@ import { fileURLToPath } from "node:url";
 import { startFakeTello, type FakeTello } from "../src/index";
 import { bind, wait } from "./udp-helpers";
 
-describe("fake-tello video", () => {
-  const clipPath = fileURLToPath(
-    new URL("../../../fixtures/synthetic/testsrc-960x720-3s.h264", import.meta.url),
-  );
-  let fake: FakeTello;
-  let cmd: dgram.Socket;
-  let video: dgram.Socket;
-  let packets: Buffer[];
-  const replies: string[] = [];
+const clipPath = fileURLToPath(
+  new URL("../../../fixtures/synthetic/testsrc-960x720-3s.h264", import.meta.url),
+);
 
-  async function setup() {
-    video = await bind();
-    cmd = await bind();
-    packets = [];
-    replies.length = 0;
-    video.on("message", (m) => packets.push(m));
-    cmd.on("message", (m) => replies.push(m.toString("ascii")));
-    fake = await startFakeTello({
-      commandPort: 0,
-      stateSendPort: video.address().port + 1,
-      stateIntervalMs: 1000,
-      videoFile: clipPath,
-      videoSendPort: video.address().port,
-      videoFps: 60,
-    });
-  }
-  const send = (t: string) => cmd.send(t, fake.port, "127.0.0.1");
-  async function until(cond: () => boolean, ms = 1000) {
-    const end = Date.now() + ms;
-    while (!cond() && Date.now() < end) await wait(5);
-  }
+let fake: FakeTello;
 
-  afterEach(async () => {
-    await fake.close();
-    await new Promise<void>((r) => cmd.close(() => r()));
-    await new Promise<void>((r) => video.close(() => r()));
+let cmd: dgram.Socket;
+
+let video: dgram.Socket;
+
+let packets: Buffer[];
+
+const replies: string[] = [];
+
+async function setup() {
+  video = await bind();
+  cmd = await bind();
+  packets = [];
+  replies.length = 0;
+  video.on("message", (m) => packets.push(m));
+  cmd.on("message", (m) => replies.push(m.toString("ascii")));
+  fake = await startFakeTello({
+    commandPort: 0,
+    stateSendPort: video.address().port + 1,
+    stateIntervalMs: 1000,
+    videoFile: clipPath,
+    videoSendPort: video.address().port,
+    videoFps: 60,
   });
+}
 
+const send = (t: string) => cmd.send(t, fake.port, "127.0.0.1");
+
+async function until(cond: () => boolean, ms = 1000) {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await wait(5);
+}
+
+afterEach(async () => {
+  await fake.close();
+  await new Promise<void>((r) => cmd.close(() => r()));
+  await new Promise<void>((r) => video.close(() => r()));
+});
+
+describe("fake-tello video", () => {
   it("sends no video before streamon", async () => {
     await setup();
     send("command");

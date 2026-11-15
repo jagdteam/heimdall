@@ -9,7 +9,7 @@ const STATE_PORT = 18971;
 const harness = (o: { takeoffDelayMs?: number } = {}) => baseHarness(STATE_PORT, o);
 registerHarnessCleanup();
 
-describe("mayBeAirborne", () => {
+describe("mayBeAirborne (part 1)", () => {
   it("starts false on the ground and turns true on takeoff", async () => {
     const h = await harness();
     await connectOnGround(h);
@@ -43,7 +43,9 @@ describe("mayBeAirborne", () => {
     expect(h.ctl.snapshot().mayBeAirborne).toBe(true);
     await vi.waitFor(() => expect(h.ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
   });
+});
 
+describe("mayBeAirborne (part 2)", () => {
   it("clears on a fresh h == 0, not on a raw send that nobody acknowledged", async () => {
     const h = await harness();
     await flyThenLoseLink(h);
@@ -62,7 +64,7 @@ describe("mayBeAirborne", () => {
   }, 20000);
 });
 
-describe("viewModel canReset and mayBeAirborne", () => {
+describe("viewModel canReset and mayBeAirborne (part 1)", () => {
   const snap = (o: Partial<Snapshot>): Snapshot => ({
     phase: "idle",
     basePhase: "idle",
@@ -86,6 +88,7 @@ describe("viewModel canReset and mayBeAirborne", () => {
     motorsDown: false,
     ...o,
   });
+
   const at = (phase: Phase, basePhase: Phase, mayBeAirborne = false) =>
     viewModel(snap({ phase, basePhase, mayBeAirborne, link: phase === "lost" ? "lost" : "ok" })).canReset;
 
@@ -99,6 +102,35 @@ describe("viewModel canReset and mayBeAirborne", () => {
     expect(at("landing", "landing")).toBe(false);
     expect(at("sdk", "sdk", true)).toBe(false);
   });
+});
+
+describe("viewModel canReset and mayBeAirborne (part 2)", () => {
+  const snap = (o: Partial<Snapshot>): Snapshot => ({
+    phase: "idle",
+    basePhase: "idle",
+    link: "ok",
+    battery: null,
+    heightCm: null,
+    log: [],
+    droneIp: "192.168.10.1",
+    mode: "real",
+    wifi: { supported: false, connected: false, ssid: null, onTello: false, signalPct: null },
+    hint: null,
+    stale: false,
+    nonStandardIp: false,
+    alert: null,
+    logPath: null,
+    pending: null,
+    landPending: false,
+    landSentAtMs: null,
+    stickArmEpoch: 0,
+    mayBeAirborne: false,
+    motorsDown: false,
+    ...o,
+  });
+
+  const at = (phase: Phase, basePhase: Phase, mayBeAirborne = false) =>
+    viewModel(snap({ phase, basePhase, mayBeAirborne, link: phase === "lost" ? "lost" : "ok" })).canReset;
 
   it("is allowed on the ground, when idle or connecting, and when the link is lost", () => {
     expect(at("idle", "idle")).toBe(true);
@@ -109,6 +141,35 @@ describe("viewModel canReset and mayBeAirborne", () => {
     expect(at("lost", "landing")).toBe(true);
     expect(at("lost", "sdk", true)).toBe(true);
   });
+});
+
+describe("viewModel canReset and mayBeAirborne (part 3)", () => {
+  const snap = (o: Partial<Snapshot>): Snapshot => ({
+    phase: "idle",
+    basePhase: "idle",
+    link: "ok",
+    battery: null,
+    heightCm: null,
+    log: [],
+    droneIp: "192.168.10.1",
+    mode: "real",
+    wifi: { supported: false, connected: false, ssid: null, onTello: false, signalPct: null },
+    hint: null,
+    stale: false,
+    nonStandardIp: false,
+    alert: null,
+    logPath: null,
+    pending: null,
+    landPending: false,
+    landSentAtMs: null,
+    stickArmEpoch: 0,
+    mayBeAirborne: false,
+    motorsDown: false,
+    ...o,
+  });
+
+  const at = (phase: Phase, basePhase: Phase, mayBeAirborne = false) =>
+    viewModel(snap({ phase, basePhase, mayBeAirborne, link: phase === "lost" ? "lost" : "ok" })).canReset;
 
   it("enables Land and Emergency in idle, connecting and sdk with h null while mayBeAirborne", () => {
     for (const p of ["idle", "connecting", "sdk"] as const) {
