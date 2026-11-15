@@ -8,7 +8,7 @@ import { SmallHoldButton } from "./hold-buttons";
 /** The Connect button and, when allowed, the Disconnect link. */
 function ConnectButtons({ vm }: { vm: ViewModel }) {
   return (
-      <>
+    <>
       <button
         className={`btn${vm.connectedTone ? " connected" : ""}`}
         disabled={!vm.connectEnabled}
@@ -29,7 +29,7 @@ function ConnectButtons({ vm }: { vm: ViewModel }) {
         >
           Disconnect
         </button>
-    )}
+      )}
     </>
   );
 }
