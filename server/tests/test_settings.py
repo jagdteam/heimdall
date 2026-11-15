@@ -230,3 +230,21 @@ def test_a_missing_server_key_file_is_refused_by_name(tmp_path, monkeypatch):
     env_file = write_env_file(tmp_path, "node-01.pub", "keys/server.pem")
     with pytest.raises(SettingsError, match="SERVER_PRIVATE_KEY_PATH.*make-server-key"):
         load_settings(env_file)
+
+
+def test_a_missing_server_key_with_its_public_key_committed_says_to_copy_it(tmp_path, monkeypatch):
+    """On a fresh clone keys/server.pub is there and make-server-key refuses,
+    so the error says to copy the real key or use the stand-in's throwaway one."""
+    for key in ALL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / "node-01.pub").write_text("a node key\n")
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "server.pub").write_text("the committed key\n")
+    env_file = write_env_file(tmp_path, "node-01.pub", "keys/server.pem")
+    with pytest.raises(SettingsError) as refused:
+        load_settings(env_file)
+    message = str(refused.value)
+    assert "server.pub is already there" in message
+    assert "copy it from there" in message
+    assert "python -m tests.stand_in_node" in message
+    assert "make-server-key" not in message

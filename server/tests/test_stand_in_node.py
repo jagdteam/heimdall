@@ -7,11 +7,12 @@ import time
 
 import pytest
 
+from heimdall_server.acks import load_server_key
 from heimdall_server.checks import Accepted, NodeKeys, ReadingChecker, Reason, Rejected
 from heimdall_server.nodes import Nodes
 from heimdall_server.settings import SettingsError
 from tests.fake_node import FakeNode
-from tests.stand_in_node import GAP_S, messages, node_password, write_key
+from tests.stand_in_node import GAP_S, messages, node_password, write_key, write_server_key
 
 TOPIC = "heimdall/v1/node/node-01/reading"
 # A made-up password, new each run, as test_settings.py makes its own.
@@ -67,6 +68,22 @@ def test_the_key_file_is_the_stand_ins_public_key_outside_the_repo(tmp_path):
     assert key_file.read_bytes() == node.public_key_pem()
     assert key_file.name == "node-01.pub"
     assert NodeKeys.from_file(key_file).get("node-01") is not None
+
+
+def test_the_server_key_is_a_throwaway_in_the_folder_not_the_repos(tmp_path):
+    """The stand-in makes its own server key, so a fresh clone can run the
+    server, and keys/server.pub is never touched."""
+    server_key = write_server_key(tmp_path)
+    assert server_key == tmp_path / "server.pem"
+    assert (tmp_path / "server.pub").is_file()
+    assert server_key.stat().st_mode & 0o077 == 0
+    assert load_server_key(server_key).curve.name == "secp256r1"
+
+
+def test_each_run_makes_a_new_server_key(tmp_path):
+    first = write_server_key(tmp_path / "first").read_bytes()
+    second = write_server_key(tmp_path / "second").read_bytes()
+    assert first != second
 
 
 @pytest.mark.parametrize("value", ["", "change-me"])

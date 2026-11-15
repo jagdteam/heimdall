@@ -170,3 +170,18 @@ def test_the_make_server_key_command_makes_the_key_once(tmp_path, monkeypatch, c
     before = private_path.read_bytes()
     assert main(["--env-file", str(env_file), "make-server-key"]) == 1
     assert private_path.read_bytes() == before
+
+
+def test_make_server_key_on_a_fresh_clone_says_where_the_key_is(tmp_path, monkeypatch, caplog):
+    """With keys/server.pub committed but no private key, as on a fresh clone,
+    the command refuses, writes nothing, and says to copy the real key or use
+    the stand-in's throwaway one."""
+    monkeypatch.delenv("SERVER_PRIVATE_KEY_PATH", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("SERVER_PRIVATE_KEY_PATH=keys/server.pem\n")
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "server.pub").write_text("the committed key\n")
+    assert main(["--env-file", str(env_file), "make-server-key"]) == 1
+    assert not (tmp_path / "keys" / "server.pem").exists()
+    assert "copy it from there" in caplog.text
+    assert "python -m tests.stand_in_node" in caplog.text

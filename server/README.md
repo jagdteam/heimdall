@@ -70,7 +70,7 @@ Readings that arrive while the server is stopped are kept by the broker and chec
 
 ## Try it without the node
 
-Until the node's key is exported from its chip in step 4, the server has no key to start with. The stand-in node, `tests/stand_in_node.py`, sends signed readings as `node-01` instead, so the broker, the server, InfluxDB, and Grafana can be tried end to end with no hardware. It reads `MQTT_HOST`, `MQTT_PORT`, `MQTT_CA_FILE`, and `MQTT_NODE_01_PASSWORD` from the same `.env`.
+Until the node's key is exported from its chip in step 4, the server has no key to start with, and a fresh clone has no server private key either (Make the server's key). The stand-in node, `tests/stand_in_node.py`, sends signed readings as `node-01` instead, so the broker, the server, InfluxDB, and Grafana can be tried end to end with no hardware. It reads `MQTT_HOST`, `MQTT_PORT`, `MQTT_CA_FILE`, and `MQTT_NODE_01_PASSWORD` from the same `.env`.
 
 1. Start the broker and InfluxDB (`infra/README.md`), then from this folder:
 
@@ -78,13 +78,13 @@ Until the node's key is exported from its chip in step 4, the server has no key 
    .venv/bin/python -m tests.stand_in_node
    ```
 
-   It saves a throwaway public key in a new temporary folder and prints the command that starts the server with it: `NODE_PUBLIC_KEY_PATH=<that key> .venv/bin/python -m heimdall_server`. A variable set on the command line wins over `.env`, so `.env` stays as it is.
+   It saves a throwaway node public key and a throwaway server private key in a new temporary folder and prints the command that starts the server with them: `NODE_PUBLIC_KEY_PATH=<node key> SERVER_PRIVATE_KEY_PATH=<server key> .venv/bin/python -m heimdall_server`. A variable set on the command line wins over `.env`, so `.env` stays as it is, and `keys/server.pub` is never touched. The server key is a throwaway even where the real one exists, so the real node refuses the acks it signs and a stand-in run can never light its green LED.
 
 2. Run that command in a second terminal, in this folder. Once the server logs `subscribed to heimdall/v1/node/+/reading`, press Enter in the first.
 
 3. The stand-in sends three readings 5 s apart, the last one again, and a copy of the first with its pressure changed, and prints what the server should do with each. The server prints the three as `accepted`, drops the resend as `duplicate` and the changed copy as `bad_signature`, and stores all five outcomes in InfluxDB, where Grafana shows them.
 
-The key works only while the stand-in runs: it makes a new one each time, so start the server again with the new key on each run. Its readings are stored as `node-01`'s, and its boot number is the time it started in seconds, higher than any real boot. So before the real node sends to the same InfluxDB, record a reset (Reset a node after a flash erase, below) with `--reason "stand-in run"`, or the server drops the node's readings as `replay`.
+The keys work only for that run: the stand-in makes new ones each time, so start the server again with the new keys on each run. Its readings are stored as `node-01`'s, and its boot number is the time it started in seconds, higher than any real boot. So before the real node sends to the same InfluxDB, record a reset (Reset a node after a flash erase, below) with `--reason "stand-in run"`, or the server drops the node's readings as `replay`.
 
 ## How readings are stored (step 5)
 
@@ -121,6 +121,8 @@ The server signs every ack with its own P-256 key, so nobody else with a broker 
 ```
 
 It writes the private key to `SERVER_PRIVATE_KEY_PATH`, readable by this user only, and the public key to `keys/server.pub` at the repo root. Commit `keys/server.pub`: the node's firmware is built with it. Never commit or copy the private key anywhere but a backup only you can open (git ignores `*.pem`, and the hooks refuse a private key). The command never replaces a key that is there: a new key would need new firmware on every node, so it refuses and changes nothing. If the private key is ever lost or leaks, delete both files, run the command again, commit the new `keys/server.pub`, and rebuild the node firmware with it.
+
+On any other machine, such as a fresh clone, `keys/server.pub` is already there, so the command refuses, and the server refuses to start without the private key. To run the real server there, copy the private key from the server's machine to `SERVER_PRIVATE_KEY_PATH` (never through git). To try the server, use the stand-in node instead, which makes a throwaway key (Try it without the node).
 
 ## Reset a node after a flash erase
 
