@@ -6,7 +6,8 @@
 # InfluxDB refuses requests without a token; Grafana's own InfluxDB login can
 # read but not write; the server's token can read and write the bucket and
 # nothing else; the bucket keeps 30 days; and data, logins, and the data
-# source survive docker compose down and up.
+# source survive docker compose down and up. The dashboard's own tests are in
+# test-dashboard.sh.
 #
 # Starts its own stack as the compose project heimdall-stack-test, with fresh
 # certificates and random passwords in a scratch folder, so it never touches
@@ -23,65 +24,16 @@ source "$(dirname "$0")/helpers.sh" || exit 1
 # shellcheck source-path=SCRIPTDIR source=broker-helpers.sh
 source "$(dirname "$0")/broker-helpers.sh" || exit 1
 
+# A project and host ports of its own, apart from the real stack's (8883,
+# 8086, 3000) and every other test file's, so any of them can run at the same time.
 PROJECT=heimdall-stack-test
 NETWORK="${PROJECT}_default"
-
-# Host ports other than the real ones (8883, 8086, 3000) and the broker
-# tests' 18883, so a real stack or a broker test run can keep running.
+MQTT_TEST_PORT=18884
 GRAFANA_PORT=13000
 INFLUXDB_PORT=18086
-GRAFANA="http://127.0.0.1:$GRAFANA_PORT"
-INFLUXDB="http://127.0.0.1:$INFLUXDB_PORT"
 
-# Random passwords for this run only, never written outside the scratch folder.
-GRAFANA_ADMIN_PW=$(openssl rand -hex 16)
-GRAFANA_INFLUXDB_PW=$(openssl rand -hex 16)
-INFLUXDB_ADMIN_PW=$(openssl rand -hex 16)
-
-# A test dashboard stands in for dashboard/, which holds no dashboards until
-# HMDL-34, so the test can show Grafana loads dashboards from files.
-DASHBOARDS="$TEST_ROOT/dashboards"
-STACK_OVERRIDE="$TEST_ROOT/stack-override.yml"
-
-# Writes the env file for a stack with the given Grafana admin password and
-# InfluxDB admin password, to the given path.
-write_stack_env_file() {
-  {
-    printf '%s=%s\n' MQTT_PORT 18884
-    printf '%s=%s\n' MQTT_PASSWORD "$SERVER_PW"
-    printf '%s=%s\n' MQTT_NODE_01_PASSWORD "$NODE_PW"
-    printf '%s=%s\n' INFLUXDB_PORT "$INFLUXDB_PORT"
-    printf '%s=%s\n' INFLUXDB_ORG heimdall
-    printf '%s=%s\n' INFLUXDB_BUCKET heimdall
-    printf '%s=%s\n' INFLUXDB_ADMIN_PASSWORD "$2"
-    printf '%s=%s\n' GRAFANA_PORT "$GRAFANA_PORT"
-    printf '%s=%s\n' GRAFANA_ADMIN_PASSWORD "$1"
-    printf '%s=%s\n' GRAFANA_INFLUXDB_PASSWORD "$GRAFANA_INFLUXDB_PW"
-  } > "$3"
-}
-
-# Runs docker compose for the test stack, with the test dashboards mounted in
-# place of dashboard/.
-stack() {
-  compose -f "$STACK_OVERRIDE" "$@"
-}
-
-# Runs one InfluxDB command-line client command inside the test stack's
-# InfluxDB, as its admin, and writes its output to the file $OUT.
-influx_cli() {
-  ran="influx $1"
-  stack exec -T influxdb influx "$@" > "$OUT" 2>&1
-  status=$?
-}
-
-# Requests the given Grafana API path with any extra curl options and writes
-# the HTTP status to $status and the body to the file $OUT.
-grafana_get() {
-  local path=$1
-  shift
-  ran="GET $path"
-  status=$(curl -s -o "$OUT" -w '%{http_code}' "$@" "$GRAFANA$path")
-}
+# shellcheck source-path=SCRIPTDIR source=stack-helpers.sh
+source "$(dirname "$0")/stack-helpers.sh" || exit 1
 
 # Prints this machine's address on its network, or nothing when it has none.
 network_address() {
@@ -98,7 +50,7 @@ network_address() {
 assert_loopback_only() {
   local service=$1 container_port=$2 host_port=$3 address
   ran="docker compose port $service $container_port"
-  stack port "$service" "$container_port" > "$OUT" 2>&1
+  compose port "$service" "$container_port" > "$OUT" 2>&1
   assert_output "127.0.0.1:$host_port"
   address=$(network_address)
   if [ -n "$address" ] && curl -s -m 3 -o /dev/null "http://$address:$host_port/"; then
@@ -112,7 +64,7 @@ assert_loopback_only() {
 # Mosquitto, InfluxDB, and Grafana are all running.
 test_all_three_services_run() {
   ran="docker compose ps"
-  stack ps --status running --services | sort > "$OUT"
+  compose ps --status running --services | sort > "$OUT"
   assert_output grafana influxdb mosquitto
 }
 
@@ -200,7 +152,7 @@ test_grafana_influxdb_login_is_read_only() {
 test_server_token_reads_and_writes_only_the_bucket() {
   local token
   ran="sh /server-token.sh"
-  token=$(stack exec -T influxdb sh /server-token.sh 2> "$OUT" < /dev/null)
+  token=$(compose exec -T influxdb sh /server-token.sh 2> "$OUT" < /dev/null)
   status=$?
   assert_status 0
   ran="write with the server's token"
@@ -241,13 +193,6 @@ test_data_source_reads_a_reading() {
   assert_output_has "1011.5"
 }
 
-# A dashboard saved as a file is loaded into Grafana at start.
-test_dashboards_load_from_files() {
-  grafana_get /api/dashboards/uid/stack-test -u "admin:$GRAFANA_ADMIN_PW"
-  assert_status 200
-  assert_output_has '"title":"Stack test"'
-}
-
 # ---- Restarts ----
 
 # docker compose down and up keeps the readings, the admin login, and a
@@ -256,7 +201,7 @@ test_data_and_logins_survive_down_and_up() {
   influx_cli write -b heimdall 'node_reading,node=node-01 p_hpa=1022.25'
   assert_status 0
   ran="docker compose down, then up"
-  stack down > "$OUT" 2>&1 && stack up -d --wait --wait-timeout 180 >> "$OUT" 2>&1
+  compose down > "$OUT" 2>&1 && compose up -d --wait --wait-timeout 180 >> "$OUT" 2>&1
   status=$?
   assert_status 0
   influx_cli query 'from(bucket: "heimdall") |> range(start: -1h) |> filter(fn: (r) => r._field == "p_hpa")'
@@ -308,29 +253,5 @@ test_short_influxdb_password_stops_influxdb() {
   assert_output_has "INFLUXDB_ADMIN_PASSWORD is empty or shorter than 8 characters"
 }
 
-# Makes the test certificates, the env file, and the test dashboard, then
-# starts the whole test stack and waits until every service is ready. The
-# stack is removed, with its data, however the run ends.
-start_test_stack() {
-  trap 'stack down -v > /dev/null 2>&1; rm -rf "$TEST_ROOT"' EXIT
-  mkdir -p "$TEST_ROOT/make-certs" "$DASHBOARDS"
-  cp "$INFRA_DIR/make-certs.sh" "$TEST_ROOT/make-certs/"
-  if ! bash "$TEST_ROOT/make-certs/make-certs.sh" > /dev/null 2>&1; then
-    echo "FAIL test-stack: make-certs.sh failed; run bash infra/tests/test-make-certs.sh"
-    exit 1
-  fi
-  write_stack_env_file "$GRAFANA_ADMIN_PW" "$INFLUXDB_ADMIN_PW" "$ENV_FILE"
-  printf '{"uid": "stack-test", "title": "Stack test", "panels": [], "schemaVersion": 39}\n' \
-    > "$DASHBOARDS/stack-test.json"
-  printf 'services:\n  grafana:\n    volumes:\n      - "%s:/etc/grafana/dashboards:ro"\n' \
-    "$DASHBOARDS" > "$STACK_OVERRIDE"
-  if ! stack up -d --wait --wait-timeout 180 > "$TEST_ROOT/up.out" 2>&1; then
-    echo "FAIL test-stack: docker compose up failed:"
-    sed 's/^/  /' "$TEST_ROOT/up.out"
-    stack logs influxdb grafana 2>&1 | tail -30 | sed 's/^/  /'
-    exit 1
-  fi
-}
-
-start_test_stack
+start_test_stack test-stack
 run_all_tests

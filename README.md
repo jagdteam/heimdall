@@ -13,9 +13,11 @@ The node and its dashboard are our CS244P IoT project at UC Irvine. A drone mapp
 
 ## Status
 
-Step 1 of 7: repo scaffold and secret check. There is no firmware, server, or dashboard code yet; only the secret check and its tests run. The order of work, which the folder guides refer to by number:
+The server side has done its part of steps 3 and 4 and is in step 5: the broker, InfluxDB, and Grafana run in Docker, and the server checks every reading's signature, stores the outcome, and only then confirms it to the broker. The dashboard, the server's ack, and the drone altitude are in review. The node side is in step 2: it reads the BMP280 and MPU-6050 and shows them on its OLED, with the arm button and tamper flag in review. Until the node signs its readings (step 4), a stand-in node sends them in its place (Running it).
 
-1. Repo scaffold, example config files, secret check, ADRs 0001 to 0004 (this step).
+The order of work, which the folder guides refer to by number:
+
+1. Repo scaffold, example config files, secret check, ADRs 0001 to 0004.
 2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt), with the arm button and a tamper flag that stays set until re-armed, saved in flash so it survives a reboot.
 3. The node sets its clock with NTP, keeps a boot counter in flash, and publishes the reading from `docs/data-schema.md`, unsigned, to a local Mosquitto broker; the server subscribes and prints it.
 4. The node signs every reading with the ATECC608A (ECDSA P-256); the server verifies it and drops and counts unsigned messages.
@@ -66,7 +68,7 @@ You need git and bash (on Windows, the bash that comes with Git for Windows). Th
    cp node/include/secrets.example.h node/include/secrets.h
    ```
 
-   Leave `NODE_PUBLIC_KEY_PATH` in `.env` as it is for now. The node's public key file is exported from the ATECC608A in step 4, which adds the procedure.
+   Leave `NODE_PUBLIC_KEY_PATH` in `.env` as it is for now. The node's public key file is exported from the ATECC608A in step 4, which adds the procedure; until then, the stand-in node brings its own (Running it).
 
 4. Run every test file. Each test prints `ok <test name>` when it passes, or `FAIL <test name>` and the reason when it does not:
 
@@ -76,7 +78,13 @@ You need git and bash (on Windows, the bash that comes with Git for Windows). Th
 
 ## Running it
 
-Nothing to run yet beyond the tests above. Build and flash instructions for the node are added in step 2, the server and the local broker in step 3, and InfluxDB and Grafana in step 5.
+Everything but the node runs on one team machine. In order:
+
+1. The broker, InfluxDB, and Grafana, in Docker: `infra/README.md` (Start it).
+2. The server, next to them: `server/README.md` (Set up, Configure, Run).
+3. The node: `node/README.md` builds and flashes its firmware. It does not send readings yet, so until it signs them (step 4), the stand-in node in `server/README.md` (Try it without the node) sends signed readings as `node-01` in its place.
+
+Grafana, at `http://localhost:3000` on that machine, then shows what the server stored. Each guide also says how to run its own tests.
 
 ## Docs
 
