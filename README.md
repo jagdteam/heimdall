@@ -23,7 +23,7 @@ The order of work, which the folder guides refer to by number:
 4. The node signs every reading with the ATECC608A (ECDSA P-256); the server verifies it and drops and counts unsigned messages.
 5. The server writes to InfluxDB, Grafana shows one live value and one history graph, and the node's OLED and LEDs show the server's ack. The server also works out the drone's altitude and raises an alert when it nears the ceiling, using readings replayed from recorded flights of the demo's Tello drone, and the node sounds its tamper alarm. This is the vertical slice: one real reading from the node to the dashboard.
 6. Flash buffering, reconnect, watchdog, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
-7. The drone demo. Its vision work in `drone/` starts once the Progress Report is in (2026-11-13); the drone pilot work and the rest of the demo start once the full vertical slice runs end to end on our own bench from a fresh clone (decision 0011 in the team brain).
+7. The drone demo. Its vision work in `drone/` starts once the Progress Report is in (2026-11-13); the drone pilot work and the rest of the demo start once the full vertical slice runs end to end on our own bench from a fresh clone (decision 0011 in the team brain). Gjallarhorn's video recording and relay (HMDL-45) may be built and tested before that on the ground, with the Tello on the table and never taking off; any takeoff still waits for the slice (decision 0020 in the team brain).
 
 Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
 
