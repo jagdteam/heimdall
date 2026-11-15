@@ -1,0 +1,60 @@
+# Infra check: run the certificate, broker, stack, and dashboard tests on each
+# push and pull request that changes infra/ or dashboard/, so a change that
+# loosens the broker's access rules or breaks the stack or the dashboard turns
+# the check red instead of merging green.
+name: Infra
+
+# Only changes to infra/, to dashboard/ (which Grafana in the stack loads), or
+# to this workflow can break what this checks, so other pull requests skip it
+# and save CI minutes.
+on:
+  push:
+    paths:
+      - "infra/**"
+      - "dashboard/**"
+      - ".github/workflows/infra.yml"
+  pull_request:
+    paths:
+      - "infra/**"
+      - "dashboard/**"
+      - ".github/workflows/infra.yml"
+
+# A read-only token: no step needs to write, so no step can change the repo.
+permissions:
+  contents: read
+
+# bash with -e and -o pipefail for every run step, so any failed command fails
+# the step. The tests are written to run from the repo root.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  infra:
+    runs-on: ubuntu-latest
+    # The four test files take about 160 s on a laptop, plus pulling the
+    # images, so a stuck step is stopped after 10 minutes instead of 360.
+    timeout-minutes: 10
+    steps:
+      # Pinned to a full commit SHA, since a tag can be moved to other code.
+      # persist-credentials false means the token is not saved for later steps
+      # to use; nothing here pushes.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Each test file makes its own throwaway certificates and passwords and
+      # uses the Docker the runner already has. A file exits 1 if any of its
+      # tests fail, which fails the step.
+      - name: Test the certificate script
+        run: bash infra/tests/test-make-certs.sh
+
+      - name: Test the broker's logins and topic rules
+        run: bash infra/tests/test-broker.sh
+
+      - name: Test the broker, InfluxDB, and Grafana together
+        run: bash infra/tests/test-stack.sh
+
+      - name: Test the dashboard and the ceiling alert
+        run: bash infra/tests/test-dashboard.sh

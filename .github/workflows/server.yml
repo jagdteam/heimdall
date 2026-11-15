@@ -1,0 +1,82 @@
+# Server check: run Ruff and every server test on each push and pull request
+# that changes server/ or what its tests start, so a change that breaks the
+# server turns the check red instead of merging green.
+name: Server
+
+# The server tests start the broker and InfluxDB from infra/ and check the
+# messages docs/data-schema.md defines, so a change to either can break them.
+# Other pull requests skip this and save CI minutes.
+on:
+  push:
+    paths:
+      - "server/**"
+      - "infra/**"
+      - "contracts/**"
+      - "docs/data-schema.md"
+      - ".github/workflows/server.yml"
+  pull_request:
+    paths:
+      - "server/**"
+      - "infra/**"
+      - "contracts/**"
+      - "docs/data-schema.md"
+      - ".github/workflows/server.yml"
+
+# A read-only token: no step needs to write, so no step can change the repo.
+permissions:
+  contents: read
+
+# bash with -e and -o pipefail for every run step, so any failed command fails
+# the step. Every command runs from server/, where its pyproject.toml is.
+defaults:
+  run:
+    shell: bash
+    working-directory: server
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    # Lint and tests take about 1 minute on a laptop, so a stuck step is
+    # stopped after 10 minutes instead of GitHub's default of 360.
+    timeout-minutes: 10
+    steps:
+      # Pinned to a full commit SHA, since a tag can be moved to other code.
+      # persist-credentials false means the token is not saved for later steps
+      # to use; nothing here pushes.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Python 3.11, the oldest version pyproject.toml allows, so nothing newer
+      # slips in unnoticed. No pip cache, so every run installs fresh.
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install the server and its dev tools
+        run: python -m pip install --no-input --disable-pip-version-check -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Check formatting
+        run: ruff format --check .
+
+      # The tests that need Docker skip themselves on a laptop without it. The
+      # runner has Docker, so a skipped test here means something is wrong:
+      # the results file is read back and any skip fails the check.
+      - name: Run the tests
+        run: python -m pytest -p no:cacheprovider -rs --junitxml=results.xml
+
+      - name: Fail on any skipped test
+        run: |
+          python - <<'EOF'
+          import sys
+          import xml.etree.ElementTree as ET
+          skipped = sum(int(suite.get("skipped", 0)) for suite in ET.parse("results.xml").iter("testsuite"))
+          if skipped:
+              sys.exit(f"{skipped} tests were skipped; every test must run in CI")
+          print("no tests skipped")
+          EOF
