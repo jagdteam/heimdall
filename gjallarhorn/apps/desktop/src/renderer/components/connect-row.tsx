@@ -5,18 +5,10 @@ import { report, ui } from "../ipc";
 import type { ViewModel } from "../view-model";
 import { SmallHoldButton } from "./hold-buttons";
 
-/** Connect, Disconnect, Reset, "Drone is on the ground" and Probe: the buttons about the link rather than flying. */
-export function ConnectRow(props: {
-  snap: Snapshot;
-  vm: ViewModel;
-  reset: HoldButton;
-  ground: HoldButton;
-  probe: ProbeState;
-}) {
-  const { snap, vm, probe } = props;
-  const probeEnabled = snap.basePhase === "sdk" && snap.heightCm === 0;
+/** The Connect button and, when allowed, the Disconnect link. */
+function ConnectButtons({ vm }: { vm: ViewModel }) {
   return (
-    <div className="connect-wrap">
+      <>
       <button
         className={`btn${vm.connectedTone ? " connected" : ""}`}
         disabled={!vm.connectEnabled}
@@ -37,7 +29,24 @@ export function ConnectRow(props: {
         >
           Disconnect
         </button>
-      )}
+    )}
+    </>
+  );
+}
+
+/** Connect, Disconnect, Reset, "Drone is on the ground" and Probe: the buttons about the link rather than flying. */
+export function ConnectRow(props: {
+  snap: Snapshot;
+  vm: ViewModel;
+  reset: HoldButton;
+  ground: HoldButton;
+  probe: ProbeState;
+}) {
+  const { snap, vm, probe } = props;
+  const probeEnabled = snap.basePhase === "sdk" && snap.heightCm === 0;
+  return (
+    <div className="connect-wrap">
+      <ConnectButtons vm={vm} />
       <SmallHoldButton
         hold={props.reset}
         enabled={vm.canReset}

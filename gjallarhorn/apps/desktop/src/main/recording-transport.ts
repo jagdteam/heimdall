@@ -18,75 +18,95 @@ function hex(data: Uint8Array): string {
   return Array.from(data, (b) => b.toString(16).padStart(2, "0")).join(" ");
 }
 
+/** Logs rc frames in a compact way: an event when the text changes, then one count per second. */
+class RcLogger {
+  private lastRc: string | null = null;
+  private rcCount = 0;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private lastRcErrorAt = -Infinity;
+
+  constructor(private readonly rec: Recorder) {}
+
+  /** Stop the once-per-second timer if it is running. */
+  stop(): void {
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Write the count of frames since the last tick, or stop the timer when nothing was sent. */
+  private tick = (): void => {
+    if (this.rcCount > 0 && this.lastRc !== null) {
+      this.rec.record({ type: "rc", count: this.rcCount, last: this.lastRc });
+      this.rcCount = 0;
+    } else {
+      this.stop();
+    }
+  };
+
+  /** Count one rc frame: a changed text is logged at once, an unchanged one only counted. Starts the timer when needed. */
+  note(text: string): void {
+    if (text !== this.lastRc) {
+      this.lastRc = text;
+      this.rcCount = 0;
+      this.rec.record({ type: "rc", count: 1, last: text });
+    } else {
+      this.rcCount++;
+    }
+    if (this.timer === undefined) {
+      this.timer = setInterval(this.tick, RC_WINDOW_MS);
+      (this.timer as unknown as { unref?: () => void }).unref?.(); // do not keep the process alive for logging
+    }
+  }
+
+  /** True when a failed rc send should be logged: at most one per second, because rc is sent every 50 ms. */
+  allowRcError(): boolean {
+    const now = Date.now();
+    if (now - this.lastRcErrorAt < RC_WINDOW_MS) return false;
+    this.lastRcErrorAt = now;
+    return true;
+  }
+}
+
+/** Write the flight log line for a datagram that arrived on the command port (text, plus hex when it has odd bytes). */
+function recordReceived(rec: Recorder, port: number, data: Uint8Array): void {
+  const e: { type: "recv"; port: number; text: string; hex?: string } = {
+    type: "recv",
+    port,
+    text: printable(data),
+  };
+  if (hasOther(data)) e.hex = hex(data);
+  rec.record(e);
+}
+
 /**
  * Decorator: records what crosses the transport and forwards everything unchanged.
  * rc frames are not logged one by one: an "rc" event when the text changes, and one per
  * second with the number of frames sent in that second.
  */
 export function wrapTransport(inner: UdpTransport, rec: Recorder, commandPort: number): UdpTransport {
-  let lastRc: string | null = null;
-  let rcCount = 0;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let lastRcErrorAt = -Infinity;
-
-  const stopTimer = () => {
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
-  };
-  const tick = () => {
-    if (rcCount > 0 && lastRc !== null) {
-      rec.record({ type: "rc", count: rcCount, last: lastRc });
-      rcCount = 0;
-    } else {
-      stopTimer();
-    }
-  };
-  const noteRc = (text: string) => {
-    if (text !== lastRc) {
-      lastRc = text;
-      rcCount = 0;
-      rec.record({ type: "rc", count: 1, last: text });
-    } else {
-      rcCount++;
-    }
-    if (timer === undefined) {
-      timer = setInterval(tick, RC_WINDOW_MS);
-      (timer as unknown as { unref?: () => void }).unref?.();
-    }
-  };
-
+  const rc = new RcLogger(rec);
   const wrapped: UdpTransport & { onError?: (h: (e: Error) => void) => () => void } = {
     send(port, data) {
       const text = decodeReply(data);
-      if (text.startsWith("rc ")) noteRc(text);
+      if (text.startsWith("rc ")) rc.note(text);
       else rec.record({ type: "send", port, text });
       const isRc = text.startsWith("rc ");
       return inner.send(port, data).catch((err: unknown) => {
-        const now = Date.now();
-        if (!isRc || now - lastRcErrorAt >= RC_WINDOW_MS) {
-          if (isRc) lastRcErrorAt = now;
+        if (!isRc || rc.allowRcError()) {
           const msg = err instanceof Error ? err.message : String(err);
           rec.record({ type: "error", message: `send failed: ${port} ${text}: ${msg}` });
         }
-        throw err;
+        throw err; // the caller must still see the failure
       });
     },
     onMessage(port, handler) {
       return inner.onMessage(port, (data) => {
-        if (port === commandPort) {
-          const e: { type: "recv"; port: number; text: string; hex?: string } = {
-            type: "recv",
-            port,
-            text: printable(data),
-          };
-          if (hasOther(data)) e.hex = hex(data);
-          rec.record(e);
-        }
+        if (port === commandPort) recordReceived(rec, port, data);
         handler(data);
       });
     },
     close() {
-      stopTimer();
+      rc.stop();
       return inner.close();
     },
   };
