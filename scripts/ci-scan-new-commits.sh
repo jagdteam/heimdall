@@ -5,14 +5,16 @@
 # Usage: scripts/ci-scan-new-commits.sh BASE HEAD
 #   BASE: the branch's commit before the push, or a pull request's base commit.
 #         Empty or all zeros (GitHub's value for a new branch) scans every
-#         commit reachable from HEAD.
+#         commit reachable from HEAD. A full sha this clone lacks, as after a
+#         force push, scans the commits on HEAD that origin/main lacks.
 #   HEAD: the newest commit to scan.
 # It reuses the checker's --push mode instead of a second scanner: a temporary
 # ref at BASE stands in for what the remote already has, so the checker scans
 # exactly the commits in BASE..HEAD. The ref is removed however the scan ends.
 # Exits with the checker's code: 0 clean, 1 on any hit, 2 on bad usage or any
-# git error (a sha this clone lacks, as after a force push), so a scan that
-# could not run is never called clean. Portable to macOS bash 3.2 and Git for Windows bash.
+# git error (a HEAD this clone lacks, or a BASE that is neither a commit here
+# nor a full sha), so a scan that could not run is never called clean.
+# Portable to macOS bash 3.2 and Git for Windows bash.
 
 # The checker sits in the same folder as this file.
 CHECKER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-no-secrets.sh"
@@ -21,6 +23,8 @@ CHECKER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-no-secrets.sh"
 BASE_REF=refs/remotes/ci-base/main
 # The remote sha pre-push sends for a branch the remote does not have yet.
 ZERO_SHA=0000000000000000000000000000000000000000
+# CI's copy of main, which a force-pushed branch is scanned against.
+MAIN_REF=refs/remotes/origin/main
 
 # Prints how to call this script and exits 2 (bad usage).
 usage() {
@@ -40,6 +44,31 @@ remove_base_ref() {
   git update-ref -d "$BASE_REF" || echo "ci-scan-new-commits: error: cannot remove $BASE_REF" >&2
 }
 
+# Prints the commit to scan from when BASE, the branch's commit before a force
+# push, is gone from this clone: origin/main, so every commit on HEAD that main
+# lacks is scanned. Prints nothing, so every commit reachable from HEAD is
+# scanned, when the clone has no origin/main or HEAD is already on it (a force
+# push to main itself), since scanning more is safe and scanning nothing is
+# not. Says which on stderr, and exits 2 on a git error.
+force_push_base() {
+  local gone=$1 head=$2 main
+  main=$(git rev-parse --verify --quiet "$MAIN_REF^{commit}")
+  if [ -n "$main" ]; then
+    git merge-base --is-ancestor "$head" "$main"
+    case $? in
+      0) main="" ;;   # HEAD is on main: main lacks nothing
+      1) ;;           # HEAD has commits main lacks
+      *) fail "cannot tell whether HEAD $head is on origin/main" ;;
+    esac
+  fi
+  if [ -n "$main" ]; then
+    echo "ci-scan-new-commits: BASE $gone is not in this clone, as after a force push; scanning the commits on HEAD that origin/main lacks" >&2
+    echo "$main"
+  else
+    echo "ci-scan-new-commits: BASE $gone is not in this clone, as after a force push; scanning every commit reachable from HEAD" >&2
+  fi
+}
+
 # Checks the arguments, points the temporary ref at BASE unless BASE is empty
 # or all zeros, and runs the checker over BASE..HEAD, whose code becomes ours.
 main() {
@@ -49,7 +78,11 @@ main() {
   # and --verify --quiet prints its full sha or nothing.
   head=$(git rev-parse --verify --quiet "$2^{commit}") || fail "HEAD $2 is not a commit git can find here"
   if [[ ! $1 =~ ^0*$ ]]; then   # anything but empty or all zeros is a real BASE
-    base=$(git rev-parse --verify --quiet "$1^{commit}") || fail "BASE $1 is not a commit git can find here"
+    if ! base=$(git rev-parse --verify --quiet "$1^{commit}"); then
+      # A full sha git cannot find is a branch's old head after a force push.
+      [[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "BASE $1 is not a commit git can find here"
+      base=$(force_push_base "$1" "$head") || exit 2
+    fi
   fi
   if [ -n "$base" ]; then
     git update-ref "$BASE_REF" "$base" || fail "cannot point $BASE_REF at $base"

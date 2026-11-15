@@ -26,6 +26,11 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 import pytest
 
+from tests.fake_node import FakeNode
+
+# The test InfluxDB and the checks' test setup live in their own files, to keep this one short.
+pytest_plugins = ["tests.influxdb_setup", "tests.check_helpers"]
+
 INFRA_DIR = Path(__file__).resolve().parents[2] / "infra"
 COMPOSE_FILE = INFRA_DIR / "docker-compose.yml"
 BROKER_PORT = 18886
@@ -63,14 +68,18 @@ class Broker:
     project: str
     root: Path
 
-    def write_server_env(self, path: Path, **changes: str) -> Path:
-        """Writes a .env for the server that logs in to this broker, with the
-        given keys changed, and returns its path."""
+    def write_server_env(self, path: Path, node: FakeNode, **changes: str) -> Path:
+        """Writes a .env for the server that logs in to this broker and checks
+        readings against the fake node's public key, written next to it as
+        node-01.pub, with the given keys changed, and returns its path."""
+        key_file = path.parent / f"{node.node_id}.pub"
+        key_file.write_bytes(node.public_key_pem())
         values = {
             "MQTT_HOST": self.host,
             "MQTT_PORT": str(self.port),
             "MQTT_PASSWORD": self.passwords["server"],
             "MQTT_CA_FILE": str(self.ca_file),
+            "NODE_PUBLIC_KEY_PATH": str(key_file),
         }
         values.update(changes)
         path.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
@@ -133,7 +142,8 @@ def running_broker(root: Path, project: str, port: int):
     )
     broker = Broker("localhost", port, certs / "ca.crt", passwords, project, root)
     try:
-        broker.compose("up", "-d")
+        # Only the broker: the server's tests need nothing else from infra/.
+        broker.compose("up", "-d", "mosquitto")
         broker.wait_until_ready()
         yield broker
     finally:

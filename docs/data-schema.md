@@ -11,7 +11,7 @@ This is the format of every message between the node, the server, and the drone 
 | Drone state | `heimdall/v1/drone/<drone>/state` | drone laptop to server | 0, no | the laptop's key |
 
 - Transport: MQTT 3.1.1 over TLS on port 8883 ([ADR 0002](adr/0002-wifi-mqtt-over-lora-and-ble.md)). No MQTT 5 features are used.
-- Messages from the server to the drone laptop (node state, corrected height, and the ceiling alert, for the TAK map and GJ) come with the drone code as new v1 topics. Until then the ceiling alert is a Grafana rule on `ceiling_margin_m`.
+- Messages from the server to the drone laptop (node state, corrected height, and the ceiling alert, for the TAK map and GJ) come with the drone code as new v1 topics. Until then Grafana raises the ceiling alert from the server's `ceiling_alert` field (see Drone altitude).
 - Every message is signed the same way (see Signing), and the server drops and counts every message that fails a check.
 - The node subscribes only to its own ack topic and acts on nothing else it receives. Arming and re-arming stay on the physical button.
 - There is no status or last-will topic. An unsigned "offline" message proves nothing, and the server's node state shows a silent node as `stale` within 15 s.
@@ -145,7 +145,7 @@ alt_m = (baro_m - b0) - (H(p) - H(p0))
 H(p)  = 44330.8 * (1 - (p / 1013.25) ** 0.190263)    # metres
 ```
 
-`p` is the node's newest accepted pressure. `H(p) - H(p0)` is how far the room's pressure has moved since takeoff, as a height. Near sea level 1 hPa is about 8.3 m, so a slow 1 hPa weather change would move an uncorrected drone height by about 8 m. The node is used only while its state is `ok`; otherwise the server falls back to `h_cm / 100` and marks the value as not corrected. The ceiling height and the alert margin are server settings, not message fields.
+`p` is the node's newest accepted pressure. `H(p) - H(p0)` is how far the room's pressure has moved since takeoff, as a height. Near sea level 1 hPa is about 8.3 m, so a slow 1 hPa weather change would move an uncorrected drone height by about 8 m. The node is used only while its state is `ok`; otherwise the server falls back to `h_cm / 100` and marks the value as not corrected. `ceiling_margin_m = ceiling - alt_m` is the room left above the drone, so `alt_m + ceiling_margin_m` is the ceiling. `ceiling_alert` is true while `ceiling_margin_m` is below the alert margin, 0.5 m. The ceiling height and the alert margin are server settings, not message fields. Only the server compares against the margin, so Grafana and the drone laptop act on `ceiling_alert` and keep no copy of the number.
 
 ## InfluxDB
 
@@ -158,7 +158,7 @@ The bucket keeps at least 30 days. Tags hold only ids and reasons, so the number
 | `node_state` | `node` | `state`, `age_s` (age of the newest accepted reading) | every 5 s |
 | `node_reset` | `node` | `reason` | when the operator reset it |
 | `drone_state` | `drone` | `baro_m`, `h_cm`, `tof_cm`, `bat_pct`, `motor_s` | `ts` |
-| `drone_altitude` | `drone` | `alt_m`, `corrected`, `ceiling_margin_m` | `ts` |
+| `drone_altitude` | `drone` | `alt_m`, `corrected`, `ceiling_margin_m`, `ceiling_alert` | `ts` |
 
 `jws` is the whole signed message, so any stored reading can be checked again later against the node's public key. At 315 bytes every 5 s that is about 5.4 MB a day.
 

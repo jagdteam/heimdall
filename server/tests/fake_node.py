@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
@@ -41,6 +41,13 @@ class FakeNode:
     def public_key(self) -> ec.EllipticCurvePublicKey:
         """The public half of this node's key, for checking its signatures."""
         return self._key.public_key()
+
+    def public_key_pem(self) -> bytes:
+        """The public half of this node's key as a PEM file's contents, as the
+        server reads it from NODE_PUBLIC_KEY_PATH."""
+        return self.public_key.public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
 
     def reading_body(self) -> bytes:
         """Builds the next reading's body as compact JSON, then counts it.
