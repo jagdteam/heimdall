@@ -1,5 +1,6 @@
 import { startFakeTello } from "./fake-tello";
 
+/** Read a port number flag; exit with an error if it is not an integer from 0 to 65535. */
 function flag(name: string): number | undefined {
   const i = process.argv.indexOf(name);
   if (i < 0) return undefined;
@@ -11,6 +12,7 @@ function flag(name: string): number | undefined {
   return n;
 }
 
+/** Read a text flag; exit with an error if its value is missing. */
 function strFlag(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   if (i < 0) return undefined;

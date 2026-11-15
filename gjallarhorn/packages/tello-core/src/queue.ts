@@ -34,6 +34,7 @@ export class CommandQueue {
   private gapUntil = 0;
   private disposed = false;
 
+  /** Listen for replies on the command port and use the given port and minimum gap (or the defaults). */
   constructor(
     private readonly transport: UdpTransport,
     opts: CommandQueueOptions = {},
@@ -122,6 +123,7 @@ export class CommandQueue {
     for (const i of all) i.resolve(CANCELLED);
   }
 
+  /** Send the next waiting command if none is in flight; ordinary commands also wait out the minimum gap. */
   private pump(): void {
     if (this.disposed || this.current) return;
     const item = this.pending[0];
@@ -142,6 +144,7 @@ export class CommandQueue {
     this.dispatch(item);
   }
 
+  /** Mark the item as in flight, start its timeout, and send it; a failed send finishes it as send-failed. */
   private dispatch(item: Item): void {
     this.current = item;
     this.timeoutTimer = setTimeout(() => {
@@ -157,6 +160,7 @@ export class CommandQueue {
     );
   }
 
+  /** Finish the in-flight item with a result, start the gap timer, and send the next command. */
   private finish(item: Item, result: CommandResult): void {
     if (this.current !== item) return;
     this.current = null;
@@ -166,6 +170,7 @@ export class CommandQueue {
     this.pump();
   }
 
+  /** Match a reply to the in-flight command: ok succeeds, error text fails; any other text is the answer to a read query and an error for other commands. Empty text and replies with nothing in flight are dropped. */
   private onDatagram(data: Uint8Array): void {
     const item = this.current;
     if (!item) return; // nothing in flight: drop
@@ -181,6 +186,7 @@ export class CommandQueue {
     else this.finish(item, { ok: false, reason: "error", reply: text });
   }
 
+  /** Stop the timeout timer if it is running. */
   private clearTimeoutTimer(): void {
     if (this.timeoutTimer !== undefined) {
       clearTimeout(this.timeoutTimer);

@@ -28,6 +28,7 @@ export class RcLoop {
   private timer: ReturnType<typeof setInterval> | undefined;
   private errors = 0;
 
+  /** Use the given port and timings, or the defaults from TELLO_DEFAULTS. */
   constructor(
     private readonly transport: UdpTransport,
     opts: RcLoopOptions = {},
@@ -37,11 +38,13 @@ export class RcLoop {
     this.staleInputMs = opts.staleInputMs ?? TELLO_DEFAULTS.rcStaleInputMs;
   }
 
+  /** Store the latest sticks and note when they arrived (older than staleInputMs counts as no input). */
   setSticks(s: Sticks): void {
     this.sticks = { lr: s.lr, fb: s.fb, ud: s.ud, yaw: s.yaw };
     this.lastInputAt = Date.now();
   }
 
+  /** Tell the loop whether the link is lost; while lost it sends neutral. */
   setLinkLost(lost: boolean): void {
     this.linkLost = lost;
   }
@@ -76,6 +79,7 @@ export class RcLoop {
     return this.errors;
   }
 
+  /** One rc frame: neutral when held, link lost, no sticks or input too old; otherwise the stored sticks. */
   private tick(): void {
     const s = this.sticks;
     if (!s || this.held || this.linkLost || Date.now() - this.lastInputAt > this.staleInputMs) {
@@ -85,10 +89,12 @@ export class RcLoop {
     this.sendRc(rc(s.lr, s.fb, s.ud, s.yaw));
   }
 
+  /** Send a neutral rc frame (all zeros). */
   private sendNeutral(): void {
     this.sendRc(rc(0, 0, 0, 0));
   }
 
+  /** Send an rc frame; a failed send is only counted, because rc has no reply and is sent again soon. */
   private sendRc(cmd: ReturnType<typeof rc>): void {
     this.transport.send(this.port, encodeCommand(cmd)).then(
       () => undefined,

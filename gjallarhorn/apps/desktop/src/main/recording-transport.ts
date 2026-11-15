@@ -3,17 +3,20 @@ import type { Recorder } from "./flight-types";
 
 const RC_WINDOW_MS = 1000;
 
+/** Keep only the printable ASCII characters of a datagram. */
 function printable(data: Uint8Array): string {
   let s = "";
   for (const b of data) if (b >= 0x20 && b <= 0x7e) s += String.fromCharCode(b);
   return s;
 }
 
+/** True when the datagram holds any byte outside printable ASCII. */
 function hasOther(data: Uint8Array): boolean {
   for (const b of data) if (b < 0x20 || b > 0x7e) return true;
   return false;
 }
 
+/** Bytes as lowercase hex pairs separated by spaces. */
 function hex(data: Uint8Array): string {
   return Array.from(data, (b) => b.toString(16).padStart(2, "0")).join(" ");
 }
@@ -25,6 +28,7 @@ class RcLogger {
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastRcErrorAt = -Infinity;
 
+  /** Keep the recorder that receives the rc events. */
   constructor(private readonly rec: Recorder) {}
 
   /** Stop the once-per-second timer if it is running. */
@@ -86,6 +90,7 @@ function recordReceived(rec: Recorder, port: number, data: Uint8Array): void {
 export function wrapTransport(inner: UdpTransport, rec: Recorder, commandPort: number): UdpTransport {
   const rc = new RcLogger(rec);
   const wrapped: UdpTransport & { onError?: (h: (e: Error) => void) => () => void } = {
+    /** Record the command (rc frames are counted instead), then forward it; a failed send is logged and re-thrown. */
     send(port, data) {
       const text = decodeReply(data);
       if (text.startsWith("rc ")) rc.note(text);
@@ -99,12 +104,14 @@ export function wrapTransport(inner: UdpTransport, rec: Recorder, commandPort: n
         throw err; // the caller must still see the failure
       });
     },
+    /** Record datagrams that arrive on the command port, then pass every datagram on unchanged. */
     onMessage(port, handler) {
       return inner.onMessage(port, (data) => {
         if (port === commandPort) recordReceived(rec, port, data);
         handler(data);
       });
     },
+    /** Stop the rc timer and close the wrapped transport. */
     close() {
       rc.stop();
       return inner.close();

@@ -26,6 +26,7 @@ function useSpeed() {
   const [maxPct, setMaxPct] = useState(loadMaxPct);
   const maxPctRef = useRef(maxPct);
   maxPctRef.current = maxPct;
+  /** Set the speed limit and save it. */
   const changeSpeed = (n: number) => {
     setMaxPct(n);
     saveMaxPct(n);
@@ -45,6 +46,7 @@ export function useFlightInput(snap: Snapshot, vm: ViewModel): FlightInput {
   const holdSource = useRef<UiSource>("key");
   const chosenPad: ChosenPad = useRef(null);
   const { maxPct, maxPctRef, changeSpeed, changeSpeedRef } = useSpeed();
+  /** Land with the current view model deciding between Land and Land again. */
   const landNow = (source: UiSource) => landWith(vmRef.current.landIsRetry, source);
   const holds = useHoldButtons(vmRef, holdSource, chosenPad);
   const deps = useFlightKeys(vm, vmRef, holdSource, holds, landNow);

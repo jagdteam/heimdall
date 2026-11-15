@@ -6,6 +6,7 @@ import type { WifiStatus } from "./wifi-types";
 /** Current local time as HH:MM:SS for the log. */
 function clock(): string {
   const d = new Date();
+  /** Two-digit zero padding for the clock parts. */
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }

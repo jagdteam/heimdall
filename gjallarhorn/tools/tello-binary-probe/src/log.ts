@@ -13,6 +13,7 @@ export interface LogRecord {
   payload: Uint8Array; // after XOR
 }
 
+/** Split a log data payload into records, each with its XOR-decoded payload; stops at the first malformed record. */
 export function decodeLogData(data: Uint8Array): LogRecord[] {
   const out: LogRecord[] = [];
   let pos = 1;
@@ -74,6 +75,7 @@ export interface Mvo {
   uncertainty: number;
 }
 
+/** Decode an MVO (downward vision) record of at least 24 bytes; undefined when it is too short. */
 export function decodeMvo(p: Uint8Array): Mvo | undefined {
   if (p.length < 24) return undefined;
   const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
@@ -98,9 +100,11 @@ export interface Imu {
   temperature: number; // int16 / 100
 }
 
+/** Decode an IMU record of at least 108 bytes; undefined when it is too short. */
 export function decodeImu(p: Uint8Array): Imu | undefined {
   if (p.length < 108) return undefined;
   const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+  /** Read three little-endian floats starting at offset o. */
   const f3 = (o: number): [number, number, number] => [
     dv.getFloat32(o, true),
     dv.getFloat32(o + 4, true),

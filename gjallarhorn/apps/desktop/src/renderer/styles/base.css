@@ -1,3 +1,4 @@
+/* Base: colors, page reset, app frame, banners, top bar and body grid. */
 :root {
   color-scheme: dark;
   --bg: #12151a;

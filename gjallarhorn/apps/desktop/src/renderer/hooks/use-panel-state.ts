@@ -15,6 +15,7 @@ export function useWifiJoin(): WifiJoinState {
   const [scan, setScan] = useState<ScanResult | "scanning" | null>(null);
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
 
+  /** Start a scan for Tello Wi-Fi networks and show the result. */
   const findWifi = () => {
     ui("find-wifi", "button");
     setScan("scanning");
@@ -28,6 +29,7 @@ export function useWifiJoin(): WifiJoinState {
       });
   };
 
+  /** Join the chosen Tello network and show the result message. */
   const joinWifi = (ssid: string) => {
     ui("join-wifi", "button");
     setJoinMsg(`Joining ${ssid}…`);
@@ -54,6 +56,7 @@ export interface ProbeState {
 export function useProbe(): ProbeState {
   const [probing, setProbing] = useState(false);
   const [probeOut, setProbeOut] = useState<ProbeState["probeOut"]>(null);
+  /** Run the ground-only probe and show its output. */
   const runProbe = () => {
     ui("probe", "button");
     setProbing(true);
@@ -88,6 +91,7 @@ export function useFlightReport(logPath: string | null): FlightReportState {
       .catch((err: unknown) => console.error("hasLogs failed", err));
   }, [logPath]);
 
+  /** Open the newest flight report and show a message if that fails. */
   const openReport = () => {
     setReportMsg(null);
     window.gjallarhorn

@@ -11,6 +11,7 @@ function makeTable8(poly: number): Uint8Array {
   return t;
 }
 
+/** Build the 256-entry table for a reflected 16-bit CRC with the given polynomial. */
 function makeTable16(poly: number): Uint16Array {
   const t = new Uint16Array(256);
   for (let i = 0; i < 256; i++) {
@@ -34,12 +35,14 @@ SPEC16.forEach((v, i) => {
   if (T16[i] !== v) throw new Error(`crc16 table entry ${i} mismatch`);
 });
 
+/** CRC-8 of the bytes (start value 0x77), used for the packet header. */
 export function crc8(data: Uint8Array): number {
   let crc = 0x77;
   for (const b of data) crc = T8[(crc ^ b) & 0xff]!;
   return crc;
 }
 
+/** CRC-16 of the bytes (start value 0x3692), used for the whole packet. */
 export function crc16(data: Uint8Array): number {
   let crc = 0x3692;
   for (const b of data) crc = (T16[(crc ^ b) & 0xff]! ^ (crc >>> 8)) & 0xffff;

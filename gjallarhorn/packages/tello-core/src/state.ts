@@ -48,6 +48,7 @@ export function parseState(data: Uint8Array | string): TelloState {
   return state;
 }
 
+/** Keep only printable ASCII from a string by turning it into bytes (chars above 0xFF become 0) and decoding. */
 function filterAscii(s: string): string {
   const bytes = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i) > 0xff ? 0 : s.charCodeAt(i);

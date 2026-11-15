@@ -1,3 +1,4 @@
+/* Flash animation, amber and waiting notes, and the height gauge. */
 .flash {
   animation: flash 0.9s ease-out;
 }

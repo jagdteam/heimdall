@@ -1,3 +1,4 @@
+/* Controls and the shared button styles (accent, danger, hold buttons). */
 .controls {
   display: flex;
   flex-direction: column;

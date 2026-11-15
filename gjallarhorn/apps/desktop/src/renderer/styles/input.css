@@ -1,3 +1,4 @@
+/* Connect row, link buttons and the input panel (sticks, lights, triggers, mapping table). */
 .connect-wrap {
   flex: 1;
   display: flex;

@@ -20,6 +20,7 @@ export interface NodeUdpOptions {
 
 type Handler = (data: Uint8Array) => void;
 
+/** UDP transport for Node: one command socket plus listeners for state and video, delivering only datagrams from the drone's IP. */
 export class NodeUdpTransport implements UdpTransport {
   private readonly droneIp: string;
   private readonly commandPort: number;
@@ -51,6 +52,7 @@ export class NodeUdpTransport implements UdpTransport {
     return this.cmdSocket.address().port;
   }
 
+  /** Send bytes from the command socket to the drone; rejects when the transport is closed or the send fails. */
   send(port: number, data: Uint8Array): Promise<void> {
     if (this.closed) return Promise.reject(new Error("transport closed"));
     return new Promise((resolve, reject) => {
@@ -58,6 +60,7 @@ export class NodeUdpTransport implements UdpTransport {
     });
   }
 
+  /** Subscribe to datagrams for the command, state or video port (any other port throws); the state and video sockets are opened on first use. */
   onMessage(port: number, handler: Handler): () => void {
     if (port !== this.commandPort && port !== this.statePort && port !== this.videoPort) {
       throw new RangeError(`unsupported port ${port}`);
@@ -75,6 +78,7 @@ export class NodeUdpTransport implements UdpTransport {
     };
   }
 
+  /** Subscribe to socket errors; returns the function that unsubscribes. */
   onError(handler: (err: Error) => void): () => void {
     this.errorHandlers.add(handler);
     return () => {
@@ -82,6 +86,7 @@ export class NodeUdpTransport implements UdpTransport {
     };
   }
 
+  /** Close every socket once; repeated calls return the same promise. */
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closed = true;
@@ -105,6 +110,7 @@ export class NodeUdpTransport implements UdpTransport {
     return this.closePromise;
   }
 
+  /** Open and bind a listener socket for a port; on an error it is closed and the error reported. The video socket gets a bigger receive buffer. */
   private openListener(port: number): void {
     const sock = dgram.createSocket("udp4");
     this.extraSockets.set(port, sock);
@@ -129,6 +135,7 @@ export class NodeUdpTransport implements UdpTransport {
     });
   }
 
+  /** Hand a datagram to the handlers of a port, but only if it came from the drone's IP. */
   private deliver(port: number, msg: Buffer, rinfo: dgram.RemoteInfo): void {
     if (rinfo.address !== this.droneIp) return;
     const set = this.handlers.get(port);
@@ -137,14 +144,17 @@ export class NodeUdpTransport implements UdpTransport {
     for (const h of [...set]) h(data);
   }
 
+  /** Tell every error handler about an error. */
   private reportError(err: Error): void {
     for (const h of [...this.errorHandlers]) h(err);
   }
 }
 
+/** Bind the command socket first, then build the transport around it. */
 export async function createNodeUdpTransport(opts: NodeUdpOptions = {}): Promise<NodeUdpTransport> {
   const sock = dgram.createSocket("udp4");
   await new Promise<void>((resolve, reject) => {
+    /** On a bind error, close the socket and reject. */
     const onErr = (err: Error) => {
       try {
         sock.close();

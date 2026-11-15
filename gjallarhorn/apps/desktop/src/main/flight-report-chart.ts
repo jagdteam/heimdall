@@ -105,7 +105,9 @@ export function chart(
     .join(" ")}</h3>`;
   if (all.length === 0) return `<section class="chart">${head}<p class="muted">no data</p></section>`;
   const [y0, y1] = fixedY ?? niceRange(Math.min(...all.map((p) => p.y)), Math.max(...all.map((p) => p.y)));
+  /** Map a time in seconds to an x position on the chart. */
   const xs = (x: number) => PAD.l + (maxX > 0 ? (x / maxX) * (W - PAD.l - PAD.r) : 0);
+  /** Map a value to a y position on the chart (larger values are higher up). */
   const ys = (y: number) => H - PAD.b - ((y - y0) / (y1 - y0)) * (H - PAD.t - PAD.b);
   const parts = [...gridParts(y0, y1, ys), ...timeLabels(maxX, xs), ...markerParts(markers, maxX, xs)];
   for (const s of series) {

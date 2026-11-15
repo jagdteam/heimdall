@@ -150,6 +150,7 @@ class FakeDrone implements FakeTello {
       return;
     }
     const busy = this.pending !== undefined;
+    /** Reply to the sender of this datagram. */
     const answer = (t: string) => this.reply(t, port, address);
     if (text === "command") {
       if (busy) return answer("error");

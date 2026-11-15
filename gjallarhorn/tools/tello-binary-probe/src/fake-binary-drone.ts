@@ -71,6 +71,7 @@ class FakeBinaryDroneImpl implements FakeBinaryDrone {
   private tick = 1000;
   private moves = 0;
 
+  /** Keep the options and the log-header ack type that counts as correct; listen for datagrams. */
   constructor(
     private readonly opts: FakeBinaryDroneOptions,
     private readonly expectedAckType: number,

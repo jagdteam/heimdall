@@ -8,6 +8,7 @@ const TELLO_RE = /^TELLO-[A-Za-z0-9]+$/;
 export type { JoinResult, ScanResult, WifiStatus } from "./wifi-types";
 import type { JoinResult, ScanResult, WifiStatus } from "./wifi-types";
 
+/** True when the network name looks like a Tello access point (TELLO-xxxxxx). */
 export function isTelloSsid(s: string): boolean {
   return TELLO_RE.test(s);
 }
@@ -23,6 +24,7 @@ function keyValues(output: string): Array<[string, string]> {
   return out;
 }
 
+/** Read the connection state, network name and signal strength from the output of netsh wlan show interfaces. */
 export function parseCurrentWifi(output: string): {
   connected: boolean;
   ssid: string | null;
@@ -44,6 +46,7 @@ export function parseCurrentWifi(output: string): {
   return { connected: true, ssid, signalPct };
 }
 
+/** List the Tello network names found in the output of netsh wlan show networks, without repeats. */
 export function parseTelloNetworks(output: string): string[] {
   const found: string[] = [];
   for (const line of output.split(/\r?\n/)) {
@@ -54,10 +57,12 @@ export function parseTelloNetworks(output: string): string[] {
   return found;
 }
 
+/** True when netsh output says the scan needs Windows Location services. */
 export function needsLocationPermission(output: string): boolean {
   return /location/i.test(output);
 }
 
+/** Build the Windows Wi-Fi profile XML for joining an open Tello network; refuses names that are not Tello networks. */
 export function telloProfileXml(ssid: string): string {
   if (!isTelloSsid(ssid)) throw new Error(`Not a Tello SSID: ${ssid}`);
   return `<?xml version="1.0"?>
@@ -92,6 +97,7 @@ interface Run {
   out: string;
 }
 
+/** Run a netsh command (hidden window, 15 s limit) and return whether it succeeded plus its combined output. */
 function netsh(args: string[]): Promise<Run> {
   return new Promise((resolve) => {
     execFile("netsh", args, { windowsHide: true, timeout: 15000 }, (err, stdout, stderr) => {
@@ -100,6 +106,7 @@ function netsh(args: string[]): Promise<Run> {
   });
 }
 
+/** The current Wi-Fi status; only supported on Windows. */
 export async function getCurrentWifi(): Promise<WifiStatus> {
   if (!isWindows) return { supported: false, connected: false, ssid: null, onTello: false, signalPct: null };
   const r = await netsh(["wlan", "show", "interfaces"]);
@@ -107,6 +114,7 @@ export async function getCurrentWifi(): Promise<WifiStatus> {
   return { supported: true, ...cur, onTello: cur.ssid !== null && isTelloSsid(cur.ssid) };
 }
 
+/** Scan for Tello networks; only supported on Windows. */
 export async function scanTelloNetworks(): Promise<ScanResult> {
   if (!isWindows) return { ok: false, reason: "unsupported" };
   const r = await netsh(["wlan", "show", "networks"]);
@@ -115,6 +123,7 @@ export async function scanTelloNetworks(): Promise<ScanResult> {
   return { ok: true, networks: parseTelloNetworks(r.out) };
 }
 
+/** Add a Wi-Fi profile for the Tello network and connect to it; only supported on Windows. */
 export async function joinTello(ssid: string): Promise<JoinResult> {
   if (!isWindows) return { ok: false, message: "unsupported" };
   if (!isTelloSsid(ssid)) return { ok: false, message: "Not a Tello network" };

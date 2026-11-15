@@ -23,10 +23,12 @@ export function onKeyDown(
   }
 }
 
+/** Releasing Esc ends the emergency hold. */
 export function onKeyUp(e: { code: string }, d: InputDeps): void {
   if (e.code === "Escape") d.hold.end();
 }
 
+/** Losing window focus ends the emergency hold. */
 export function onBlur(d: InputDeps): void {
   d.hold.end();
 }

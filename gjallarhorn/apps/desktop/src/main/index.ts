@@ -67,6 +67,7 @@ function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknow
   });
 }
 
+/** Create the app window with a sandboxed renderer, block popups and outside navigation, ask to land before closing while airborne, and load the UI. */
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1000,
@@ -142,6 +143,7 @@ handle("gj:joinWifi", (_e, ssid) =>
     : { ok: false, message: "Not a Tello network" },
 );
 
+/** Read the current Wi-Fi status once and hand it to the controller. */
 const pollWifi = (): void => {
   void getCurrentWifi().then((w) => controller.setWifi(w));
 };

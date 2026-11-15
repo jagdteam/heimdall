@@ -15,6 +15,7 @@ export function gateSticks(s: Sticks, active: boolean): Sticks {
   return active ? s : { ...NEUTRAL };
 }
 
+/** The unfocused-window banner shows only while the drone may be airborne and the window is not active. */
 export function showUnfocusedBanner(mayBeAirborne: boolean, active: boolean): boolean {
   return mayBeAirborne && !active;
 }

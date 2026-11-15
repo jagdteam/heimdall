@@ -14,6 +14,7 @@ export class KeyframeGate {
     return this.isOpen;
   }
 
+  /** Remember SPS and PPS; open at the first keyframe once both are known (adding remembered ones in front if the unit lacks them), and pass everything on after that. Returns null while closed. */
   push(au: AccessUnit): AccessUnit | null {
     if (this.isOpen) return au;
     let hasSps = false;

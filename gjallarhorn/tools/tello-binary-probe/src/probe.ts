@@ -24,6 +24,7 @@ const STICK_TYPE = 0x60;
 /** A log file name under ../logs that carries the current local date and time. */
 function defaultLogFile(): string {
   const d = new Date();
+  /** Two-digit zero padding for the date parts. */
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   const here = path.dirname(fileURLToPath(import.meta.url));

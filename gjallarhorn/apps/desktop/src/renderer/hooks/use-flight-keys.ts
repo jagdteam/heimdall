@@ -35,6 +35,7 @@ function useKeyListeners(
   const resetBtn = holds.reset.btn;
   const groundBtn = holds.ground.btn;
   useEffect(() => {
+    /** Esc starts the emergency hold (and logs it); every key also goes to the shared key handler. */
     const kd = (e: KeyboardEvent) => {
       if (e.code === "Escape" && !e.repeat && vmRef.current.emergencyEnabled && !hold.holding) {
         holdSource.current = "key";
@@ -42,6 +43,7 @@ function useKeyListeners(
       }
       onKeyDown(e, deps);
     };
+    /** Key release goes to the shared key handler. */
     const ku = (e: KeyboardEvent) => onKeyUp(e, deps);
     /** Window lost focus or went hidden: every hold ends. */
     const bl = () => {
@@ -51,6 +53,7 @@ function useKeyListeners(
       resetBtn.end();
       groundBtn.end();
     };
+    /** A hidden window ends every hold, like losing focus. */
     const vis = () => {
       if (document.hidden) bl();
     };

@@ -30,9 +30,11 @@ export type UiAction = (typeof UI_ACTIONS)[number];
 export const UI_SOURCES = ["button", "key", "pointer", "window", "app", "gamepad"] as const;
 export type UiSource = (typeof UI_SOURCES)[number];
 
+/** True when v is one of the known pilot action names. */
 export function isUiAction(v: unknown): v is UiAction {
   return typeof v === "string" && (UI_ACTIONS as readonly string[]).includes(v);
 }
+/** True when v is one of the known ways the pilot started an action. */
 export function isUiSource(v: unknown): v is UiSource {
   return typeof v === "string" && (UI_SOURCES as readonly string[]).includes(v);
 }

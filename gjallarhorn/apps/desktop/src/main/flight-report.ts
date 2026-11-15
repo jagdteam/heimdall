@@ -55,6 +55,7 @@ function buildCharts(events: FlightEvent[], markers: Marker[], maxX: number): st
     }
     return out;
   };
+  /** Build a getter that reads one numeric field from a state event. */
   const key = (k: string) => (e: Ev<"state">) => num(e, k);
   const wifiPts: Pt[] = [];
   for (const e of events) if (e.type === "wifi" && e.signalPct !== null) wifiPts.push({ x: e.ms / 1000, y: e.signalPct });

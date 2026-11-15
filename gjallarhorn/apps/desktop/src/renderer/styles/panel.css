@@ -1,3 +1,4 @@
+/* Stage panel: phase label and tones, readouts, link dot and the log list. */
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
