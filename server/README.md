@@ -30,7 +30,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `MQTT_PORT` | `8883` |
 | `MQTT_PASSWORD` | The same value the broker's machine has in its `.env`: letters and digits only |
 | `MQTT_CA_FILE` | `infra/certs/ca.crt`, copied from the broker's machine when it is another one |
-| `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node |
+| `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node; until then, see Try it without the node |
 | `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
 The server also needs the InfluxDB keys, refused the same way. The `reset-node` command below needs only these:
@@ -74,6 +74,24 @@ server: WARNING dropped a message from node-01: bad_signature (the signature doe
 A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the server started), `unarmed`, `ok`. It stores each one as a `node_state` point, with `age_s`, the age of the node's newest reading, left out before its first since the server started, and logs each node's first state and every change, such as `server: INFO node-01 state: ok`. If InfluxDB cannot take a state, that is logged and the next one goes 5 s later. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
 
 Readings that arrive while the server is stopped are kept by the broker and checked when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
+
+## Try it without the node
+
+Until the node's key is exported from its chip in step 4, the server has no key to start with, and a fresh clone has no server private key either (Make the server's key). The stand-in node, `tests/stand_in_node.py`, sends signed readings as `node-01` instead, so the broker, the server, InfluxDB, and Grafana can be tried end to end with no hardware. It reads `MQTT_HOST`, `MQTT_PORT`, `MQTT_CA_FILE`, and `MQTT_NODE_01_PASSWORD` from the same `.env`.
+
+1. Start the broker and InfluxDB (`infra/README.md`), then from this folder:
+
+   ```
+   .venv/bin/python -m tests.stand_in_node
+   ```
+
+   It saves a throwaway node public key and a throwaway server private key in a new temporary folder and prints the command that starts the server with them: `NODE_PUBLIC_KEY_PATH=<node key> SERVER_PRIVATE_KEY_PATH=<server key> .venv/bin/python -m heimdall_server`. A variable set on the command line wins over `.env`, so `.env` stays as it is, and `keys/server.pub` is never touched. The server key is a throwaway even where the real one exists, so the real node refuses the acks it signs and a stand-in run can never light its green LED.
+
+2. Run that command in a second terminal, in this folder. Once the server logs `subscribed to heimdall/v1/node/+/reading`, press Enter in the first.
+
+3. The stand-in sends three readings 5 s apart, the last one again, and a copy of the first with its pressure changed, and prints what the server should do with each. The server prints the three as `accepted`, drops the resend as `duplicate` and the changed copy as `bad_signature`, and stores all five outcomes in InfluxDB, where Grafana shows them.
+
+The keys work only for that run: the stand-in makes new ones each time, so start the server again with the new keys on each run. Its readings are stored as `node-01`'s, and its boot number is the time it started in seconds, higher than any real boot. So before the real node sends to the same InfluxDB, record a reset (Reset a node after a flash erase, below) with `--reason "stand-in run"`, or the server drops the node's readings as `replay`.
 
 ## How readings are stored (step 5)
 
@@ -141,6 +159,8 @@ The server signs every ack with its own P-256 key, so nobody else with a broker 
 
 It writes the private key to `SERVER_PRIVATE_KEY_PATH`, readable by this user only, and the public key to `keys/server.pub` at the repo root. Commit `keys/server.pub`: the node's firmware is built with it. Never commit or copy the private key anywhere but a backup only you can open (git ignores `*.pem`, and the hooks refuse a private key). The command never replaces a key that is there: a new key would need new firmware on every node, so it refuses and changes nothing. If the private key is ever lost or leaks, delete both files, run the command again, commit the new `keys/server.pub`, and rebuild the node firmware with it.
 
+On any other machine, such as a fresh clone, `keys/server.pub` is already there, so the command refuses, and the server refuses to start without the private key. To run the real server there, copy the private key from the server's machine to `SERVER_PRIVATE_KEY_PATH` (never through git). To try the server, use the stand-in node instead, which makes a throwaway key (Try it without the node).
+
 ## Reset a node after a flash erase
 
 Erasing the node's flash starts its boot counter over at 1, and the server would drop every reading after that as a replay of an older one. So before the node comes back, record the reset (`docs/data-schema.md`, Server checks): from then on the server counts only readings taken after it, and drops any reading taken before it, so nothing from before the erase can be replayed. The history stays in InfluxDB.
@@ -165,4 +185,4 @@ Erasing the node's flash starts its boot counter over at 1, and the server would
 .venv/bin/ruff format --check .
 ```
 
-`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test.
+`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test; `tests/stand_in_node.py` uses it to send readings by hand (Try it without the node).

@@ -86,3 +86,21 @@ def make_server_key(private_path: Path, public_path: Path) -> None:
     with os.fdopen(descriptor, "wb") as private_file:
         private_file.write(private_pem)
     public_path.write_bytes(public_pem)
+
+
+def server_public_path(env_file: Path) -> Path:
+    """The server's committed public key: keys/server.pub next to the env file."""
+    return env_file.resolve().parent / "keys" / "server.pub"
+
+
+def missing_key_help(public_path: Path) -> str:
+    """What to do with no private key. Once keys/server.pub is committed, the
+    real key lives on the server's machine and make-server-key refuses, so a
+    fresh clone copies it from there or tries the server with a throwaway key."""
+    if not public_path.exists():
+        return "make one with python -m heimdall_server make-server-key (server/README.md)"
+    return (
+        f"{public_path} is already there, so the key was made on the server's machine: "
+        "copy it from there, never through git, or to try the server, run the stand-in "
+        "node, python -m tests.stand_in_node, which makes a throwaway key (server/README.md)"
+    )

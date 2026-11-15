@@ -34,7 +34,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m heimdall_server",
         usage="%(prog)s [-h] [--env-file ENV_FILE] [COMMAND ...]",
-        description="Receive the heimdall node's readings from the MQTT broker and print them.",
+        description=(
+            "Receive the heimdall node's readings from the MQTT broker, check them, "
+            "store them in InfluxDB, and print each accepted one."
+        ),
     )
     parser.add_argument(
         "--env-file",

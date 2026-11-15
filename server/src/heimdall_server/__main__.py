@@ -29,7 +29,13 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from heimdall_server.acks import AckSigner, load_server_key, make_server_key
+from heimdall_server.acks import (
+    AckSigner,
+    load_server_key,
+    make_server_key,
+    missing_key_help,
+    server_public_path,
+)
 from heimdall_server.checks import NodeKeys, ReadingChecker
 from heimdall_server.cli import parse_args
 from heimdall_server.handling import AckedReadings, NodeStates
@@ -76,12 +82,13 @@ def load_settings(env_file: Path) -> Settings:
     if not settings.node_key_file.is_file():
         raise SettingsError(
             f"NODE_PUBLIC_KEY_PATH: no node public key at {settings.node_key_file}; the node's "
-            "key is exported from its chip in step 4 as keys/node-01.pub"
+            "key is exported from its chip in step 4 as keys/node-01.pub; to try the server "
+            "before then, run the stand-in node, python -m tests.stand_in_node (server/README.md)"
         )
     if not settings.server_key_file.is_file():
         raise SettingsError(
             f"SERVER_PRIVATE_KEY_PATH: no server private key at {settings.server_key_file}; "
-            "make one with python -m heimdall_server make-server-key (server/README.md)"
+            + missing_key_help(server_public_path(env_file))
         )
     return settings
 
@@ -134,11 +141,14 @@ def make_key(env_file: Path) -> int:
     except SettingsError as error:
         log.error("%s", error)
         return 1
-    public_path = env_file.resolve().parent / "keys" / "server.pub"
+    public_path = server_public_path(env_file)
     try:
         make_server_key(private_path, public_path)
     except FileExistsError as error:
-        log.error("%s", error)
+        refused = str(error)
+        if not private_path.exists():
+            refused = f"no server private key at {private_path}; {missing_key_help(public_path)}"
+        log.error("%s", refused)
         return 1
     print(f"private key: {private_path} (keep it on this machine; never commit it)")
     print(f"public key: {public_path} (commit it; the node firmware needs it)")
