@@ -1,7 +1,5 @@
-// The MPU-6050 on the node: how far the board is tilted.
+// The MPU-6050 on the node: which way gravity points.
 #include "tilt_sensor.h"
-
-#include <tilt_math.h>
 
 TiltSensor::TiltSensor(TwoWire& bus) : bus_(bus) {}
 
@@ -15,11 +13,13 @@ bool TiltSensor::begin() {
   return true;
 }
 
-float TiltSensor::readTiltDegrees() {
+bool TiltSensor::readAcceleration(float& x, float& y, float& z) {
   sensors_event_t accel;
   sensors_event_t gyro;
   sensors_event_t temperature;
   mpu_.getEvent(&accel, &gyro, &temperature);  // the library fills all three at once
-  return tiltFromVerticalDegrees(accel.acceleration.x, accel.acceleration.y,
-                                 accel.acceleration.z);
+  x = accel.acceleration.x;
+  y = accel.acceleration.y;
+  z = accel.acceleration.z;
+  return x != 0.0f || y != 0.0f || z != 0.0f;
 }

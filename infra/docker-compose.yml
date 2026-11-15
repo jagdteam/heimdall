@@ -112,6 +112,7 @@ services:
       # folder is mounted on its own, so the image's other, empty ones stay.
       - ../dashboard/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ../dashboard/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../dashboard/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
       - ../dashboard:/etc/grafana/dashboards:ro
       # Grafana's own database: the admin login and its settings.
       - grafana-data:/var/lib/grafana

@@ -75,7 +75,8 @@ def load_settings(env_file: Path) -> Settings:
     if not settings.node_key_file.is_file():
         raise SettingsError(
             f"NODE_PUBLIC_KEY_PATH: no node public key at {settings.node_key_file}; the node's "
-            "key is exported from its chip in step 4 as keys/node-01.pub"
+            "key is exported from its chip in step 4 as keys/node-01.pub; to try the server "
+            "before then, run the stand-in node, python -m tests.stand_in_node (server/README.md)"
         )
     if not settings.server_key_file.is_file():
         raise SettingsError(
