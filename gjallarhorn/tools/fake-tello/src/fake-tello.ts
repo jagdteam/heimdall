@@ -1,293 +1,266 @@
 import dgram from "node:dgram";
 import { readFileSync } from "node:fs";
+import type { FakeTello, FakeTelloOptions } from "./fake-tello-types";
+import { VideoStreamer, splitFrames } from "./fake-tello-video";
 
-export interface FakeTelloOptions {
-  /** Default "127.0.0.1". */
-  host?: string;
-  /** Default 8889; 0 = any free port. */
-  commandPort?: number;
-  /** Client port state is sent to; default 8890. */
-  stateSendPort?: number;
-  /** Default 100. */
-  stateIntervalMs?: number;
-  /** Default 1500. */
-  takeoffDelayMs?: number;
-  /** Default 1500. */
-  landDelayMs?: number;
-  /** Default 500. */
-  moveDelayMs?: number;
-  /**
-   * Default true: behave like the real Tello during a takeoff. Every command except emergency
-   * (and rc) gets no reply and a land is dropped; if any command arrived during the takeoff, its
-   * "ok" is never sent either. false: a busy drone answers "error" instead.
-   */
-  realBusy?: boolean;
-  /**
-   * Default false, like the latest real observation: "emergency" stops the motors and the drone
-   * sends NO reply. true: reply "ok" (seen on 2026-11-05).
-   */
-  emergencyReply?: boolean;
-  /** Default true. false: land completes (motors stop) but the drone sends no "ok", as seen on the real drone. */
-  landReply?: boolean;
-  /** Raw H.264 Annex-B file replayed (looped) after "streamon". No video if unset. */
-  videoFile?: string;
-  /** Client port video datagrams go to; default 11111. */
-  videoSendPort?: number;
-  /** Access units sent per second; default 30. */
-  videoFps?: number;
-}
+export type { FakeTello, FakeTelloOptions } from "./fake-tello-types";
 
-export interface FakeTello {
-  /** Actual bound command port. */
-  readonly port: number;
-  /** Every non-rc command text, in order. */
-  readonly received: string[];
-  readonly rcCount: number;
-  readonly flying: boolean;
-  /** false = stop sending state (simulates link loss). */
-  setStateEnabled(on: boolean): void;
-  /** Test hook: the drone hits something. Motors stop, tof reads 10, h goes nonsense, nothing pending is answered. */
-  crash(): void;
-  /** Motor-on seconds, as in the state `time` field. */
-  readonly motorSeconds: number;
-  close(): Promise<void>;
-}
-
+/** The text commands that move the drone and need it to be flying. */
 const MOVE = /^(up|down|left|right|forward|back|cw|ccw|flip)\s+\S+$/;
 
-const VIDEO_DATAGRAM = 1460;
-
-/**
- * Split an Annex-B stream into frame-sized segments (one tick each). A segment
- * starts at an AUD, at SPS/PPS/SEI after a slice, or at a slice whose
- * first_mb_in_slice is 0 (top bit of the byte after the NAL header) once the
- * current segment already holds a slice. Local scanner; no tello-core import.
- */
-function splitFrames(data: Uint8Array): Uint8Array[] {
-  const starts: number[] = [];
-  for (let i = 0; i + 3 < data.length; i++) {
-    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) starts.push(i);
-  }
-  const frames: Uint8Array[] = [];
-  let segStart = starts[0] ?? 0;
-  let hasSlice = false;
-  for (const at of starts) {
-    const t = (data[at + 3] ?? 0) & 0x1f;
-    const slice = t === 1 || t === 5;
-    const newFrame =
-      hasSlice &&
-      (t === 9 || t === 6 || t === 7 || t === 8 || (slice && ((data[at + 4] ?? 0) & 0x80) !== 0));
-    if (newFrame) {
-      // Include a leading zero byte of a 4-byte start code in the next segment.
-      const cut = at > 0 && data[at - 1] === 0 ? at - 1 : at;
-      frames.push(data.subarray(segStart, cut));
-      segStart = cut;
-      hasSlice = false;
-    }
-    if (slice) hasSlice = true;
-  }
-  if (segStart < data.length) frames.push(data.subarray(segStart));
-  return frames;
+/** The options with every default filled in. */
+interface Config {
+  host: string;
+  stateSendPort: number;
+  stateIntervalMs: number;
+  takeoffDelayMs: number;
+  landDelayMs: number;
+  moveDelayMs: number;
+  realBusy: boolean;
+  emergencyReply: boolean;
+  landReply: boolean;
 }
 
-export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeTello> {
-  const host = opts.host ?? "127.0.0.1";
-  const stateSendPort = opts.stateSendPort ?? 8890;
-  const stateIntervalMs = opts.stateIntervalMs ?? 100;
-  const takeoffDelayMs = opts.takeoffDelayMs ?? 1500;
-  const landDelayMs = opts.landDelayMs ?? 1500;
-  const moveDelayMs = opts.moveDelayMs ?? 500;
-  const realBusy = opts.realBusy ?? true;
-  const emergencyReply = opts.emergencyReply ?? false;
-  const landReply = opts.landReply ?? true;
-  const videoSendPort = opts.videoSendPort ?? 11111;
-  const videoFps = opts.videoFps ?? 30;
-  const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
+/** Fill in the default for every option the caller left out. */
+function resolveConfig(opts: FakeTelloOptions): Config {
+  return {
+    host: opts.host ?? "127.0.0.1",
+    stateSendPort: opts.stateSendPort ?? 8890,
+    stateIntervalMs: opts.stateIntervalMs ?? 100,
+    takeoffDelayMs: opts.takeoffDelayMs ?? 1500,
+    landDelayMs: opts.landDelayMs ?? 1500,
+    moveDelayMs: opts.moveDelayMs ?? 500,
+    realBusy: opts.realBusy ?? true,
+    emergencyReply: opts.emergencyReply ?? false,
+    landReply: opts.landReply ?? true,
+  };
+}
 
+/** Counts how long the motors have run (the state `time` field), in whole seconds. */
+class MotorClock {
+  /** Motors run from takeoff start until land, emergency or crash. */
+  private since: number | null = null;
+  private doneMs = 0;
+
+  /** The motors start running (no effect if they already are). */
+  on(): void {
+    if (this.since === null) this.since = Date.now();
+  }
+
+  /** The motors stop; the time they ran is added to the total. */
+  off(): void {
+    if (this.since !== null) this.doneMs += Date.now() - this.since;
+    this.since = null;
+  }
+
+  /** Whole seconds the motors have run so far. */
+  seconds(): number {
+    return Math.floor((this.doneMs + (this.since === null ? 0 : Date.now() - this.since)) / 1000);
+  }
+}
+
+/** The fake drone itself: answers commands like a Tello (including its quirks) and sends state packets. */
+class FakeDrone implements FakeTello {
+  readonly received: string[] = [];
+  rcCount = 0;
+  flying = false;
+  private sdk = false;
+  private stateEnabled = true;
+  private takeoffActive = false;
+  /** A command arrived during the running takeoff, so its "ok" is dropped. */
+  private takeoffSpoiled = false;
+  private closed = false;
+  private crashed = false;
+  private readonly motors = new MotorClock();
+  private pending: ReturnType<typeof setTimeout> | undefined;
+  private stateTimer: ReturnType<typeof setInterval> | undefined;
+  private stateAddress: string;
+  private readonly video: VideoStreamer;
+
+  /** The socket is already bound; the drone wires itself to it. */
+  constructor(
+    private readonly sock: dgram.Socket,
+    private readonly cfg: Config,
+    videoFrames: Uint8Array[],
+    videoSendPort: number,
+    videoFps: number,
+  ) {
+    this.stateAddress = cfg.host;
+    this.video = new VideoStreamer(sock, videoFrames, videoSendPort, videoFps, () => this.closed);
+    sock.on("message", (msg, rinfo) => this.onMessage(msg, rinfo));
+  }
+
+  /** The command port the socket is actually bound to. */
+  get port(): number {
+    return this.sock.address().port;
+  }
+
+  /** Motor-on seconds, as in the state `time` field. */
+  get motorSeconds(): number {
+    return this.motors.seconds();
+  }
+
+  /** Send a text reply, unless the drone is closed. */
+  private reply(text: string, port: number, address: string): void {
+    if (this.closed) return;
+    this.sock.send(text, port, address);
+  }
+
+  /** One state packet in the real drone's key:value format; height and tof follow flying and crashed. */
+  private stateText(): string {
+    const h = this.flying ? 80 : this.crashed ? -90 : 0;
+    const tof = this.flying ? 90 : 10;
+    return `pitch:0;roll:0;yaw:0;vgx:0;vgy:0;vgz:0;templ:83;temph:85;tof:${tof};h:${h};bat:87;baro:-60.08;time:${this.motors.seconds()};agx:0.00;agy:0.00;agz:-1000.00;\r\n`;
+  }
+
+  /** Start sending state packets to the client that sent "command" (once; later calls only update the address). */
+  private startState(address: string): void {
+    this.stateAddress = address;
+    if (this.stateTimer) return;
+    this.stateTimer = setInterval(() => {
+      if (this.stateEnabled && !this.closed) this.sock.send(this.stateText(), this.cfg.stateSendPort, this.stateAddress);
+    }, this.cfg.stateIntervalMs);
+  }
+
+  /** Run a delayed action; the drone is busy until it runs. */
+  private later(ms: number, act: () => void): void {
+    this.pending = setTimeout(() => {
+      this.pending = undefined;
+      act();
+    }, ms);
+  }
+
+  /** Cancel the delayed action, if any: the drone is no longer busy. */
+  private cancelPending(): void {
+    if (this.pending) clearTimeout(this.pending);
+    this.pending = undefined;
+  }
+
+  /** Handle one datagram: count rc, record the command, apply the takeoff-busy rule, then route it. */
+  private onMessage(msg: Buffer, rinfo: dgram.RemoteInfo): void {
+    const text = msg.toString("ascii").trim();
+    const { port, address } = rinfo;
+    if (text.startsWith("rc ")) {
+      this.rcCount++;
+      return;
+    }
+    this.received.push(text);
+    if (this.cfg.realBusy && this.takeoffActive && text !== "emergency") {
+      this.takeoffSpoiled = true; // the real drone ignores it and also withholds the takeoff ok
+      return;
+    }
+    const busy = this.pending !== undefined;
+    const answer = (t: string) => this.reply(t, port, address);
+    if (text === "command") {
+      if (busy) return answer("error");
+      this.sdk = true;
+      this.startState(address);
+      return answer("ok");
+    }
+    if (!this.sdk) return answer("error");
+    if (text === "emergency") return this.onEmergency(answer);
+    if (busy) return answer("error");
+    if (text === "takeoff") return this.onTakeoff(answer);
+    if (text === "land") return this.onLand(answer);
+    this.onOther(text, answer, address);
+  }
+
+  /** Emergency: stop everything at once; the reply is optional (see the emergencyReply option). */
+  private onEmergency(answer: (t: string) => void): void {
+    this.cancelPending();
+    this.takeoffActive = false;
+    this.flying = false;
+    this.motors.off();
+    if (this.cfg.emergencyReply) answer("ok");
+  }
+
+  /** Takeoff: busy for takeoffDelayMs, then flying; the ok is dropped if a command arrived meanwhile. */
+  private onTakeoff(answer: (t: string) => void): void {
+    if (this.flying) return answer("error");
+    this.takeoffActive = true;
+    this.takeoffSpoiled = false;
+    this.crashed = false;
+    this.motors.on();
+    this.later(this.cfg.takeoffDelayMs, () => {
+      this.flying = true;
+      this.takeoffActive = false;
+      if (!this.takeoffSpoiled) answer("ok");
+    });
+  }
+
+  /** Land: busy for landDelayMs, then on the ground with motors off; the ok is optional (landReply). */
+  private onLand(answer: (t: string) => void): void {
+    if (!this.flying) return answer("error");
+    this.later(this.cfg.landDelayMs, () => {
+      this.flying = false;
+      this.motors.off();
+      if (this.cfg.landReply) answer("ok");
+    });
+  }
+
+  /** Video on and off, speed, moves, and queries; anything unknown gets "error". */
+  private onOther(text: string, answer: (t: string) => void, address: string): void {
+    if (text === "streamon") {
+      this.video.start(address);
+      return answer("ok");
+    }
+    if (text === "streamoff") {
+      this.video.stop();
+      return answer("ok");
+    }
+    if (/^speed\s+\S+$/.test(text)) return answer("ok");
+    if (MOVE.test(text)) {
+      if (!this.flying) return answer("error");
+      return this.later(this.cfg.moveDelayMs, () => answer("ok"));
+    }
+    if (text === "battery?") return answer("87");
+    if (text.endsWith("?")) return answer("0");
+    answer("error");
+  }
+
+  /** Test hook: the drone hits something. Motors stop, tof reads 10, h goes nonsense, nothing pending is answered. */
+  crash(): void {
+    this.cancelPending();
+    this.takeoffActive = false;
+    this.flying = false;
+    this.crashed = true;
+    this.motors.off();
+  }
+
+  /** false = stop sending state (simulates link loss). */
+  setStateEnabled(on: boolean): void {
+    this.stateEnabled = on;
+  }
+
+  /** Stop all timers and close the socket; safe to call twice. */
+  close(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.closed = true;
+    this.cancelPending();
+    if (this.stateTimer) clearInterval(this.stateTimer);
+    this.video.stop();
+    return new Promise<void>((r) => this.sock.close(() => r()));
+  }
+}
+
+/** Bind a UDP socket to the command port and resolve once it is listening. */
+async function bindSocket(port: number, host: string): Promise<dgram.Socket> {
   const sock = dgram.createSocket("udp4");
   await new Promise<void>((resolve, reject) => {
     sock.once("error", reject);
-    sock.bind(opts.commandPort ?? 8889, host, () => {
+    sock.bind(port, host, () => {
       sock.removeListener("error", reject);
       resolve();
     });
   });
-  sock.on("error", () => {});
+  sock.on("error", () => {}); // later socket errors are ignored: this is a test double
+  return sock;
+}
 
-  const received: string[] = [];
-  let rcCount = 0;
-  let sdk = false;
-  let flying = false;
-  let stateEnabled = true;
-  let takeoffActive = false;
-  /** A command arrived during the running takeoff, so its "ok" is dropped. */
-  let takeoffSpoiled = false;
-  let closed = false;
-  /** Motors run from takeoff start until land, emergency or crash. `time` counts their seconds. */
-  let motorsSince: number | null = null;
-  let motorMs = 0;
-  let crashed = false;
-  let pending: ReturnType<typeof setTimeout> | undefined;
-  let stateTimer: ReturnType<typeof setInterval> | undefined;
-  let stateAddress = host;
-  let videoTimer: ReturnType<typeof setInterval> | undefined;
-  let videoIndex = 0;
-
-  const startVideo = (address: string) => {
-    if (videoTimer || videoFrames.length === 0) return;
-    videoTimer = setInterval(() => {
-      if (closed) return;
-      const frame = videoFrames[videoIndex]!;
-      videoIndex = (videoIndex + 1) % videoFrames.length;
-      for (let off = 0; off < frame.length; off += VIDEO_DATAGRAM) {
-        sock.send(frame.subarray(off, Math.min(off + VIDEO_DATAGRAM, frame.length)), videoSendPort, address);
-      }
-    }, 1000 / videoFps);
-  };
-
-  const stopVideo = () => {
-    if (videoTimer) clearInterval(videoTimer);
-    videoTimer = undefined;
-  };
-
-  const motorsOn = () => {
-    if (motorsSince === null) motorsSince = Date.now();
-  };
-  const motorsOff = () => {
-    if (motorsSince !== null) motorMs += Date.now() - motorsSince;
-    motorsSince = null;
-  };
-  const motorSeconds = () => Math.floor((motorMs + (motorsSince === null ? 0 : Date.now() - motorsSince)) / 1000);
-
-  const reply = (text: string, port: number, address: string) => {
-    if (closed) return;
-    sock.send(text, port, address);
-  };
-
-  const stateText = () => {
-    const h = flying ? 80 : crashed ? -90 : 0;
-    const tof = flying ? 90 : 10;
-    return `pitch:0;roll:0;yaw:0;vgx:0;vgy:0;vgz:0;templ:83;temph:85;tof:${tof};h:${h};bat:87;baro:-60.08;time:${motorSeconds()};agx:0.00;agy:0.00;agz:-1000.00;\r\n`;
-  };
-
-  const startState = (address: string) => {
-    stateAddress = address;
-    if (stateTimer) return;
-    stateTimer = setInterval(() => {
-      if (stateEnabled && !closed) sock.send(stateText(), stateSendPort, stateAddress);
-    }, stateIntervalMs);
-  };
-
-  /** Run a delayed action; the drone is busy until it runs. */
-  const later = (ms: number, act: () => void) => {
-    pending = setTimeout(() => {
-      pending = undefined;
-      act();
-    }, ms);
-  };
-
-  sock.on("message", (msg, rinfo) => {
-    const text = msg.toString("ascii").trim();
-    const { port, address } = rinfo;
-    if (text.startsWith("rc ")) {
-      rcCount++;
-      return;
-    }
-    received.push(text);
-    if (realBusy && takeoffActive && text !== "emergency") {
-      takeoffSpoiled = true;
-      return;
-    }
-    const busy = pending !== undefined;
-    if (text === "command") {
-      if (busy) return reply("error", port, address);
-      sdk = true;
-      startState(address);
-      return reply("ok", port, address);
-    }
-    if (!sdk) return reply("error", port, address);
-    if (text === "emergency") {
-      if (pending) clearTimeout(pending);
-      pending = undefined;
-      takeoffActive = false;
-      flying = false;
-      motorsOff();
-      if (emergencyReply) reply("ok", port, address);
-      return;
-    }
-    if (busy) return reply("error", port, address);
-    if (text === "takeoff") {
-      if (flying) return reply("error", port, address);
-      takeoffActive = true;
-      takeoffSpoiled = false;
-      crashed = false;
-      motorsOn();
-      return later(takeoffDelayMs, () => {
-        flying = true;
-        takeoffActive = false;
-        if (!takeoffSpoiled) reply("ok", port, address);
-      });
-    }
-    if (text === "land") {
-      if (!flying) return reply("error", port, address);
-      return later(landDelayMs, () => {
-        flying = false;
-        motorsOff();
-        if (landReply) reply("ok", port, address);
-      });
-    }
-    if (text === "streamon") {
-      startVideo(address);
-      return reply("ok", port, address);
-    }
-    if (text === "streamoff") {
-      stopVideo();
-      return reply("ok", port, address);
-    }
-    if (/^speed\s+\S+$/.test(text)) {
-      return reply("ok", port, address);
-    }
-    if (MOVE.test(text)) {
-      if (!flying) return reply("error", port, address);
-      return later(moveDelayMs, () => reply("ok", port, address));
-    }
-    if (text === "battery?") return reply("87", port, address);
-    if (text.endsWith("?")) return reply("0", port, address);
-    reply("error", port, address);
-  });
-
-  return {
-    get port() {
-      return sock.address().port;
-    },
-    received,
-    get rcCount() {
-      return rcCount;
-    },
-    get flying() {
-      return flying;
-    },
-    get motorSeconds() {
-      return motorSeconds();
-    },
-    crash() {
-      if (pending) clearTimeout(pending);
-      pending = undefined;
-      takeoffActive = false;
-      flying = false;
-      crashed = true;
-      motorsOff();
-    },
-    setStateEnabled(on: boolean) {
-      stateEnabled = on;
-    },
-    close() {
-      if (closed) return Promise.resolve();
-      closed = true;
-      if (pending) clearTimeout(pending);
-      if (stateTimer) clearInterval(stateTimer);
-      stopVideo();
-      return new Promise<void>((r) => sock.close(() => r()));
-    },
-  };
+/** Start a fake Tello on UDP; see FakeTelloOptions for the knobs. */
+export async function startFakeTello(opts: FakeTelloOptions = {}): Promise<FakeTello> {
+  const cfg = resolveConfig(opts);
+  const videoFrames = opts.videoFile ? splitFrames(new Uint8Array(readFileSync(opts.videoFile))) : [];
+  const sock = await bindSocket(opts.commandPort ?? 8889, cfg.host);
+  return new FakeDrone(sock, cfg, videoFrames, opts.videoSendPort ?? 11111, opts.videoFps ?? 30);
 }
