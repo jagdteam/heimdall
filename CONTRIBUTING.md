@@ -52,7 +52,7 @@ On the GitHub free plan, a private repo cannot require an approval or block a di
 - Firmware: PlatformIO with the Arduino framework; every pin in one header, one comment per pin.
 - Gjallarhorn (`gjallarhorn/`): Node 22. Before pushing, run `npm ci`, `npm test`, and `npm run typecheck` from `gjallarhorn/`, the same commands CI runs on every pull request that changes it.
 - Server (`server/`): with Docker running, run `ruff check .`, `ruff format --check .`, and `python -m pytest` from `server/`, the same commands CI runs on every pull request that changes `server/`, `infra/`, `contracts/`, or `docs/data-schema.md`. CI fails if any test is skipped, so a test that skips on your laptop because Docker is off will still run there.
-- Infra (`infra/`): with Docker running, run `bash infra/tests/test-make-certs.sh`, `bash infra/tests/test-broker.sh`, and `bash infra/tests/test-stack.sh` from the repo root, the same commands CI runs on every pull request that changes `infra/`.
+- Infra (`infra/`) and the dashboard (`dashboard/`): with Docker running, run `bash infra/tests/test-make-certs.sh`, `bash infra/tests/test-broker.sh`, `bash infra/tests/test-stack.sh`, and `bash infra/tests/test-dashboard.sh` from the repo root, the same commands CI runs on every pull request that changes `infra/` or `dashboard/`.
 
 ## Secrets
 

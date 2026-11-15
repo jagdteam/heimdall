@@ -1,7 +1,7 @@
-# Infra check: run the certificate, broker, and stack tests on each push and
-# pull request that changes infra/ or dashboard/, so a change that loosens the
-# broker's access rules or breaks the stack turns the check red instead of
-# merging green.
+# Infra check: run the certificate, broker, stack, and dashboard tests on each
+# push and pull request that changes infra/ or dashboard/, so a change that
+# loosens the broker's access rules or breaks the stack or the dashboard turns
+# the check red instead of merging green.
 name: Infra
 
 # Only changes to infra/, to dashboard/ (which Grafana in the stack loads), or
@@ -32,7 +32,7 @@ defaults:
 jobs:
   infra:
     runs-on: ubuntu-latest
-    # The three test files take about 80 s on a laptop, plus pulling the
+    # The four test files take about 160 s on a laptop, plus pulling the
     # images, so a stuck step is stopped after 10 minutes instead of 360.
     timeout-minutes: 10
     steps:
@@ -55,3 +55,6 @@ jobs:
 
       - name: Test the broker, InfluxDB, and Grafana together
         run: bash infra/tests/test-stack.sh
+
+      - name: Test the dashboard and the ceiling alert
+        run: bash infra/tests/test-dashboard.sh
