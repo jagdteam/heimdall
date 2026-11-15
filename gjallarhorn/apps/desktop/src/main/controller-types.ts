@@ -1,0 +1,85 @@
+import type { LinkStatus, Phase, SessionOptions, UdpTransport } from "@gjallarhorn/tello-core";
+import type { Recorder } from "./flight-types";
+import type { WifiStatus } from "./wifi-types";
+
+/** Which drone the app talks to: the fake one on this machine or the real Tello. */
+export type DroneMode = "pretend" | "real";
+
+/** Where one drone (real or pretend) lives on the network. */
+export interface DroneEndpoint {
+  mode: DroneMode;
+  droneIp: string;
+  commandPort: number;
+  /** Our own command socket port; 0 = any free port. */
+  localCommandPort: number;
+  statePort: number;
+}
+
+/** One line of the on-screen log. */
+export interface LogEntry {
+  /** HH:MM:SS, local time. */
+  time: string;
+  text: string;
+}
+
+/** Everything the UI needs to draw itself at one moment; the main process sends a new one on every change. */
+export interface Snapshot {
+  phase: Phase;
+  basePhase: Phase;
+  link: LinkStatus;
+  battery: number | null;
+  heightCm: number | null;
+  /** Newest first, max 8 lines. */
+  log: LogEntry[];
+  droneIp: string;
+  mode: DroneMode;
+  wifi: WifiStatus;
+  hint: string | null;
+  /** True while the link is lost: battery and height are the last values we saw. */
+  stale: boolean;
+  /** True when the real drone endpoint is not the standard Tello IP. */
+  nonStandardIp: boolean;
+  /** Loud, persistent failure message for land or emergency; null when clear. */
+  alert: string | null;
+  /** Path of the newest flight log file (kept after the session ends); null before the first session. */
+  logPath: string | null;
+  /** The newest action still waiting for the drone's answer; null when none. sinceMs is Date.now() at enqueue. */
+  pending: { command: string; sinceMs: number } | null;
+  /** True while a land is deferred until the takeoff finishes. */
+  landPending: boolean;
+  /** Epoch ms when the current land was sent; null when no land is waiting for a reply. The renderer times the wait itself. */
+  landSentAtMs: number | null;
+  /** Bumped whenever the sticks must be re-armed (the renderer resets its arming on every change). */
+  stickArmEpoch: number;
+  /** Sticky: the drone may be off the ground (flying phases or h > 0). Cleared by a fresh h == 0 or an acknowledged land/emergency. Survives Reset. */
+  mayBeAirborne: boolean;
+  /** True after the motors stopped in flight (crash or emergency) until the next takeoff or ground confirmation: the pilot may confirm the ground even with the link up. */
+  motorsDown: boolean;
+}
+
+/** What the controller needs from the app that creates it. */
+export interface ControllerOptions {
+  endpoints: Record<DroneMode, DroneEndpoint>;
+  initialMode: DroneMode;
+  createTransport: (t: DroneEndpoint) => Promise<UdpTransport>;
+  /** Ports come from the endpoint. */
+  session?: Omit<SessionOptions, "commandPort" | "statePort">;
+  /** How long to wait for the first status message after connecting. Default 3000. */
+  noStateHintMs?: number;
+  /** Flight recorder; one file per connect-to-disconnect session. */
+  recorder?: Recorder;
+  /** Written into each session line. Default "dev". */
+  appVersion?: string;
+  /** Called with the log path after a session's recorder has stopped. */
+  onSessionEnd?: (logPath: string) => void;
+  /** A takeoff running longer than this shows a hint. Default 8000. */
+  takeoffLongHintMs?: number;
+}
+
+/** The answer to a pilot action that has no data to return. */
+export type ActionResult = { ok: true } | { ok: false; message: string };
+
+/** The answer to the ground-only probe: each command with its reply, or a refusal. */
+export type ProbeResult =
+  | { ok: true; results: Array<{ command: string; reply: string }> }
+  | { ok: false; message: string };
