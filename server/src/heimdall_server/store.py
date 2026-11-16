@@ -213,11 +213,13 @@ class Store:
         point = Point("node_reject").tag("node", node).tag("reason", reason).field("count", 1)
         self._write(point.time(time.time_ns(), WritePrecision.NS), f"node_reject {node} {reason}")
 
-    def write_state(self, node: str, state: str, age_s: float) -> None:
+    def write_state(self, node: str, state: str, age_s: float | None) -> None:
         """Writes a node_state point now: the node's state and the age of its
-        newest accepted reading, in seconds, always as a float."""
+        newest accepted reading, in seconds, always as a float. age_s is None,
+        and left out as a null tilt_deg is, before the node's first reading."""
         point = Point("node_state").tag("node", node).field("state", state)
-        point.field("age_s", float(age_s))
+        if age_s is not None:
+            point.field("age_s", float(age_s))
         self._write(point.time(now_ms(), WritePrecision.MS), f"node_state {node}")
 
     def write_reset(self, node: str, reason: str) -> int:

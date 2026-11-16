@@ -2,7 +2,7 @@
 hands them on one at a time, in the order they came. Each one is confirmed to
 the broker only once it has been handled, so a reading the server could not
 store is never lost: the broker keeps it and sends it again (decision 0016 in
-the team brain).
+the team brain). The signed ack on_reading returns goes out just before that.
 """
 
 import logging
@@ -19,6 +19,13 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 from paho.mqtt.reasoncodes import ReasonCode
 
+from heimdall_server.errors import (
+    AnotherServerError,
+    BrokerUnreachableError,
+    LoginRefusedError,
+    NotStored,
+    ReadingHandlerError,
+)
 from heimdall_server.settings import MQTT_USERNAME, Settings
 
 # Every node's readings (docs/data-schema.md); + matches any one node id.
@@ -57,38 +64,10 @@ HANDLED_REMEMBERED = 2 * RECEIVE_MAXIMUM
 # broker to send again.
 WORKER_STOP_SECONDS = 15
 
+# What on_reading returns: the topic and message of the ack to publish, or None.
+Ack = tuple[str, str] | None
+
 log = logging.getLogger(__name__)
-
-
-def printable(payload: bytes) -> str:
-    """Returns bytes as text that is safe to print to a terminal: printable
-    ASCII as is, and every other byte as \\xNN. Messages come from the network,
-    so one must never reach the terminal as a control sequence that could
-    clear or rewrite the screen. A signed reading is plain ASCII, so it prints unchanged."""
-    return "".join(chr(byte) if 0x20 <= byte <= 0x7E else f"\\x{byte:02x}" for byte in payload)
-
-
-class LoginRefusedError(RuntimeError):
-    """The broker refused the server's login or its subscription."""
-
-
-class BrokerUnreachableError(RuntimeError):
-    """The broker could not be reached when the server started."""
-
-
-class AnotherServerError(RuntimeError):
-    """Another server logged in with the same client id and took the session over."""
-
-
-class ReadingHandlerError(RuntimeError):
-    """Handing a reading on failed, such as printing it to a closed pipe."""
-
-
-class NotStored(Exception):  # noqa: N818 - it names what happened, as StopIteration does
-    """Raised by on_reading when the server stops before the reading could be
-    stored. The reading is left unconfirmed, so the broker sends it again
-    after the restart. Raised while the server is not stopping, it stops the
-    server as a ReadingHandlerError."""
 
 
 class ReadingSubscriber:
@@ -103,7 +82,7 @@ class ReadingSubscriber:
     def __init__(
         self,
         settings: Settings,
-        on_reading: Callable[[str, bytes], None],
+        on_reading: Callable[[str, bytes], Ack],
         stopping: threading.Event | None = None,
     ) -> None:
         """Prepares the client; nothing connects until run(). stopping, when
@@ -215,8 +194,10 @@ class ReadingSubscriber:
                 if message.dup and message.payload in self._handled:
                     log.info("the broker sent a handled reading again on %s", message.topic)
                 else:
-                    self._on_reading(message.topic, message.payload)
+                    ack = self._on_reading(message.topic, message.payload)
                     self._handled.append(message.payload)
+                    if ack is not None:
+                        self._publish_ack(*ack)
                 self._confirm(connection, message)
             except NotStored:
                 if not self.stopping.is_set():
@@ -225,6 +206,14 @@ class ReadingSubscriber:
             except Exception as error:
                 self._fail(ReadingHandlerError(f"could not handle a reading: {error!r}"))
                 return
+
+    def _publish_ack(self, topic: str, message: str) -> None:
+        """Publishes one ack at QoS 0, not retained, as the schema's ack is. A
+        lost ack only delays REF OK until the next reading's, so a failure is
+        logged, not fatal."""
+        info = self._client.publish(topic, message, qos=0, retain=False)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            log.warning("could not publish the ack on %s: %s", topic, mqtt.error_string(info.rc))
 
     def _confirm(self, connection: int, message: mqtt.MQTTMessage) -> None:
         """Confirms one handled reading to the broker, but only while the

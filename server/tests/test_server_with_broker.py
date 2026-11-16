@@ -24,15 +24,6 @@ def node() -> FakeNode:
 
 
 @pytest.fixture
-def influx_env(influxdb, store) -> dict[str, str]:
-    """The test InfluxDB's settings for the server. node-01 is reset first, as
-    after a flash erase, so the readings other tests stored for it never count
-    as its last accepted."""
-    store.write_reset("node-01", "a new test")
-    return influxdb.env()
-
-
-@pytest.fixture
 def server_env(broker: Broker, node: FakeNode, influx_env, tmp_path):
     """A .env for a server that logs in to the test broker correctly, knows
     the fake node, and stores in the test InfluxDB."""
@@ -66,7 +57,7 @@ def test_server_accepts_a_fake_node_reading(broker, node, server_env):
         reading = node.next_reading()
         publish(broker, node, reading)
         line = server.wait_for(accepted(reading))
-        assert line.endswith("p_hpa 1009.842 temp_c 21.63 tilt_deg 0.2 armed true tamper false")
+        assert line.endswith("temp_c 21.63 tilt_deg 0.2 armed true tamper false, acked ok")
     finally:
         assert server.stop() == 0
 
@@ -216,6 +207,7 @@ def test_server_stops_with_an_error_when_the_node_key_is_missing(
     server = ServerProcess(env)
     assert server.wait_for_exit() == 1
     server.wait_for("NODE_PUBLIC_KEY_PATH: no node public key")
+    server.wait_for("run the stand-in node, python -m tests.stand_in_node")
 
 
 def test_server_logs_each_failed_reconnect_and_carries_on(own_broker, node, influx_env, tmp_path):
