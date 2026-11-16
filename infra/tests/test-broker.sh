@@ -2,8 +2,8 @@
 # Tests for the Mosquitto broker in infra/docker-compose.yml: each login may
 # publish and read exactly the topics docs/adr/0005 gives it, the broker
 # refuses wrong or missing passwords, plaintext, and placeholder passwords,
-# refuses messages over its size limit, and readings queued for an offline
-# server survive a broker restart.
+# refuses messages over its size limit, readings queued for an offline
+# server survive a broker restart, and no login can take another's session.
 #
 # Starts its own broker as the compose project heimdall-test, with fresh
 # certificates and random passwords in a scratch folder, so it never touches
@@ -77,21 +77,30 @@ test_node_cannot_read_another_nodes_acks() {
   assert_output "heimdall/v1/node/node-01/ack yours"
 }
 
-# node-01 cannot publish its own ack; only the server acks.
+# node-01 cannot publish its own ack; only the server acks. node-01 is the
+# only login that reads its acks, and one login has one session, so the
+# refusal is shown by the broker's MQTT 5 answer, reason 135 (not authorized),
+# then the server's ack is shown still to arrive.
 test_node_cannot_ack_itself() {
+  ran="publish as node-01 to its own ack topic over MQTT 5"
+  client mosquitto_pub -h mosquitto -p 8883 --cafile /certs/ca.crt \
+    -u node-01 -P "$NODE_PW" -V 5 -q 1 -d -t heimdall/v1/node/node-01/ack -m self-made > "$OUT" 2>&1
+  status=$?
+  assert_output_has "PUBACK (Mid: 1, RC:135)"
   subscribe node-01 node-self-ack heimdall/v1/node/node-01/ack
-  publish node-01 heimdall/v1/node/node-01/ack self-made
   publish server heimdall/v1/node/node-01/ack from-server
   receive node-01 node-self-ack 1 heimdall/v1/node/node-01/ack
   assert_output "heimdall/v1/node/node-01/ack from-server"
 }
 
-# The server cannot publish a reading, so it cannot forge one.
+# The server cannot publish a reading, so it cannot forge one. The drone
+# laptop watches, since a login as the server would take over the server's
+# own waiting session.
 test_server_cannot_publish_readings() {
-  subscribe server srv-forge heimdall/v1/node/+/reading
+  subscribe tello-01 tello-forge heimdall/v1/node/+/reading
   publish server heimdall/v1/node/node-01/reading forged
   publish node-01 heimdall/v1/node/node-01/reading genuine
-  receive server srv-forge 1 heimdall/v1/node/+/reading
+  receive tello-01 tello-forge 1 heimdall/v1/node/+/reading
   assert_output "heimdall/v1/node/node-01/reading genuine"
 }
 
@@ -268,6 +277,24 @@ test_queued_readings_survive_a_broker_restart() {
   receive server srv-restart 2 heimdall/v1/node/+/reading
   assert_output "heimdall/v1/node/node-01/reading before-restart-1" \
     "heimdall/v1/node/node-01/reading before-restart-2"
+}
+
+# Another login cannot take the server's session by connecting with the
+# server's client id: readings queued for the offline server, and those sent
+# after, still reach it (HMDL-62). Without this, the node's login, whose
+# password sits in its flash, could empty the server's queue.
+test_another_login_cannot_take_the_servers_session() {
+  subscribe server heimdall-server heimdall/v1/node/+/reading
+  publish node-01 heimdall/v1/node/node-01/reading queued-before
+  ran="connect as node-01 with the server's client id"
+  client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
+    -u node-01 -P "$NODE_PW" -i heimdall-server -t heimdall/v1/node/node-01/ack -E > "$OUT" 2>&1
+  status=$?
+  assert_status 0
+  publish node-01 heimdall/v1/node/node-01/reading sent-after
+  receive server heimdall-server 2 heimdall/v1/node/+/reading
+  assert_output "heimdall/v1/node/node-01/reading queued-before" \
+    "heimdall/v1/node/node-01/reading sent-after"
 }
 
 # The queue limit holds every reading of a server down for the whole 72 h run.

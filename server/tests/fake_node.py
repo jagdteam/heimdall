@@ -117,18 +117,22 @@ class FakeNode:
 
 class AckListener:
     """Logs in as a node, subscribes to its ack topic, and collects every ack
-    that arrives, as the node's firmware would receive them. Use it in a with block."""
+    that arrives, as the node's firmware would receive them. Use it in a with block.
+    The broker gives each login one session (use_username_as_clientid), so a
+    second connection as the same node would push this one off: while it is
+    open, publish the node's readings through it, on one connection, as the
+    firmware does."""
 
     def __init__(self, node_id: str, host: str, port: int, ca_file: Path, password: str) -> None:
         """Prepares the login; nothing connects until the with block starts."""
         self._topic = f"heimdall/v1/node/{node_id}/ack"
+        self._reading_topic = f"heimdall/v1/node/{node_id}/reading"
         self._where = (host, port)
         self._subscribed = queue.Queue()
         self._acks: queue.Queue[str] = queue.Queue()
-        # Its own client id, so it never pushes the node's publishing client off.
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            client_id=f"fake-{node_id}-acks",
+            client_id=node_id,
             protocol=mqtt.MQTTv311,
         )
         self._client.tls_set(ca_certs=str(ca_file), tls_version=ssl.PROTOCOL_TLS_CLIENT)
@@ -152,3 +156,11 @@ class AckListener:
     def next_ack(self, timeout: float = 10) -> str:
         """Returns the next ack to arrive, as its compact JWS, waiting up to timeout seconds."""
         return self._acks.get(timeout=timeout)
+
+    def publish(self, message: str) -> None:
+        """Publishes one message to the node's reading topic at QoS 1 on this
+        connection, and waits for the broker's PUBACK, as FakeNode.publish does."""
+        info = self._client.publish(self._reading_topic, message, qos=1)
+        info.wait_for_publish(timeout=10)
+        if not info.is_published():
+            raise RuntimeError(f"broker did not acknowledge the message on {self._reading_topic}")
