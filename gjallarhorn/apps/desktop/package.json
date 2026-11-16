@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@gjallarhorn/tello-core": "*",
-    "@gjallarhorn/transport-node": "*"
+    "@gjallarhorn/transport-node": "*",
+    "mediabunny": "1.64.0"
   },
   "devDependencies": {
     "@gjallarhorn/fake-tello": "*",
