@@ -57,7 +57,10 @@ void test_old_boot_or_other_node() {
   char word[kRefWordMax];
   t.refLine("node-01", 3, 10, word);
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
-  TEST_ASSERT_FALSE(t.refOk("node-02", 2, 10));
+  RefTracker held;
+  held.keep(ack(3, 10, "ok"), 3);
+  TEST_ASSERT_TRUE(held.refOk("node-01", 3, 10));
+  TEST_ASSERT_FALSE(held.refOk("node-02", 3, 10));  // the same valid ack, asked about another node
 }
 
 // An older ack arriving after a newer one of the same boot is ignored, so a late ok cannot hide a newer state.

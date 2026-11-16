@@ -117,7 +117,14 @@ void test_parse_body() {
   TEST_ASSERT_EQUAL_UINT32(0, a.boot);
   TEST_ASSERT_EQUAL_UINT32(4294967295u, a.seq);
   TEST_ASSERT_EQUAL_STRING("rejecting", a.state);
+  // 16 characters is the longest node id and state word accepted; 17 is refused.
+  const char* longest = R"({"v":1,"node":"abcdefghijklmnop","boot":3,"seq":5,"state":"abcdefghijklmnop"})";
+  TEST_ASSERT_TRUE(parseAckBody(longest, strlen(longest), &a));
+  TEST_ASSERT_EQUAL_STRING("abcdefghijklmnop", a.node);
+  TEST_ASSERT_EQUAL_STRING("abcdefghijklmnop", a.state);
   const char* bad[] = {
+      R"({"v":1,"node":"abcdefghijklmnopq","boot":3,"seq":5,"state":"ok"})",  // node of 17 chars
+      R"({"v":1,"node":"node-01","boot":3,"seq":5,"state":"abcdefghijklmnopq"})",  // state of 17 chars
       R"({"v":1,"node":"node-01","boot":3,"seq":4294967296,"state":"ok"})",   // seq past 32 bits
       R"({"v":1,"node":"node-01","boot":03,"seq":5,"state":"ok"})",           // leading zero
       R"({"v":1,"node":"node-01","boot":-3,"seq":5,"state":"ok"})",           // negative

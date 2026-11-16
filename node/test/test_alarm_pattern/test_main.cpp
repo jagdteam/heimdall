@@ -80,6 +80,15 @@ void test_wraps_across_millis_rollover() {
   TEST_ASSERT_FALSE(pattern.toneOn(1800));  // start + 1900, in a gap
 }
 
+// Once the 30 s are over the pattern stays quiet for good, even when millis() wraps 49.7 days later and
+// the time since start() looks small again.
+void test_quiet_after_the_beeps_even_across_a_wrap() {
+  AlarmPattern pattern;
+  pattern.start(0);
+  TEST_ASSERT_FALSE(pattern.toneOn(31000));
+  TEST_ASSERT_FALSE(pattern.toneOn(100));  // millis() wrapped: 100 ms after start again, as far as the math knows
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_silent_before_start);
@@ -88,5 +97,6 @@ int main() {
   RUN_TEST(test_stop_silences);
   RUN_TEST(test_start_again_restarts);
   RUN_TEST(test_wraps_across_millis_rollover);
+  RUN_TEST(test_quiet_after_the_beeps_even_across_a_wrap);
   return UNITY_END();
 }
