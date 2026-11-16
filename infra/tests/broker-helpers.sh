@@ -100,13 +100,18 @@ publish() {
   status=$?
 }
 
-# Starts a persistent session for the given login and client id, subscribed
-# at QoS 1 to each topic given, then disconnects. The broker keeps the
-# session and queues what arrives for it until the client comes back.
+# Starts a fresh persistent session for the given login and client id,
+# subscribed at QoS 1 to each topic given, then disconnects. The broker keeps
+# the session and queues what arrives for it until the client comes back.
+# The broker names each session after its login (use_username_as_clientid),
+# so every test using a login shares one session: a clean login first throws
+# away whatever an earlier test left in it.
 subscribe() {
   local login=$1 id=$2 topic topics=()
   shift 2
   for topic in "$@"; do topics+=(-t "$topic"); done
+  client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
+    -u "$login" -P "$(password_for "$login")" -i "$id" -q 1 -E "${topics[@]}" > /dev/null 2>&1
   client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
     -u "$login" -P "$(password_for "$login")" -i "$id" -c -q 1 -E "${topics[@]}" > /dev/null 2>&1
 }
@@ -126,12 +131,15 @@ receive() {
 }
 
 # Waits up to 30 s for the broker to take a login over TLS, so tests never
-# run against a broker that is still starting.
+# run against a broker that is still starting. It logs in as tello-01, which
+# no test that restarts the broker uses: a clean login as a test's own login
+# would throw away the session that test is waiting on. The publish itself is
+# refused by the ACL; only the login matters.
 wait_until_ready() {
   local tries
   for tries in $(seq 30); do
     if client mosquitto_pub -h mosquitto -p 8883 --cafile /certs/ca.crt \
-      -u server -P "$SERVER_PW" -t heimdall/v1/node/ready-check/ack -m ready > /dev/null 2>&1; then
+      -u tello-01 -P "$TELLO_PW" -t heimdall/v1/node/ready-check/ack -m ready > /dev/null 2>&1; then
       return 0
     fi
     sleep 1
