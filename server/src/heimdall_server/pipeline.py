@@ -90,11 +90,12 @@ class ReadingPipeline:
         stored, so the subscriber may confirm it. Raises NotStored when the
         server stops first."""
         self._start(topic_node(topic))
-        result = self._checker.check(topic, payload, now_ms())
+        at_ms = now_ms()
+        result = self._checker.check(topic, payload, at_ms)
         if isinstance(result, Rejected):
             reason = str(result.reason)
             self._retrying(lambda: self._store.write_reject(result.node, reason))
-            count = self._nodes.dropped(result.node, reason)
+            count = self._nodes.dropped(result.node, reason, at_ms)
             # A duplicate is normal after the broker sends a reading again.
             level = logging.INFO if result.reason == Reason.DUPLICATE else logging.WARNING
             log.log(

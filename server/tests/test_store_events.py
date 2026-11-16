@@ -48,6 +48,15 @@ def test_node_state_is_stored_with_its_age(store, influxdb, node_id):
     assert type(point["age_s"]) is float
 
 
+def test_a_node_with_no_reading_yet_has_its_state_stored_without_an_age(store, influxdb, node_id):
+    """A node the server has had no reading from since it started is stale
+    with no age to give, so age_s is left out, as a null tilt_deg is."""
+    store.write_state(node_id, "stale", None)
+    [point] = stored_points(influxdb, "node_state", node_id)
+    point.pop("_time")
+    assert point == {"node": node_id, "state": "stale"}
+
+
 def test_reject_and_state_writes_fail_loudly(influxdb, node_id):
     """With InfluxDB out of reach, both writes raise StoreError naming what and
     where, never a silent success."""

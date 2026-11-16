@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from heimdall_server.__main__ import load_node_keys, load_settings
-from heimdall_server.settings import InfluxSettings, Settings, SettingsError
+from heimdall_server.settings import DroneSettings, InfluxSettings, Settings, SettingsError
 
 BASE_DIR = Path("/repo")
 
@@ -24,6 +24,7 @@ def valid_env(**changes: str) -> dict[str, str]:
         "MQTT_PASSWORD": TEST_PASSWORD,
         "MQTT_CA_FILE": "infra/certs/ca.crt",
         "NODE_PUBLIC_KEY_PATH": "keys/node-01.pub",
+        "SERVER_PRIVATE_KEY_PATH": "keys/server.pem",
     }
     env.update(changes)
     return env
@@ -37,6 +38,7 @@ def test_reads_every_setting():
     assert settings.mqtt_password == TEST_PASSWORD
     assert settings.ca_file == Path("/etc/heimdall/ca.crt")
     assert settings.node_key_file == Path("/repo/keys/node-01.pub")
+    assert settings.server_key_file == Path("/repo/keys/server.pem")
 
 
 def test_relative_ca_file_is_resolved_from_the_env_files_folder():
@@ -45,7 +47,14 @@ def test_relative_ca_file_is_resolved_from_the_env_files_folder():
     assert settings.ca_file == Path("/repo/infra/certs/ca.crt")
 
 
-ALL_KEYS = ["MQTT_HOST", "MQTT_PORT", "MQTT_PASSWORD", "MQTT_CA_FILE", "NODE_PUBLIC_KEY_PATH"]
+ALL_KEYS = [
+    "MQTT_HOST",
+    "MQTT_PORT",
+    "MQTT_PASSWORD",
+    "MQTT_CA_FILE",
+    "NODE_PUBLIC_KEY_PATH",
+    "SERVER_PRIVATE_KEY_PATH",
+]
 
 
 @pytest.mark.parametrize("key", ALL_KEYS)
@@ -175,10 +184,12 @@ def test_an_absolute_node_key_path_is_kept():
     assert settings.node_key_file == Path("/etc/heimdall/node-01.pub")
 
 
-def write_env_file(folder: Path, node_key_path: str) -> Path:
-    """Writes a complete .env in the folder, with a CA file that exists and
-    the given NODE_PUBLIC_KEY_PATH, and returns its path."""
+def write_env_file(folder: Path, node_key_path: str, server_key_path: str = "server.pem") -> Path:
+    """Writes a complete .env in the folder, with a CA file and a server key
+    file that exist, and the given NODE_PUBLIC_KEY_PATH and
+    SERVER_PRIVATE_KEY_PATH, and returns its path."""
     (folder / "ca.crt").write_text("a CA certificate\n")
+    (folder / "server.pem").write_text("a server key\n")
     env_file = folder / ".env"
     env_file.write_text(
         "MQTT_HOST=localhost\n"
@@ -186,6 +197,7 @@ def write_env_file(folder: Path, node_key_path: str) -> Path:
         f"MQTT_PASSWORD={TEST_PASSWORD}\n"
         "MQTT_CA_FILE=ca.crt\n"
         f"NODE_PUBLIC_KEY_PATH={node_key_path}\n"
+        f"SERVER_PRIVATE_KEY_PATH={server_key_path}\n"
     )
     return env_file
 
@@ -207,3 +219,59 @@ def test_a_node_key_file_that_is_not_a_public_key_is_refused_by_name(tmp_path, m
     settings = load_settings(write_env_file(tmp_path, "node-01.pub"))
     with pytest.raises(SettingsError, match="NODE_PUBLIC_KEY_PATH"):
         load_node_keys(settings)
+
+
+def test_a_missing_server_key_file_is_refused_by_name(tmp_path, monkeypatch):
+    """With no file at SERVER_PRIVATE_KEY_PATH the server refuses to start,
+    naming the key and the command that makes one."""
+    for key in ALL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / "node-01.pub").write_text("a node key\n")
+    env_file = write_env_file(tmp_path, "node-01.pub", "keys/server.pem")
+    with pytest.raises(SettingsError, match="SERVER_PRIVATE_KEY_PATH.*make-server-key"):
+        load_settings(env_file)
+
+
+def test_reads_the_ceiling_and_its_alert_margin():
+    """CEILING_M and CEILING_ALERT_MARGIN_M are read as metres."""
+    drone = DroneSettings.from_env({"CEILING_M": "3.05", "CEILING_ALERT_MARGIN_M": "0.5"})
+    assert (drone.ceiling_m, drone.alert_margin_m) == (3.05, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("CEILING_M", ""),
+        ("CEILING_M", "<your-ceiling-height-in-m>"),
+        ("CEILING_M", "high"),
+        ("CEILING_M", "0"),
+        ("CEILING_M", "-3"),
+        ("CEILING_M", "nan"),
+        ("CEILING_M", "inf"),
+        ("CEILING_ALERT_MARGIN_M", "-0.5"),
+        ("CEILING_ALERT_MARGIN_M", "3.05"),  # as high as the ceiling: the alert would never end
+    ],
+)
+def test_a_ceiling_setting_that_is_not_a_usable_height_is_refused_by_name(key, value):
+    """The ceiling must be a positive number of metres, the margin from 0 to below it."""
+    env = {"CEILING_M": "3.05", "CEILING_ALERT_MARGIN_M": "0.5", key: value}
+    with pytest.raises(SettingsError, match=key):
+        DroneSettings.from_env(env)
+
+
+def test_a_missing_server_key_with_its_public_key_committed_says_to_copy_it(tmp_path, monkeypatch):
+    """On a fresh clone keys/server.pub is there and make-server-key refuses,
+    so the error says to copy the real key or use the stand-in's throwaway one."""
+    for key in ALL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / "node-01.pub").write_text("a node key\n")
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "server.pub").write_text("the committed key\n")
+    env_file = write_env_file(tmp_path, "node-01.pub", "keys/server.pem")
+    with pytest.raises(SettingsError) as refused:
+        load_settings(env_file)
+    message = str(refused.value)
+    assert "server.pub is already there" in message
+    assert "copy it from there" in message
+    assert "python -m tests.stand_in_node" in message
+    assert "make-server-key" not in message

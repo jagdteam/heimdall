@@ -20,7 +20,7 @@ Mosquitto 2.1 in Docker, listening only on TLS port 8883. Every client logs in, 
 | `server` | `heimdall/v1/node/+/ack` | `heimdall/v1/node/+/reading`, `heimdall/v1/drone/+/state` |
 | `tello-01` (step 7) | `heimdall/v1/drone/tello-01/state` | `heimdall/v1/node/+/reading` |
 
-The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts.
+The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts. It refuses any message over 4 KiB (`max_packet_size` in `mosquitto/mosquitto.conf`), so no login can fill that queue with huge messages.
 
 ## InfluxDB and Grafana
 
@@ -65,9 +65,11 @@ You need Docker running. From the repo root:
    docker compose --env-file ../.env exec influxdb sh /server-token.sh
    ```
 
-5. Open `http://localhost:3000` on this machine and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`.
+5. Open `http://localhost:3000/d/heimdall` on this machine, the Heimdall dashboard (`dashboard/README.md`), and log in as `admin` with `GRAFANA_ADMIN_PASSWORD`.
 
 To stop it, run `docker compose --env-file ../.env down` from `infra/`; queued messages, readings, and Grafana's settings are kept. `down -v` also deletes them.
+
+Every clone names this stack `heimdall`, so on one machine all clones share one stack and its data: `down -v` in any of them deletes the readings of all. To rehearse from a second clone on the stack's machine, stop the stack first (both use the same ports), then run `export COMPOSE_PROJECT_NAME=heimdall-rehearsal` in that clone's terminal before its `docker compose` commands. It then gets a stack and data of its own.
 
 When this machine's address changes, run `make-certs.sh` again with the new address, then `docker compose --env-file ../.env restart mosquitto`. It keeps the CA, so the node needs no new firmware.
 
@@ -77,6 +79,7 @@ When this machine's address changes, run `make-certs.sh` again with the new addr
 bash infra/tests/test-make-certs.sh
 bash infra/tests/test-broker.sh
 bash infra/tests/test-stack.sh
+bash infra/tests/test-dashboard.sh
 ```
 
-The broker tests start their own broker (project `heimdall-test`, host port 18883), and the stack tests their own broker, InfluxDB, and Grafana (project `heimdall-stack-test`, host ports 18884, 18086, and 13000), with throwaway certificates and passwords, and remove them when done. Variables exported in your shell, such as a loaded `.env`, never reach them. Each file takes under a minute and needs Docker running.
+The broker tests start their own broker (project `heimdall-test`, host port 18883). The stack tests and the dashboard tests each start their own broker, InfluxDB, and Grafana: project `heimdall-stack-test` on host ports 18884, 18086, and 13000, and project `heimdall-dashboard-test` on 18885, 18087, and 13001. Each uses throwaway certificates and passwords and removes them when done, so any of them can run at once. Variables exported in your shell, such as a loaded `.env`, never reach them. The dashboard tests wait out the ceiling alert's checks, so they take about 2 minutes, against under a minute for the others. All need Docker running.

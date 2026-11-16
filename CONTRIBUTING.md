@@ -47,10 +47,12 @@ On the GitHub free plan, a private repo cannot require an approval or block a di
 - Clean code: small functions with one job, names that say what they do, no dead code. Files at most 300 lines, functions at most 50.
 - Test first: write the test, run it and see it fail, then write the code that makes it pass. Host-side logic (payload packing, tamper math, signature checks, altitude) is tested off the device; hardware drivers are checked on the device.
 - Comments: every function and class gets a comment on what it does and why, and every non-obvious line gets a short one. Any teammate must be able to explain any line at the graded checkoff.
-- Never swallow an error: log it with context, then re-throw it or stop.
+- Never swallow an error: log it with context, then re-throw it or stop. The one exception is damaged video from the drone (`drone/`): a frame lost on the wireless link is logged and counted, and the stream goes on, since the next keyframe repairs it.
 - Python: 3.11+, one virtualenv per package (`server/`, `drone/`), `pyproject.toml` (not requirements.txt), Ruff for lint and format.
 - Firmware: PlatformIO with the Arduino framework; every pin in one header, one comment per pin.
 - Gjallarhorn (`gjallarhorn/`): Node 22. Before pushing, run `npm ci`, `npm test`, and `npm run typecheck` from `gjallarhorn/`, the same commands CI runs on every pull request that changes it.
+- Server (`server/`): with Docker running, run `ruff check .`, `ruff format --check .`, and `python -m pytest` from `server/`, the same commands CI runs on every pull request that changes `server/`, `infra/`, `contracts/`, or `docs/data-schema.md`. CI fails if any test is skipped, so a test that skips on your laptop because Docker is off will still run there.
+- Infra (`infra/`) and the dashboard (`dashboard/`): with Docker running, run `bash infra/tests/test-make-certs.sh`, `bash infra/tests/test-broker.sh`, `bash infra/tests/test-stack.sh`, and `bash infra/tests/test-dashboard.sh` from the repo root, the same commands CI runs on every pull request that changes `infra/` or `dashboard/`.
 
 ## Secrets
 

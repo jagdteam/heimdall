@@ -1,12 +1,18 @@
 """Runs the server, or one of its operator commands:
 
-python -m heimdall_server [--env-file PATH]
+python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from S] [--replay-to S]]
     Checks every reading it receives (docs/data-schema.md, Server checks) and
     stores the outcome in InfluxDB before confirming it to the broker: an
-    accepted reading is written and prints as one line starting "accepted",
-    and a dropped one is written as a node_reject and logged with its reason.
+    accepted reading is written, prints as one line starting "accepted", and
+    is acked to its node with the node's state, and a dropped one is written
+    as a node_reject and logged with its reason. Every 5 s it stores each
+    node's state as node_state. With --replay-flight it also replays a
+    Gjallarhorn flight log at real speed as the drone, storing its states and
+    its altitude (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
+python -m heimdall_server [--env-file PATH] make-server-key
+    Makes the server's signing key, once, on the machine the server runs on (server/README.md).
 
 Log lines go to stderr and start with "server:".
 """
@@ -23,11 +29,21 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from heimdall_server.checks import Accepted, NodeKeys, ReadingChecker
+from heimdall_server.acks import (
+    AckSigner,
+    load_server_key,
+    make_server_key,
+    missing_key_help,
+    server_public_path,
+)
+from heimdall_server.checks import NodeKeys, ReadingChecker
+from heimdall_server.cli import parse_args
+from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
-from heimdall_server.settings import InfluxSettings, Settings, SettingsError
-from heimdall_server.store import NODE_ID, Reading, Store, StoreError
+from heimdall_server.replay import ReplayPlan
+from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
+from heimdall_server.store import Store, StoreError
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,
@@ -36,38 +52,7 @@ from heimdall_server.subscriber import (
     ReadingSubscriber,
 )
 
-# This file is server/src/heimdall_server/__main__.py, so the repo root is three folders up.
-REPO_ROOT = Path(__file__).resolve().parents[3]
-
 log = logging.getLogger("heimdall_server")
-
-
-def describe(reading: Reading) -> str:
-    """One reading as a line of text: the node, boot, seq, the time it was
-    taken in UTC, and each value, with null and true or false as JSON writes them."""
-    taken = datetime.fromtimestamp(reading.ts / 1000, UTC).isoformat(timespec="milliseconds")
-    tilt = "null" if reading.tilt_deg is None else reading.tilt_deg
-    return (
-        f"{reading.node} boot {reading.boot} seq {reading.seq} at {taken} "
-        f"p_hpa {reading.p_hpa} temp_c {reading.temp_c} tilt_deg {tilt} "
-        f"armed {str(reading.armed).lower()} tamper {str(reading.tamper).lower()}"
-    )
-
-
-class StoredReadings:
-    """The server's handling of each reading: the pipeline checks and stores
-    it (pipeline.py), logging any drop, and once it is stored an accepted
-    reading prints as one line."""
-
-    def __init__(self, pipeline: ReadingPipeline) -> None:
-        """Handles readings through the given pipeline."""
-        self._pipeline = pipeline
-
-    def __call__(self, topic: str, payload: bytes) -> None:
-        """Checks and stores one received reading, then prints it if accepted."""
-        result = self._pipeline.handle(topic, payload)
-        if isinstance(result, Accepted):
-            print(f"accepted {describe(result.reading)}", flush=True)
 
 
 def read_env(env_file: Path) -> dict[str, str]:
@@ -86,8 +71,8 @@ def read_env(env_file: Path) -> dict[str, str]:
 
 
 def load_settings(env_file: Path) -> Settings:
-    """Reads the broker settings from the env file and checks that the CA file
-    and the node's public key file are there."""
+    """Reads the broker settings from the env file and checks that the CA file,
+    the node's public key file, and the server's private key file are there."""
     settings = Settings.from_env(read_env(env_file), env_file.resolve().parent)
     if not settings.ca_file.is_file():
         raise SettingsError(
@@ -97,7 +82,13 @@ def load_settings(env_file: Path) -> Settings:
     if not settings.node_key_file.is_file():
         raise SettingsError(
             f"NODE_PUBLIC_KEY_PATH: no node public key at {settings.node_key_file}; the node's "
-            "key is exported from its chip in step 4 as keys/node-01.pub"
+            "key is exported from its chip in step 4 as keys/node-01.pub; to try the server "
+            "before then, run the stand-in node, python -m tests.stand_in_node (server/README.md)"
+        )
+    if not settings.server_key_file.is_file():
+        raise SettingsError(
+            f"SERVER_PRIVATE_KEY_PATH: no server private key at {settings.server_key_file}; "
+            + missing_key_help(server_public_path(env_file))
         )
     return settings
 
@@ -111,54 +102,13 @@ def load_node_keys(settings: Settings) -> NodeKeys:
         raise SettingsError(f"NODE_PUBLIC_KEY_PATH: {error}") from error
 
 
-def node_id(text: str) -> str:
-    """Checks a node id given on the command line, for argparse."""
-    if not NODE_ID.fullmatch(text):
-        raise argparse.ArgumentTypeError(f"a node id is 1 to 32 of a-z, 0-9, and -, not {text!r}")
-    return text
-
-
-def reason(text: str) -> str:
-    """Checks the reason given for a reset, for argparse: one line of printable
-    text that says something, so it reads back as written and sends no control
-    codes to whoever prints it."""
-    if not text.isprintable():
-        raise argparse.ArgumentTypeError("the reason must be one line of printable text")
-    if not text.strip():
-        raise argparse.ArgumentTypeError("the reason must not be empty")
-    return text.strip()
-
-
-def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Reads the command line. With no command, the server runs; argparse
-    exits 2 with a message on anything it refuses."""
-    parser = argparse.ArgumentParser(
-        prog="python -m heimdall_server",
-        usage="%(prog)s [-h] [--env-file ENV_FILE] [COMMAND ...]",
-        description=(
-            "Receive the heimdall node's readings from the MQTT broker, check them, "
-            "store them in InfluxDB, and print each accepted one."
-        ),
-    )
-    parser.add_argument(
-        "--env-file",
-        type=Path,
-        default=REPO_ROOT / ".env",
-        help="the .env file to read settings from (default: .env at the repo root)",
-    )
-    commands = parser.add_subparsers(
-        dest="command",
-        title="commands",
-        description="With no command, the server runs.",
-        metavar="COMMAND",
-    )
-    reset = commands.add_parser(
-        "reset-node",
-        help="record that a node's flash was erased, before it comes back (server/README.md)",
-    )
-    reset.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
-    reset.add_argument("--reason", type=reason, required=True, help="why, such as 'flash erased'")
-    return parser.parse_args(argv)
+def load_signer(settings: Settings) -> AckSigner:
+    """Loads the server's private key from SERVER_PRIVATE_KEY_PATH, raising
+    SettingsError naming that key when the file is not a P-256 private key."""
+    try:
+        return AckSigner(load_server_key(settings.server_key_file))
+    except ValueError as error:
+        raise SettingsError(f"SERVER_PRIVATE_KEY_PATH: {error}") from error
 
 
 def reset_node(env_file: Path, node: str, why: str) -> int:
@@ -181,44 +131,116 @@ def reset_node(env_file: Path, node: str, why: str) -> int:
     return 0
 
 
+def make_key(env_file: Path) -> int:
+    """Makes the server's key: the private key at SERVER_PRIVATE_KEY_PATH,
+    readable by this user only, and the public key as keys/server.pub next to
+    the env file, to commit. Returns 0, or 1 when the setting is refused or
+    either file is already there; an existing key is never replaced."""
+    try:
+        private_path = server_key_path(read_env(env_file), env_file.resolve().parent)
+    except SettingsError as error:
+        log.error("%s", error)
+        return 1
+    public_path = server_public_path(env_file)
+    try:
+        make_server_key(private_path, public_path)
+    except FileExistsError as error:
+        refused = str(error)
+        if not private_path.exists():
+            refused = f"no server private key at {private_path}; {missing_key_help(public_path)}"
+        log.error("%s", refused)
+        return 1
+    print(f"private key: {private_path} (keep it on this machine; never commit it)")
+    print(f"public key: {public_path} (commit it; the node firmware needs it)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Runs the command, or the server until Ctrl-C or SIGTERM, and returns the
-    exit code. The server returns 0 after a clean stop, and 1 when the
-    settings, the broker's certificate, or the login is refused, another
-    server takes over, or handling a reading fails."""
+    exit code (see run_server for the server's)."""
     args = parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="server: %(levelname)s %(message)s", stream=sys.stderr
     )
     if args.command == "reset-node":
         return reset_node(args.env_file, args.node, args.reason)
+    if args.command == "make-server-key":
+        return make_key(args.env_file)
+    return run_server(args)
 
+
+def load_replay(args: argparse.Namespace) -> ReplayPlan | None:
+    """The flight to replay with the server, or None without --replay-flight.
+    Raises SettingsError for a broken log or a missing setting."""
+    if args.replay_flight is None:
+        return None
+    env = read_env(args.env_file)
+    return ReplayPlan.load(env, args.replay_flight, args.replay_from, args.replay_to)
+
+
+def run_server(args: argparse.Namespace) -> int:
+    """Runs the server, and the flight replay if asked, until Ctrl-C or SIGTERM.
+    Returns 0 after a clean stop, or 1 when the settings, a key, the broker's
+    certificate, or the login is refused, another server takes over, handling
+    a reading fails, or the replay fails."""
     try:
         settings = load_settings(args.env_file)
         keys = load_node_keys(settings)
+        signer = load_signer(settings)
         influx = InfluxSettings.from_env(read_env(args.env_file))
+        plan = load_replay(args)
     except SettingsError as error:
         log.error("%s", error)
         return 1
-    with Store(influx) as store:
-        return serve(settings, keys, store)
+    # The 5 s state tick has its own connection, so it never waits on a reading's write.
+    with Store(influx) as store, Store(influx) as state_store:
+        return serve(settings, keys, signer, store, state_store, plan)
 
 
-def serve(settings: Settings, keys: NodeKeys, store: Store) -> int:
+def serve(
+    settings: Settings,
+    keys: NodeKeys,
+    signer: AckSigner,
+    store: Store,
+    state_store: Store,
+    plan: ReplayPlan | None,
+) -> int:
     """Runs the server until Ctrl-C or SIGTERM, checking readings against the
-    given keys and storing them in the given store, and returns the exit code
-    main() describes."""
+    given keys, storing them in store, acking them with signer, storing each
+    node's state every 5 s in state_store, and replaying plan's flight if
+    given, and returns the exit code run_server describes."""
     log.info("checking readings from %s", ", ".join(keys.nodes))
     nodes = Nodes()
-    # Set once the server starts to stop: it ends the subscriber's worker and
-    # any wait for InfluxDB in the pipeline together.
+    # Set once the server starts to stop: it ends the subscriber's worker, any
+    # wait for InfluxDB in the pipeline, and the 5 s state tick together.
     stopping = threading.Event()
     pipeline = ReadingPipeline(store, ReadingChecker(keys, nodes), nodes, stopping)
     try:
-        subscriber = ReadingSubscriber(settings, StoredReadings(pipeline), stopping)
+        subscriber = ReadingSubscriber(settings, AckedReadings(pipeline, nodes, signer), stopping)
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1
+    states = NodeStates(nodes, keys.nodes, state_store)
+    threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
+    # The replay corrects with the node's pressure as the server has it; there is one node.
+    node = keys.nodes[0]
+    replay = plan and plan.start(lambda at: nodes.reference(node, at), subscriber.request_stop)
+    try:
+        code = listen(settings, subscriber)
+    finally:
+        stopping.set()
+        error = replay.finish() if replay else None
+    if error is not None:
+        log.error("the flight replay stopped: %s", error)
+        return 1
+    if code == 0:
+        log.info("stopped")
+    return code
+
+
+def listen(settings: Settings, subscriber: ReadingSubscriber) -> int:
+    """Runs the subscriber until Ctrl-C or SIGTERM, and returns the exit code
+    run_server describes, logging why when it is 1."""
 
     # Ctrl-C and docker stop end the server cleanly, between messages. The
     # handlers only set a flag; run() does the disconnecting.
@@ -243,7 +265,6 @@ def serve(settings: Settings, keys: NodeKeys, store: Store) -> int:
         # at /dev/null stops Python printing a second error when it exits.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
-    log.info("stopped")
     return 0
 
 

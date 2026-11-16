@@ -7,6 +7,7 @@ written to disk, so no test key can be mistaken for a real node's key.
 
 import base64
 import json
+import queue
 import ssl
 import time
 from pathlib import Path
@@ -112,3 +113,42 @@ class FakeNode:
         finally:
             client.disconnect()
             client.loop_stop()
+
+
+class AckListener:
+    """Logs in as a node, subscribes to its ack topic, and collects every ack
+    that arrives, as the node's firmware would receive them. Use it in a with block."""
+
+    def __init__(self, node_id: str, host: str, port: int, ca_file: Path, password: str) -> None:
+        """Prepares the login; nothing connects until the with block starts."""
+        self._topic = f"heimdall/v1/node/{node_id}/ack"
+        self._where = (host, port)
+        self._subscribed = queue.Queue()
+        self._acks: queue.Queue[str] = queue.Queue()
+        # Its own client id, so it never pushes the node's publishing client off.
+        self._client = mqtt.Client(
+            callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+            client_id=f"fake-{node_id}-acks",
+            protocol=mqtt.MQTTv311,
+        )
+        self._client.tls_set(ca_certs=str(ca_file), tls_version=ssl.PROTOCOL_TLS_CLIENT)
+        self._client.username_pw_set(node_id, password)
+        self._client.on_connect = lambda client, *_: client.subscribe(self._topic, qos=0)
+        self._client.on_subscribe = lambda *_: self._subscribed.put(True)
+        self._client.on_message = lambda _c, _u, message: self._acks.put(message.payload.decode())
+
+    def __enter__(self) -> "AckListener":
+        """Connects and waits until the broker has the subscription, so no ack is missed."""
+        self._client.connect(*self._where)
+        self._client.loop_start()
+        self._subscribed.get(timeout=10)
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        """Disconnects."""
+        self._client.disconnect()
+        self._client.loop_stop()
+
+    def next_ack(self, timeout: float = 10) -> str:
+        """Returns the next ack to arrive, as its compact JWS, waiting up to timeout seconds."""
+        return self._acks.get(timeout=timeout)
