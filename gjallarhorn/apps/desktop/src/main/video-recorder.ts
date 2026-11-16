@@ -1,6 +1,7 @@
 import { avcCodecString, nalType, parseSps, type TimedFrame } from "@gjallarhorn/tello-core";
 import type { FlightEventInput } from "./flight-types";
-import { Mp4Writer, type FrameWriter, type TrackInfo } from "./mp4-writer";
+import { Mp4Writer } from "./mp4-writer";
+import type { FrameWriter, TrackInfo } from "./video-types";
 
 /** Used for the last frame's length, which no next frame tells us: the Tello's 30 frames a second. */
 const LAST_FRAME_MS = 1000 / 30;

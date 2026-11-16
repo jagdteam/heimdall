@@ -1,6 +1,7 @@
 import type { CommandResult, TelloSession, TelloState, UdpTransport } from "@gjallarhorn/tello-core";
 import type { ActionResult, ControllerOptions, DroneMode, LogEntry, Snapshot } from "./controller-types";
 import { ERROR_EVENT_GAP_MS, MAX_LOG, STANDARD_IP, TAKEOFF_LONG_HINT } from "./controller-text";
+import { DEFAULT_RELAY_PORT, type RunningVideo } from "./video-types";
 import type { WifiStatus } from "./wifi-types";
 
 /** Current local time as HH:MM:SS for the log. */
@@ -49,6 +50,8 @@ export class ControllerBase {
   protected hopToken: object | null = null;
   /** Date.now() when the session entered takingoff; null otherwise. */
   protected takeoffSince: number | null = null;
+  /** The running video relay and recording; null while the video is off. */
+  protected video: RunningVideo | null = null;
 
   /** Keep the options and the callback that receives every new snapshot; start in the chosen mode. */
   constructor(
@@ -83,6 +86,8 @@ export class ControllerBase {
       stickArmEpoch: s?.stickArmEpoch ?? 0,
       mayBeAirborne: this.mayBeAirborne,
       motorsDown: this.motorsDown,
+      videoOn: this.video !== null,
+      relayPort: this.opts.relayPort ?? DEFAULT_RELAY_PORT,
     };
   }
 
@@ -174,6 +179,7 @@ export class ControllerBase {
   /** Closes the session and its flight log. The transport stays open unless closeTransport is true. */
   protected async discardSession(closeTransport = false): Promise<void> {
     this.clearStateTimer();
+    await this.stopVideoPipeline();
     const session = this.session;
     for (const u of this.unsubs) u();
     this.unsubs = [];
@@ -182,6 +188,15 @@ export class ControllerBase {
     await session?.close();
     this.stopRecording();
     if (closeTransport) await this.closeTransport();
+  }
+
+  /** Stop the video relay and finish its recording, if the video is on. The flight log is still open here. */
+  protected async stopVideoPipeline(): Promise<void> {
+    const video = this.video;
+    this.video = null;
+    if (video === null) return;
+    const s = await video.stop();
+    this.addLog(`Video off: ${s.frames} frames recorded, ${s.relayed} datagrams relayed`);
   }
 
   /** Turn a socket error into a hint and a log line; repeats within a second are shown but not logged again. */

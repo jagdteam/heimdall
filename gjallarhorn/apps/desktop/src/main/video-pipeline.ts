@@ -1,36 +1,13 @@
-import { TimedFrameAssembler, type UdpTransport } from "@gjallarhorn/tello-core";
-import type { FlightEventInput } from "./flight-types";
-import { VideoRecorder, type VideoRecorderOptions } from "./video-recorder";
+import { TimedFrameAssembler } from "@gjallarhorn/tello-core";
+import { VideoRecorder } from "./video-recorder";
 import { VideoRelay } from "./video-relay";
-
-/** What the video pipeline needs to start. */
-export interface VideoPipelineOptions {
-  transport: UdpTransport;
-  /** The local port the drone's video arrives on (11111). */
-  videoPort: number;
-  relayPort: number;
-  /** The MP4 to record into, or null to only relay (no flight log open). */
-  mp4Path: string | null;
-  log: (e: FlightEventInput) => void;
-  /** The clock frames are timed with; the flight log uses Date.now too, so times line up. */
-  now?: () => number;
-  makeWriter?: VideoRecorderOptions["makeWriter"];
-}
-
-/** Counts for the flight log and the screen. */
-export interface VideoStats {
-  frames: number;
-  skipped: number;
-  relayed: number;
-  relayErrors: number;
-  recordError: string | null;
-}
+import type { RunningVideo, VideoPipelineOptions, VideoStats } from "./video-types";
 
 /**
  * The video side of a session: each datagram from the drone is relayed first, untouched, so the
  * vision code gets it with no added delay, then cut into timed frames for the recording.
  */
-export class VideoPipeline {
+export class VideoPipeline implements RunningVideo {
   private readonly relay: VideoRelay;
   private readonly frames = new TimedFrameAssembler();
   private readonly recorder: VideoRecorder | null;

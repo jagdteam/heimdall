@@ -6,6 +6,7 @@ import { buildEndpoints, isTrustedUrl } from "./config";
 import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
 import { isSticks, isUiAction, isUiSource } from "./flight-types";
+import { VideoPipeline } from "./video-pipeline";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
 const env = process.env;
@@ -51,6 +52,7 @@ const controller = new FlightController(
         statePort: t.statePort,
         bindAddress: "0.0.0.0",
       }),
+    startVideo: (o) => new VideoPipeline(o),
   },
   (s: Snapshot) => {
     if (win && !win.isDestroyed()) win.webContents.send("gj:snapshot", s);
@@ -114,6 +116,7 @@ handle("gj:setMode", (_e, mode) =>
     : { ok: false, message: "Unknown mode" },
 );
 handle("gj:probe", () => controller.probe());
+handle("gj:video", (_e, on) => (on === true ? controller.startVideo() : controller.stopVideo()));
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:reset", () => controller.reset());
 handle("gj:confirmOnGround", () => controller.confirmOnGround());

@@ -1,27 +1,5 @@
 import { EncodedPacket, EncodedVideoPacketSource, FilePathTarget, Mp4OutputFormat, Output } from "mediabunny";
-
-/** The track facts the MP4 needs before the first frame, read from the stream's SPS. */
-export interface TrackInfo {
-  /** For example "avc1.4d401f". */
-  codec: string;
-  width: number;
-  height: number;
-}
-
-/** One frame for the file: Annex-B bytes, whether it is a keyframe, and its time and length in seconds. */
-export interface Mp4Frame {
-  data: Uint8Array;
-  key: boolean;
-  timestampS: number;
-  durationS: number;
-}
-
-/** What VideoRecorder needs from a file writer; tests swap in a fake. */
-export interface FrameWriter {
-  add(frame: Mp4Frame): Promise<void>;
-  finish(): Promise<void>;
-  cancel(): Promise<void>;
-}
+import type { FrameWriter, Mp4Frame, TrackInfo } from "./video-types";
 
 /**
  * Writes H.264 frames to an MP4 file with mediabunny. The file is fragmented, so everything up to
