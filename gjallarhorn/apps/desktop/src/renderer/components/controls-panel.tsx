@@ -21,7 +21,7 @@ export function ControlsPanel(props: { snap: Snapshot; vm: ViewModel; input: Fli
         vm={vm}
         deps={input.deps}
         progress={holds.progress}
-        holding={holds.hold.holding}
+        hold={holds.hold}
         onStart={() => {
           input.holdSource.current = "pointer";
           ui("emergency-hold-start", "pointer");

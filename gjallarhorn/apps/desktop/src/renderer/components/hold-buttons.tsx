@@ -101,7 +101,8 @@ export function EmergencyButton(props: {
   vm: ViewModel;
   deps: InputDeps;
   progress: number;
-  holding: boolean;
+  /** The Esc/button hold itself, read live on pointer down so an Esc hold that began this tick is seen. */
+  hold: { readonly holding: boolean };
   onStart: () => void;
 }) {
   const { vm, deps } = props;
@@ -110,7 +111,7 @@ export function EmergencyButton(props: {
       className="btn danger"
       disabled={!vm.emergencyEnabled}
       onPointerDown={(e) => {
-        if (e.button === 0 && vm.emergencyEnabled && !props.holding) props.onStart();
+        if (e.button === 0 && vm.emergencyEnabled && !props.hold.holding) props.onStart();
         onPointerDown(e, deps);
       }}
       onPointerUp={() => onPointerEnd(deps)}
