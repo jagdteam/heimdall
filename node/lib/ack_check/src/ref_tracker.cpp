@@ -3,9 +3,10 @@
 
 #include <string.h>
 
-// Keeps the newer of the held ack and `ack`; a new boot always counts as newer.
-void RefTracker::keep(const ParsedAck& ack) {
-  if (have_ && ack.boot == held_.boot && ack.seq < held_.seq) return;
+// Keeps `ack` if it is for this boot and at least as new as the held one.
+void RefTracker::keep(const ParsedAck& ack, uint32_t myBoot) {
+  if (ack.boot != myBoot) return;
+  if (have_ && held_.boot == myBoot && ack.seq < held_.seq) return;
   held_ = ack;
   have_ = true;
 }

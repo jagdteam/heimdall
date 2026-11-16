@@ -12,8 +12,9 @@ static const unsigned kRefWordMax = kAckIdMax + 1;  // the REF line plus its NUL
 // Keeps one ack: the newest by (boot, seq). Feed it only acks that verifyAck passed.
 class RefTracker {
  public:
-  // Keeps `ack` unless it is older than the one held (same boot, lower seq), so a late ack never wins.
-  void keep(const ParsedAck& ack);
+  // Keeps `ack` only when it is for the node's current boot and not older than the one held, so a late
+  // ack, or one left over from an earlier boot, never replaces a newer one.
+  void keep(const ParsedAck& ack, uint32_t myBoot);
 
   // True while the held ack passes checkAckFields for this node, boot and current seq.
   bool refOk(const char* myNode, uint32_t myBoot, uint32_t mySeq) const;

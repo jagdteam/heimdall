@@ -23,8 +23,9 @@ class RefStatus {
   const char* line() const;
 
  private:
-  // Checks one ack message and keeps it if its signature and layout are good; prints the outcome.
-  void offer(const char* msg, size_t len);
+  // Checks one ack message and keeps it if its signature and layout are good and it is for this boot;
+  // prints the outcome.
+  void offer(const char* msg, size_t len, uint32_t myBoot);
 
   RefTracker tracker_;
   char line_[kRefWordMax] = "NO ACK";

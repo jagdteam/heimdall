@@ -22,7 +22,7 @@ void RefStatus::begin() {
 }
 
 // Verifies the ack, prints "ACK: boot=.. seq=.. state=.." or why it was refused, and keeps a good one.
-void RefStatus::offer(const char* msg, size_t len) {
+void RefStatus::offer(const char* msg, size_t len, uint32_t myBoot) {
   ParsedAck ack;
   AckVerdict v = verifyAck(msg, len, kServerKeyXy, &ack);
   if (v != AckVerdict::Ok) {
@@ -34,14 +34,14 @@ void RefStatus::offer(const char* msg, size_t len) {
     return;
   }
   Serial.printf("ACK: boot=%lu seq=%lu state=%s\n", (unsigned long)ack.boot, (unsigned long)ack.seq, ack.state);
-  tracker_.keep(ack);
+  tracker_.keep(ack, myBoot);
 }
 
 // Takes a new ack if one came, then recomputes the LED and the REF line; prints each change of the line.
 bool RefStatus::update(MqttLink& mqtt, uint32_t myBoot, uint32_t mySeq) {
   char msg[kAckMessageMax];
   size_t len = mqtt.takeAck(msg, sizeof(msg));
-  if (len > 0) offer(msg, len);
+  if (len > 0) offer(msg, len, myBoot);
   bool on = tracker_.refOk(kNodeId, myBoot, mySeq);
   if (on != ledOn_) {
     ledOn_ = on;
