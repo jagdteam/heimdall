@@ -116,6 +116,9 @@ describe("FlightController video", () => {
     expect(lines.some((l) => l.type === "send" && l.text === "streamoff")).toBe(true);
   });
 
+});
+
+describe("FlightController video across presses and disconnects", () => {
   it("gives a second Video press in the same flight its own MP4, so the first is kept", async () => {
     await setup();
     expect((await ctl.connect()).ok).toBe(true);

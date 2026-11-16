@@ -3,10 +3,14 @@ import { ControllerProbe } from "./controller-probe";
 import type { ActionResult } from "./controller-types";
 import { DEFAULT_RELAY_PORT } from "./video-types";
 
-/** The flight log's path with .mp4 in place of .jsonl, so a flight's video sits next to its log. */
-export function mp4PathFor(logPath: string | null): string | null {
+/**
+ * The flight log's path with .mp4 in place of .jsonl, so a flight's video sits next to its log. The nth
+ * Video press in one flight (n > 1) gets "-n" before .mp4, so it never overwrites an earlier recording.
+ */
+export function mp4PathFor(logPath: string | null, n = 1): string | null {
   if (logPath === null) return null;
-  return logPath.endsWith(".jsonl") ? `${logPath.slice(0, -".jsonl".length)}.mp4` : `${logPath}.mp4`;
+  const stem = logPath.endsWith(".jsonl") ? logPath.slice(0, -".jsonl".length) : logPath;
+  return n > 1 ? `${stem}-${n}.mp4` : `${stem}.mp4`;
 }
 
 /**
@@ -14,6 +18,22 @@ export function mp4PathFor(logPath: string | null): string | null {
  * it next to the flight log. Off by default, so a plain flight works exactly as before.
  */
 export class ControllerVideo extends ControllerProbe {
+  /** The flight log the recordings so far belong to, and how many Video presses it has had. */
+  private videoLog: string | null = null;
+  private videoPresses = 0;
+
+  /** The MP4 for this Video press: the first in a flight log takes its plain name, later ones a number. */
+  private nextMp4Path(): string | null {
+    const log = this.recording ? (this.opts.recorder?.path ?? null) : null;
+    if (log === null) return null;
+    if (log !== this.videoLog) {
+      this.videoLog = log;
+      this.videoPresses = 0;
+    }
+    this.videoPresses++;
+    return mp4PathFor(log, this.videoPresses);
+  }
+
   /** Switch the drone's video on and start relaying and recording it. Needs a connected session. */
   async startVideo(): Promise<ActionResult> {
     if (this.video !== null) return { ok: true };
@@ -30,7 +50,7 @@ export class ControllerVideo extends ControllerProbe {
     }
     if (this.session !== s || this.video !== null) return { ok: false, message: "The session changed" };
     const relayPort = this.opts.relayPort ?? DEFAULT_RELAY_PORT;
-    const mp4Path = this.recording ? mp4PathFor(this.opts.recorder?.path ?? null) : null;
+    const mp4Path = this.nextMp4Path();
     this.video = start({
       transport: t,
       videoPort: this.opts.videoPort ?? TELLO_DEFAULTS.videoPort,
