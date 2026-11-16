@@ -7,6 +7,7 @@
 # HEIMDALL_SERVER_KEY_FILE names another public key for a bench build against a server whose private key
 # is not the real one (the real one is only on the server machine); never flash such a build to stay.
 import base64
+import binascii
 import os
 
 Import("env")  # noqa: F821  (provided by PlatformIO)
@@ -30,7 +31,10 @@ if "PRIVATE KEY" in pem:
 lines = [line.strip() for line in pem.splitlines() if line.strip()]
 if lines[:1] != ["-----BEGIN PUBLIC KEY-----"] or lines[-1:] != ["-----END PUBLIC KEY-----"]:
     raise SystemExit(f"server_key_header.py: {key_path} is not a PEM public key")
-der = base64.b64decode("".join(lines[1:-1]), validate=True)
+try:
+    der = base64.b64decode("".join(lines[1:-1]), validate=True)
+except binascii.Error as error:
+    raise SystemExit(f"server_key_header.py: {key_path} has bad base64 between its PEM lines ({error})")
 if len(der) != len(P256_SPKI_PREFIX) + 64 or not der.startswith(P256_SPKI_PREFIX):
     raise SystemExit(f"server_key_header.py: {key_path} is not an uncompressed P-256 key")
 xy = der[len(P256_SPKI_PREFIX):]
