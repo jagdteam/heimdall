@@ -22,6 +22,10 @@ Mosquitto 2.1 in Docker, listening only on TLS port 8883. Every client logs in, 
 
 The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts. It refuses any message over 4 KiB (`max_packet_size` in `mosquitto/mosquitto.conf`), so no login can fill that queue with huge messages.
 
+One login means one session: the broker names each client's session after its login, whatever client id the client sends (`use_username_as_clientid`). So no login can take over another's session, such as the server's with its queued readings. It also means each login has one connection at a time: a second connection as the same login pushes the first off, and one that starts clean throws away that login's queued messages. Never log in as `server` by hand while the server's readings matter.
+
+Updating a broker that ran before this rule (HMDL-62): the server's old session, `heimdall-server`, can no longer be reached and keeps collecting readings. Once the server has stored everything (its log goes quiet), run `docker compose --env-file ../.env down` from `infra/`, then `docker volume rm heimdall_mosquitto-data`, then start it again. This deletes only the broker's queued messages; readings in InfluxDB and Grafana's settings stay.
+
 ## InfluxDB and Grafana
 
 InfluxDB 2 keeps every reading in the bucket `heimdall` for 30 days, in the layout `docs/data-schema.md` gives. Grafana shows them. Its InfluxDB data source and its dashboards load from `dashboard/` at every start, so a fresh start needs no clicking.
