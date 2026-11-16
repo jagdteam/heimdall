@@ -1,8 +1,5 @@
 import type { CommandResult, TelloSession } from "@gjallarhorn/tello-core";
-import { rawSend, runAction } from "./controller-act";
-import { ControllerBase } from "./controller-base";
-import { doConnect } from "./controller-connect";
-import { probeGround } from "./controller-probe";
+import { ControllerProbe } from "./controller-probe";
 import { LAND_FIRST, LAND_WAIT_MS, LAND_WHILE_TAKEOFF_HINT, LOST_LINK_WAIT_MS, RESET_BUSY } from "./controller-text";
 import type { ActionResult, DroneMode, ProbeResult } from "./controller-types";
 import { isUiAction, isUiSource, resetBlock } from "./flight-types";
@@ -19,7 +16,7 @@ export type {
 } from "./controller-types";
 
 /** Owns one TelloSession for the desktop UI and turns its events into snapshots. */
-export class FlightController extends ControllerBase {
+export class FlightController extends ControllerProbe {
   /** Stick input from the pilot. Four finite numbers, rounded and clamped to -100..100; anything else, or no session, is ignored. */
   setSticks(s: unknown): void {
     if (!this.session || typeof s !== "object" || s === null) return;
@@ -45,7 +42,7 @@ export class FlightController extends ControllerBase {
   /** Connect to the drone; a second call while one is running shares the same attempt. */
   connect(): Promise<CommandResult> {
     if (this.connecting) return this.connecting;
-    const p = doConnect(this).finally(() => {
+    const p = this.doConnect().finally(() => {
       this.connecting = undefined;
     });
     this.connecting = p;
@@ -164,7 +161,7 @@ export class FlightController extends ControllerBase {
   /** Land. With no usable session but a possibly airborne drone, send land straight to the socket. */
   land(): Promise<CommandResult> {
     this.hopToken = null;
-    if (this.mayBeAirborne && this.noSendingSession()) return rawSend(this, "land");
+    if (this.mayBeAirborne && this.noSendingSession()) return this.rawSend("land");
     if (this.session?.basePhase === "takingoff") {
       this.hint = LAND_WHILE_TAKEOFF_HINT;
       this.emit();
@@ -183,13 +180,13 @@ export class FlightController extends ControllerBase {
   /** Emergency stop. With no usable session but a possibly airborne drone, send it straight to the socket. */
   emergency(): Promise<CommandResult> {
     this.hopToken = null;
-    if (this.mayBeAirborne && this.noSendingSession()) return rawSend(this, "emergency");
+    if (this.mayBeAirborne && this.noSendingSession()) return this.rawSend("emergency");
     return this.act("emergency", (s) => s.emergency());
   }
 
   /** Ground-only questions to the drone; see probeGround. */
   probe(): Promise<ProbeResult> {
-    return probeGround(this);
+    return this.probeGround();
   }
 
   /** True when the drone may be off the ground: the sticky mayBeAirborne flag, flying phases, or last height above 0. */
@@ -248,6 +245,6 @@ export class FlightController extends ControllerBase {
     run: (s: TelloSession) => Promise<CommandResult>,
     label?: string,
   ): Promise<CommandResult> {
-    return runAction(this, text, run, label);
+    return this.runAction(text, run, label);
   }
 }
