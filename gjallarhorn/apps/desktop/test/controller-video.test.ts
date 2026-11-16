@@ -80,6 +80,7 @@ describe("FlightController video", () => {
   it("names the MP4 after the flight log", () => {
     expect(mp4PathFor("C:/logs/flight-20261115-101500.jsonl")).toBe("C:/logs/flight-20261115-101500.mp4");
     expect(mp4PathFor(null)).toBeNull();
+    expect(mp4PathFor("C:/logs/flight-20261115-101500.jsonl", 2)).toBe("C:/logs/flight-20261115-101500-2.mp4");
   });
 
   it("is refused before connecting", async () => {
@@ -113,6 +114,24 @@ describe("FlightController video", () => {
     expect(stop.frames as number).toBeGreaterThan(0);
     expect(stop.recordError).toBeNull();
     expect(lines.some((l) => l.type === "send" && l.text === "streamoff")).toBe(true);
+  });
+
+  it("gives a second Video press in the same flight its own MP4, so the first is kept", async () => {
+    await setup();
+    expect((await ctl.connect()).ok).toBe(true);
+    const logPath = recorder.path!;
+    expect((await ctl.startVideo()).ok).toBe(true);
+    await vi.waitFor(() => expect(relayed).toBeGreaterThan(30), { timeout: 5000 });
+    expect((await ctl.stopVideo()).ok).toBe(true);
+    const seen = relayed;
+    expect((await ctl.startVideo()).ok).toBe(true);
+    await vi.waitFor(() => expect(relayed).toBeGreaterThan(seen + 30), { timeout: 5000 });
+    expect((await ctl.stopVideo()).ok).toBe(true);
+    const starts = logLines(logPath).filter((l) => l.type === "video-start");
+    expect(starts.map((l) => l.file)).toEqual([mp4PathFor(logPath), mp4PathFor(logPath, 2)]);
+    expect(starts[0]!.file).not.toBe(starts[1]!.file);
+    expect(existsSync(mp4PathFor(logPath)!)).toBe(true);
+    expect(existsSync(mp4PathFor(logPath, 2)!)).toBe(true);
   });
 
   it("stops the video and finishes the MP4 on disconnect", async () => {
