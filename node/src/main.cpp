@@ -196,9 +196,8 @@ static void sendReading(const char* body, uint32_t now) {
     return;
   }
   const char* message = readingSigner.sign(body, seq);  // never sent unsigned
-  if (message == nullptr) {
-    return;  // the signer printed why
-  }
+  tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
+  if (message == nullptr) return;  // the signer printed why
   int id = mqttLink.publish(message, now);
   if (id < 0) {
     Serial.printf("WARNING: reading seq=%lu not sent: MQTT client refused it\n", (unsigned long)seq);
@@ -277,6 +276,7 @@ void setup() {
   netLink.begin();
   mqttLink.begin();
   readingSigner.begin();  // shares the I2C bus with the sensors, so after Wire.begin
+  tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
   Serial.println("heimdall node: sensors ready");
 }
 
