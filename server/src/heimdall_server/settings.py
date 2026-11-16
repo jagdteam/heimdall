@@ -2,6 +2,7 @@
 and where InfluxDB is, read from .env at the repo root (.env.example lists
 every key)."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -92,6 +93,44 @@ def _required(env: Mapping[str, str], key: str) -> str:
         raise SettingsError(f"{key} is missing or empty in .env")
     if value == PLACEHOLDER_PASSWORD or (value.startswith("<") and value.endswith(">")):
         raise SettingsError(f"{key} is still the .env.example placeholder; set a real value")
+    return value
+
+
+@dataclass(frozen=True)
+class DroneSettings:
+    """The room's ceiling, in metres above the drone's takeoff point, and the
+    alert margin below it: the ceiling alert is on while the drone is closer
+    to the ceiling than that (docs/data-schema.md, Drone altitude)."""
+
+    ceiling_m: float
+    alert_margin_m: float
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "DroneSettings":
+        """Builds the settings from .env values. Raises SettingsError naming the
+        key when the ceiling is not a positive number of metres, or the margin
+        is not from 0 to below the ceiling."""
+        ceiling_m = _metres(env, "CEILING_M")
+        if ceiling_m <= 0:
+            raise SettingsError(f"CEILING_M must be above 0 m, not {ceiling_m}")
+        margin_m = _metres(env, "CEILING_ALERT_MARGIN_M")
+        if not 0 <= margin_m < ceiling_m:
+            raise SettingsError(
+                f"CEILING_ALERT_MARGIN_M must be from 0 to below CEILING_M ({ceiling_m} m), "
+                f"not {margin_m}"
+            )
+        return cls(ceiling_m=ceiling_m, alert_margin_m=margin_m)
+
+
+def _metres(env: Mapping[str, str], key: str) -> float:
+    """Returns the key's value as a finite number of metres."""
+    text = _required(env, key)
+    try:
+        value = float(text)
+    except ValueError as error:
+        raise SettingsError(f"{key} must be a number of metres, not {text!r}") from error
+    if not math.isfinite(value):
+        raise SettingsError(f"{key} must be a number of metres, not {text!r}")
     return value
 
 
