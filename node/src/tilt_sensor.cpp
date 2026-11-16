@@ -23,3 +23,9 @@ bool TiltSensor::readAcceleration(float& x, float& y, float& z) {
   z = accel.acceleration.z;
   return x != 0.0f || y != 0.0f || z != 0.0f;
 }
+
+// Takes the one wrong read that follows an ATECC608A command, so the tamper check never sees it.
+void TiltSensor::discardSample() {
+  float x, y, z;
+  (void)readAcceleration(x, y, z);
+}

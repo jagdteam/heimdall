@@ -18,6 +18,13 @@ class TiltSensor {
   // all zero, which means no usable reading.
   bool readAcceleration(float& x, float& y, float& z);
 
+  // Reads once and throws the result away. Call it after every ATECC608A command: the first
+  // MPU-6050 read after the chip has been idle for a few seconds returns a wrong Z (about 3.3
+  // instead of 8.2 m/s^2), even 37 ms later, and the read after it is right (2026-11-16 bench,
+  // 12 of 12 times). Fed to the tamper check, that one sample counts as a 0.58 g jolt and trips
+  // tamper on every signed reading while armed. The cause on the shared I2C bus is not known yet.
+  void discardSample();
+
  private:
   static const uint8_t kI2cAddress = 0x68;  // AD0 tied to ground on our board
   TwoWire& bus_;
