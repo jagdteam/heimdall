@@ -36,7 +36,7 @@ How frame times line up with the state log:
 - The MP4 counts time from the first frame. The `video-first-frame` line gives that frame's `epochMs`, on the same `Date.now()` clock as every log line's `t`. So a frame's wall-clock time is `epochMs + its MP4 time`, and it can be set against the `state` lines directly.
 - State lines are written when each state packet arrives, so both sides are arrival times on one clock. The 50 ms check (HMDL-45) is measured on a live flight.
 
-To try it with the fake drone, start it with the test clip: `npm run fake-tello -- --video fixtures/synthetic/testsrc-960x720-3s.h264`.
+To try it with the fake drone, start it with the test clip instead of `npm run fake-tello`: `npm start -w @gjallarhorn/fake-tello -- --video ../../fixtures/synthetic/testsrc-960x720-3s.h264` (the path is from `tools/fake-tello/`).
 
 ## Layout
 
