@@ -205,6 +205,7 @@ void setup() {
   }
   armEvents.load();
   tamperAlarm.begin();
+  tamperAlarm.update(sequence.record().tamper, millis());  // a saved tamper stays silent; one found next beeps
   refStatus.begin();
   armEvents.checkAtBoot();
   uint32_t boot = 0;
