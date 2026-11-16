@@ -19,3 +19,9 @@ Read `README.md` first. Follow `CONTRIBUTING.md`; every rule in it applies to ag
 ## Team brain
 
 The mission, rules, decisions, owners, plans, and kit pinout live in the team brain: the private repo `jagdteam/heimdall-brain`. Clone it next to your other brains, for example at `~/brains/heimdall`, then start at its `INDEX.md` and `constraints.md`.
+
+## Issue Log
+
+Significant bugs found and discussed, newest first, with the date found, the date resolved (or Open), and how.
+
+- **Any broker login could take over the server's session (HMDL-62).** Found 2026-11-14. Resolved: Open until PR merges. The broker let a client choose any client id, so the node's login, whose password sits in its flash, could connect as `heimdall-server`, push the real server off, and lose the readings queued for it. Resolution: `use_username_as_clientid true` in `infra/mosquitto/mosquitto.conf` names each session after its login; the server's client id is now its login, `server`; `infra/tests/test-broker.sh` checks that a reading queued for the server survives another login using its id.
