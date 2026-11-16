@@ -4,6 +4,8 @@
 # is generated from it at build time instead of committed (include/server_key.h is gitignored). The node
 # checks every ack's signature with these 64 bytes (X then Y). A missing or malformed key stops the build:
 # a node that cannot check acks must not be flashed.
+# HEIMDALL_SERVER_KEY_FILE names another public key for a bench build against a server whose private key
+# is not the real one (the real one is only on the server machine); never flash such a build to stay.
 import base64
 import os
 
@@ -13,7 +15,10 @@ Import("env")  # noqa: F821  (provided by PlatformIO)
 P256_SPKI_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
 
 project_dir = env["PROJECT_DIR"]  # noqa: F821
-key_path = os.path.join(project_dir, "..", "keys", "server.pub")
+default_key = os.path.join(project_dir, "..", "keys", "server.pub")
+key_path = os.environ.get("HEIMDALL_SERVER_KEY_FILE", default_key)
+if key_path != default_key:
+    print(f"server_key_header.py: WARNING: acks checked against {key_path}, not keys/server.pub (bench build)")
 header_path = os.path.join(project_dir, "include", "server_key.h")
 
 if not os.path.isfile(key_path):
