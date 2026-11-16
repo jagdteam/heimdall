@@ -17,8 +17,9 @@ class AlarmPattern {
   // Silences the pattern at once.
   void stop();
 
-  // True while a beep should sound at nowMs. Safe across the millis() wrap.
-  bool toneOn(uint32_t nowMs) const;
+  // True while a beep should sound at nowMs. Safe across the millis() wrap: once the beeps are over
+  // it stops for good, so a tamper that stays set past a wrap 49.7 days later does not beep again.
+  bool toneOn(uint32_t nowMs);
 
  private:
   bool running_ = false;

@@ -40,10 +40,12 @@ void test_beeps_for_30_seconds() {
     wasOn = on;
   }
   TEST_ASSERT_EQUAL(75, beeps);
-  TEST_ASSERT_TRUE(pattern.toneOn(29600));   // inside the last beep (29600 to 29800)
-  TEST_ASSERT_FALSE(pattern.toneOn(29800));  // after the last beep
-  TEST_ASSERT_FALSE(pattern.toneOn(30000));
-  TEST_ASSERT_FALSE(pattern.toneOn(35000));
+  AlarmPattern edge;  // the edges, in time order: the pattern stops itself once the 30 s are over
+  edge.start(0);
+  TEST_ASSERT_TRUE(edge.toneOn(29600));   // inside the last beep (29600 to 29800)
+  TEST_ASSERT_FALSE(edge.toneOn(29800));  // after the last beep
+  TEST_ASSERT_FALSE(edge.toneOn(30000));
+  TEST_ASSERT_FALSE(edge.toneOn(35000));
 }
 
 // stop() silences at once, even mid-beep.
