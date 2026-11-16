@@ -158,4 +158,4 @@ Each SlotConfig and KeyConfig is two bytes, little-endian: slot 0's SlotConfig i
 
 ## Tamper alarm
 
-The orange LED (D2) is on for as long as tamper is true, until a re-arm or a disarm. When tamper trips, the passive buzzer (D27) beeps 5 times, 200 ms on and 200 ms off, then stays quiet. A tamper saved before a reboot lights the LED at boot but does not beep again. If the buzzer is quiet, adjust `kAlarmToneHz` (2700 Hz) in `src/tamper_alarm.cpp` on the board.
+The orange LED (D2) is on for as long as tamper is true, until a re-arm or a disarm. When tamper trips, the passive buzzer (D27) beeps for 30 s, 200 ms on and 200 ms off, then stays quiet, so a tamper is heard without the alarm running on until the battery is flat. A re-arm or disarm stops it at once. A tamper saved before a reboot lights the LED at boot but does not beep again. If the buzzer is quiet, adjust `kAlarmToneHz` (2700 Hz) in `src/tamper_alarm.cpp` on the board.

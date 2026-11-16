@@ -4,14 +4,14 @@
 
 #include <stdint.h>
 
-static const int kAlarmBeeps = 5;           // beeps sounded when tamper trips, then quiet
+static const int kAlarmBeeps = 75;          // beeps sounded when tamper trips (30 s), then quiet
 static const uint32_t kBeepOnMs = 200;      // how long each beep sounds
-static const uint32_t kBeepOffMs = 200;     // the quiet gap after each beep (5 beeps take 2 s)
+static const uint32_t kBeepOffMs = 200;     // the quiet gap after each beep (75 beeps take 30 s)
 
-// Says when the buzzer should sound: 5 beeps of 200 ms with 200 ms gaps, from start().
+// Says when the buzzer should sound: 30 s of 200 ms beeps with 200 ms gaps, from start().
 class AlarmPattern {
  public:
-  // Begins the 5 beeps at nowMs (millis()). Calling it again restarts them.
+  // Begins the 30 s of beeps at nowMs (millis()). Calling it again restarts them.
   void start(uint32_t nowMs);
 
   // Silences the pattern at once.

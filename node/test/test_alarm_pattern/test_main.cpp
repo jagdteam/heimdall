@@ -28,21 +28,22 @@ void test_beep_on_then_gap() {
   TEST_ASSERT_FALSE(pattern.toneOn(1600));
 }
 
-// Exactly 5 beeps sound, then it stays quiet.
-void test_exactly_five_beeps() {
+// Beeps sound for 30 s (75 beeps), then it stays quiet.
+void test_beeps_for_30_seconds() {
   AlarmPattern pattern;
   pattern.start(0);
   int beeps = 0;
   bool wasOn = false;
-  for (uint32_t t = 0; t < 10000; ++t) {
+  for (uint32_t t = 0; t < 40000; ++t) {
     bool on = pattern.toneOn(t);
     if (on && !wasOn) ++beeps;
     wasOn = on;
   }
-  TEST_ASSERT_EQUAL(5, beeps);
-  TEST_ASSERT_TRUE(pattern.toneOn(1600));   // inside the 5th beep (1600 to 1800)
-  TEST_ASSERT_FALSE(pattern.toneOn(1800));  // after the 5th beep
-  TEST_ASSERT_FALSE(pattern.toneOn(5000));
+  TEST_ASSERT_EQUAL(75, beeps);
+  TEST_ASSERT_TRUE(pattern.toneOn(29600));   // inside the last beep (29600 to 29800)
+  TEST_ASSERT_FALSE(pattern.toneOn(29800));  // after the last beep
+  TEST_ASSERT_FALSE(pattern.toneOn(30000));
+  TEST_ASSERT_FALSE(pattern.toneOn(35000));
 }
 
 // stop() silences at once, even mid-beep.
@@ -55,15 +56,15 @@ void test_stop_silences() {
   TEST_ASSERT_FALSE(pattern.toneOn(400));
 }
 
-// start() again restarts the 5 beeps from the new time.
+// start() again restarts the 30 s of beeps from the new time.
 void test_start_again_restarts() {
   AlarmPattern pattern;
   pattern.start(0);
-  TEST_ASSERT_FALSE(pattern.toneOn(5000));
-  pattern.start(6000);
-  TEST_ASSERT_TRUE(pattern.toneOn(6000));
-  TEST_ASSERT_FALSE(pattern.toneOn(6200));
-  TEST_ASSERT_TRUE(pattern.toneOn(6400));
+  TEST_ASSERT_FALSE(pattern.toneOn(31000));
+  pattern.start(32000);
+  TEST_ASSERT_TRUE(pattern.toneOn(32000));
+  TEST_ASSERT_FALSE(pattern.toneOn(32200));
+  TEST_ASSERT_TRUE(pattern.toneOn(32400));
 }
 
 // A start just before millis() wraps still gives the same pattern across 0xFFFFFFFF.
@@ -76,14 +77,14 @@ void test_wraps_across_millis_rollover() {
   TEST_ASSERT_TRUE(pattern.toneOn(99));    // start + 199
   TEST_ASSERT_FALSE(pattern.toneOn(100));  // start + 200
   TEST_ASSERT_TRUE(pattern.toneOn(300));   // start + 400
-  TEST_ASSERT_FALSE(pattern.toneOn(1800));
+  TEST_ASSERT_FALSE(pattern.toneOn(1800));  // start + 1900, in a gap
 }
 
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_silent_before_start);
   RUN_TEST(test_beep_on_then_gap);
-  RUN_TEST(test_exactly_five_beeps);
+  RUN_TEST(test_beeps_for_30_seconds);
   RUN_TEST(test_stop_silences);
   RUN_TEST(test_start_again_restarts);
   RUN_TEST(test_wraps_across_millis_rollover);

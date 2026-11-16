@@ -1,4 +1,4 @@
-// The tamper alarm: the orange LED stays on while tamper is true, and the buzzer beeps 5 times
+// The tamper alarm: the orange LED stays on while tamper is true, and the buzzer beeps for 30 s
 // when tamper trips.
 #ifndef TAMPER_ALARM_H
 #define TAMPER_ALARM_H

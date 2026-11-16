@@ -1,6 +1,6 @@
 #include "alarm_pattern.h"
 
-// Begins the 5 beeps at nowMs.
+// Begins the 30 s of beeps at nowMs.
 void AlarmPattern::start(uint32_t nowMs) {
   running_ = true;
   startMs_ = nowMs;
