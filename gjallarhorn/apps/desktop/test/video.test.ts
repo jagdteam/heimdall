@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { ALL_FORMATS, EncodedPacketSink, FilePathSource, Input } from "mediabunny";
 import { AccessUnitAssembler, NalSplitter, type UdpTransport } from "@gjallarhorn/tello-core";
 import type { FlightEventInput } from "../src/main/flight-types";
-import type { FrameWriter, Mp4Frame } from "../src/main/mp4-writer";
+import type { FrameWriter, Mp4Frame } from "../src/main/video-types";
 import { VideoPipeline } from "../src/main/video-pipeline";
 import { VideoRecorder } from "../src/main/video-recorder";
 import { VideoRelay } from "../src/main/video-relay";
@@ -134,23 +134,23 @@ describe("VideoRelay", () => {
   });
 });
 
-describe("VideoPipeline", () => {
-  /** A transport that only delivers what the test pushes on the video port. */
-  function fakeTransport() {
-    let handler: ((d: Uint8Array) => void) | null = null;
-    const t: UdpTransport = {
-      send: async () => {},
-      onMessage: (_port, h) => {
-        handler = h;
-        return () => {
-          handler = null;
-        };
-      },
-      close: async () => {},
-    };
-    return { t, push: (d: Uint8Array) => handler?.(d), listening: () => handler !== null };
-  }
+/** A transport that only delivers what the test pushes on the video port. */
+function fakeTransport() {
+  let handler: ((d: Uint8Array) => void) | null = null;
+  const t: UdpTransport = {
+    send: async () => {},
+    onMessage: (_port, h) => {
+      handler = h;
+      return () => {
+        handler = null;
+      };
+    },
+    close: async () => {},
+  };
+  return { t, push: (d: Uint8Array) => handler?.(d), listening: () => handler !== null };
+}
 
+describe("VideoPipeline", () => {
   it("relays every datagram, records the frames, and logs start and stop", async () => {
     const sock = dgram.createSocket("udp4");
     await new Promise<void>((r) => sock.bind(0, "127.0.0.1", () => r()));

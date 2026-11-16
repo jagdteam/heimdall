@@ -112,6 +112,9 @@ describe("TimedFrameAssembler", () => {
     expect(got.slice(0, 2)).toEqual([5, 5]);
   });
 
+});
+
+describe("TimedFrameAssembler (part 2)", () => {
   it("skips and counts frames before the first keyframe", () => {
     const a = new TimedFrameAssembler();
     const frames = telloDatagrams();

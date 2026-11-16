@@ -138,6 +138,7 @@ export function parseSps(nal: Uint8Array): SpsInfo {
 
 /** The codec string an MP4 track needs, e.g. "avc1.4d401f" for Main profile, level 3.1. */
 export function avcCodecString(info: SpsInfo): string {
+  /** One byte as two lowercase hex digits. */
   const hex = (n: number) => n.toString(16).padStart(2, "0");
   return `avc1.${hex(info.profileIdc)}${hex(info.constraintFlags)}${hex(info.levelIdc)}`;
 }
