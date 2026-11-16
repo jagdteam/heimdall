@@ -140,7 +140,12 @@ void signTest() {
   uint32_t took = millis() - start;
   Serial.printf("SIGN TEST: status %d, %lu ms\n", (int)status, (unsigned long)took);
   memcpy(signKey, xy, 64);
-  if (status != ATCA_SUCCESS) {
+  if (status != ATCA_SUCCESS && status != ATCA_EXECUTION_ERROR) {
+    signResult = SignResult::Bad;  // could not reach the chip: no answer about the key at all
+    Serial.println("SIGN TEST: FAILED, the chip did not answer. Do not lock the data zone.");
+    return;
+  }
+  if (status == ATCA_EXECUTION_ERROR) {
     // The chip may refuse to sign before the data lock. LOCK DATA then still runs, and the key is
     // tested after the lock (GENKEY can replace it while slot 0 is not locked by itself).
     signResult = SignResult::ChipRefused;
