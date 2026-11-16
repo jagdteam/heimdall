@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from heimdall_server import jws
 from heimdall_server.acks import AckSigner
+from heimdall_server.altitude import NodeReference
 from heimdall_server.checks import NodeKeys, ReadingChecker
 from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
@@ -193,3 +194,14 @@ def test_a_tick_that_cannot_store_logs_it_and_keeps_going(nodes, caplog):
     with caplog.at_level(logging.ERROR, logger="heimdall_server.handling"):
         assert states.tick(0) == {"node-01": NodeState.STALE}
     assert "could not write node_state node-01" in caplog.text
+
+
+def test_the_node_reference_is_the_newest_pressure_and_whether_the_node_is_ok(handler, node, nodes):
+    """The altitude correction gets the node's newest accepted pressure, and
+    ok only while the node's state is ok: never a pressure from a stale node."""
+    assert nodes.reference("node-01", 0) is None
+    message = node.next_reading()
+    now = json.loads(jws.split(message.encode()).body)["ts"]
+    handler(TOPIC, message.encode())
+    assert nodes.reference("node-01", now) == NodeReference(p_hpa=1009.842, ok=True)
+    assert nodes.reference("node-01", now + 15_001) == NodeReference(p_hpa=1009.842, ok=False)
