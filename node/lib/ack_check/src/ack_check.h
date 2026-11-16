@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 
-static const uint32_t kAckSeqWindow = 3;  // an ack counts for the last 3 readings (15 s)
+static const uint32_t kAckSeqWindow = 2;  // an ack counts for its own reading and the next two (15 s)
 
 // The fields of an ack that the node looks at.
 struct AckFields {
@@ -20,8 +20,8 @@ struct AckFields {
 // (ack_verify.h), the rest from checkAckFields.
 enum class AckVerdict { Ok, BadFormat, BadSignature, WrongNode, OldBoot, SeqOutOfWindow, NotOk };
 
-// Checks, in this order: node equals myNode, boot equals myBoot, seq is within 3 of mySeq
-// (mySeq - 3 to mySeq), and state is "ok". Returns the first check that fails, or Ok.
+// Checks, in this order: node equals myNode, boot equals myBoot, seq is at most 2 behind mySeq
+// (mySeq - 2 to mySeq), and state is "ok". Returns the first check that fails, or Ok.
 AckVerdict checkAckFields(const AckFields& ack, const char* myNode, uint32_t myBoot,
                           uint32_t mySeq);
 

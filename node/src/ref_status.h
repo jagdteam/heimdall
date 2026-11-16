@@ -7,7 +7,7 @@
 
 #include "mqtt_link.h"
 
-// The green LED is on only while the newest valid ack is for node-01, this boot, a seq within 3 of the
+// The green LED is on only while the newest valid ack is for node-01, this boot, a seq at most 2 behind the
 // current one, and state ok (docs/data-schema.md, "Ack"). Acks that fail the signature or layout are
 // printed and dropped; nothing else from the broker is acted on.
 class RefStatus {
