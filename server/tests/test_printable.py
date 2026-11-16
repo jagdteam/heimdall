@@ -2,7 +2,7 @@
 terminal, so anything but plain printable ASCII is shown escaped, never sent
 to the terminal as is (an escape sequence could clear or rewrite the screen)."""
 
-from heimdall_server.subscriber import printable
+from heimdall_server.text import printable
 from tests.fake_node import FakeNode
 
 

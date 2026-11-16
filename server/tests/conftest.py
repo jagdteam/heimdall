@@ -26,6 +26,7 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 import pytest
 
+from heimdall_server.acks import make_server_key
 from tests.fake_node import FakeNode
 
 # The test InfluxDB and the checks' test setup live in their own files, to keep this one short.
@@ -69,17 +70,23 @@ class Broker:
     root: Path
 
     def write_server_env(self, path: Path, node: FakeNode, **changes: str) -> Path:
-        """Writes a .env for the server that logs in to this broker and checks
+        """Writes a .env for the server that logs in to this broker, checks
         readings against the fake node's public key, written next to it as
-        node-01.pub, with the given keys changed, and returns its path."""
+        node-01.pub, and signs acks with a throwaway server key made next to it
+        (server.pem, and server.pub to check acks with), with the given keys
+        changed, and returns its path."""
         key_file = path.parent / f"{node.node_id}.pub"
         key_file.write_bytes(node.public_key_pem())
+        server_key = path.parent / "server.pem"
+        if not server_key.exists():
+            make_server_key(server_key, path.parent / "server.pub")
         values = {
             "MQTT_HOST": self.host,
             "MQTT_PORT": str(self.port),
             "MQTT_PASSWORD": self.passwords["server"],
             "MQTT_CA_FILE": str(self.ca_file),
             "NODE_PUBLIC_KEY_PATH": str(key_file),
+            "SERVER_PRIVATE_KEY_PATH": str(server_key),
         }
         values.update(changes)
         path.write_text("".join(f"{key}={value}\n" for key, value in values.items()))

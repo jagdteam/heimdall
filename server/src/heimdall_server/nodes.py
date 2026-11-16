@@ -1,24 +1,34 @@
 """The server's memory of each node: where it left off, its latest operator
-reset, and how many of its messages were dropped, by reason.
+reset, its newest accepted reading, and its dropped messages, by reason.
 
 Only the caller changes it, and only once a reading or a drop is stored
 (decision 0016 in the team brain), so a reading the store could not take is
-not counted as the last accepted when the broker sends it again.
+not counted as the last accepted when the broker sends it again. The reading
+worker changes it while the 5 s state tick reads it, so a lock guards both.
 """
 
+import threading
 from collections import Counter
 from dataclasses import dataclass, field
 
+from heimdall_server.state import NodeState, state_of
 from heimdall_server.store import NodePosition, Reading
+
+# The one drop that never makes a node rejecting: a resend is normal after QoS 1.
+DUPLICATE = "duplicate"
 
 
 @dataclass
 class NodeRecord:
     """One node: its last accepted (boot, seq), or None before the first; its
-    latest reset in UTC milliseconds, or None if never reset; and its drops by reason."""
+    latest reset in UTC milliseconds, or None if never reset; its newest
+    accepted reading since the server started; when it last had a drop that
+    counts toward rejecting, by the server clock; and its drops by reason."""
 
     last: tuple[int, int] | None = None
     reset_ms: int | None = None
+    newest: Reading | None = None
+    last_drop_ms: int | None = None
     drops: Counter[str] = field(default_factory=Counter)
 
 
@@ -28,25 +38,55 @@ class Nodes:
     def __init__(self) -> None:
         """Starts with no nodes; a node gets a record the first time it is used."""
         self._records: dict[str, NodeRecord] = {}
+        # Reentrant, since the methods below call record() while holding it.
+        self._lock = threading.RLock()
 
     def record(self, node: str) -> NodeRecord:
         """The node's record, made empty the first time it is asked for."""
-        return self._records.setdefault(node, NodeRecord())
+        with self._lock:
+            return self._records.setdefault(node, NodeRecord())
 
     def start_from(self, node: str, position: NodePosition) -> None:
         """Sets where the node left off, as read back from InfluxDB at start
         (Store.position), so a restart does not reopen replays."""
-        record = self.record(node)
-        record.last = position.last
-        record.reset_ms = position.reset_ms
+        with self._lock:
+            record = self.record(node)
+            record.last = position.last
+            record.reset_ms = position.reset_ms
 
     def accepted(self, reading: Reading) -> None:
-        """Records a stored reading's (boot, seq) as the node's last accepted."""
-        self.record(reading.node).last = (reading.boot, reading.seq)
+        """Records a stored reading as the node's last accepted and newest."""
+        with self._lock:
+            record = self.record(reading.node)
+            record.last = (reading.boot, reading.seq)
+            record.newest = reading
 
-    def dropped(self, node: str, reason: str) -> int:
-        """Counts one dropped message for the node and returns how many it has
-        had for that reason since the server started."""
-        drops = self.record(node).drops
-        drops[reason] += 1
-        return drops[reason]
+    def dropped(self, node: str, reason: str, at_ms: int) -> int:
+        """Counts one message dropped at at_ms (the server clock) for the node,
+        and returns how many it has had for that reason since the server started."""
+        with self._lock:
+            record = self.record(node)
+            if reason != DUPLICATE:
+                record.last_drop_ms = at_ms
+            record.drops[reason] += 1
+            return record.drops[reason]
+
+    def newest_ts(self, node: str) -> int | None:
+        """When the node's newest accepted reading was taken, in UTC ms, or
+        None before its first since the server started."""
+        with self._lock:
+            newest = self.record(node).newest
+        return newest.ts if newest else None
+
+    def state(self, node: str, now_ms: int) -> NodeState:
+        """The node's state at now_ms (docs/data-schema.md, Node state)."""
+        with self._lock:
+            record = self.record(node)
+            newest, last_drop_ms = record.newest, record.last_drop_ms
+        return state_of(
+            last_drop_ms=last_drop_ms,
+            newest_ts=newest.ts if newest else None,
+            armed=newest.armed if newest else False,
+            tamper=newest.tamper if newest else False,
+            now_ms=now_ms,
+        )

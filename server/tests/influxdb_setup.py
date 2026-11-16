@@ -107,6 +107,15 @@ def store(influxdb: InfluxDB):
         yield opened
 
 
+@pytest.fixture
+def influx_env(influxdb: InfluxDB, store) -> dict[str, str]:
+    """The test InfluxDB's settings for the server. node-01 is reset first, as
+    after a flash erase, so the readings other tests stored for it never count
+    as its last accepted."""
+    store.write_reset("node-01", "a new test")
+    return influxdb.env()
+
+
 def now_ms() -> int:
     """The time now in UTC milliseconds since the epoch, as readings carry it."""
     return time.time_ns() // 1_000_000

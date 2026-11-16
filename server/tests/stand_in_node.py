@@ -3,11 +3,17 @@ be tried end to end with no hardware (server/README.md, Try it without the node)
 
 From server/:  .venv/bin/python -m tests.stand_in_node [--env-file PATH]
 
-It saves a throwaway public key in a new temporary folder and prints how to
-start the server with it. Once you press Enter, it sends three signed readings
-5 s apart, the last one again, and a copy of the first with its pressure
-changed, and says what the server should do with each. The private key lives
-only in memory, so the saved key is of no use once this stops.
+It saves a throwaway node public key and a throwaway server private key in a
+new temporary folder and prints how to start the server with them. Once you
+press Enter, it sends three signed readings 5 s apart, the last one again, and
+a copy of the first with its pressure changed, and says what the server
+should do with each. The node's private key lives only in memory, so the
+saved node key is of no use once this stops.
+
+The server key is a throwaway too, even where the real one exists: it lets a
+fresh clone run the server without the real key, it never touches the
+committed keys/server.pub, and the real node refuses the acks it signs, so a
+stand-in run can never light the real node's green LED.
 
 Its readings are stored as node-01's. Its boot is the time it starts, in
 seconds, so each run counts as newer than the last, and newer than the real
@@ -24,6 +30,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 from heimdall_server.__main__ import REPO_ROOT, read_env
+from heimdall_server.acks import make_server_key
 from heimdall_server.settings import PLACEHOLDER_PASSWORD, Settings, SettingsError
 from tests.fake_node import FakeNode, base64url
 
@@ -47,6 +54,14 @@ def write_key(node: FakeNode, folder: Path) -> Path:
     key_file = folder / f"{node.node_id}.pub"
     key_file.write_bytes(node.public_key_pem())
     return key_file
+
+
+def write_server_key(folder: Path) -> Path:
+    """Makes a throwaway server key in the folder, server.pem readable by its
+    owner only and server.pub next to it, and returns the private key's path."""
+    private_path = folder / "server.pem"
+    make_server_key(private_path, folder / "server.pub")
+    return private_path
 
 
 def tampered(message: str) -> str:
@@ -103,10 +118,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"stand-in: {error}", file=sys.stderr)
         return 1
     node = FakeNode(boot=int(time.time()))
-    key_file = write_key(node, Path(tempfile.mkdtemp(prefix="heimdall-stand-in-")))
+    folder = Path(tempfile.mkdtemp(prefix="heimdall-stand-in-"))
+    key_file, server_key = write_key(node, folder), write_server_key(folder)
     print(
-        "stand-in: in another terminal, from server/, start the server with this key:\n\n"
-        f"  NODE_PUBLIC_KEY_PATH={key_file} .venv/bin/python -m heimdall_server\n\n"
+        "stand-in: in another terminal, from server/, start the server with these keys:\n\n"
+        f"  NODE_PUBLIC_KEY_PATH={key_file} SERVER_PRIVATE_KEY_PATH={server_key} "
+        ".venv/bin/python -m heimdall_server\n\n"
         'stand-in: press Enter once it logs "subscribed to heimdall/v1/node/+/reading"',
         flush=True,
     )
