@@ -30,7 +30,7 @@ void test_starts_with_no_ack() {
 // An ok ack for this boot turns REF OK on, then off once the node's seq is 3 past it (15 s at one reading per 5 s).
 void test_ok_ack_then_window_runs_out() {
   RefTracker t;
-  t.keep(ack(3, 10, "ok"));
+  t.keep(ack(3, 10, "ok"), 3);
   char word[kRefWordMax];
   TEST_ASSERT_TRUE(t.refOk("node-01", 3, 10));
   t.refLine("node-01", 3, 12, word);
@@ -43,7 +43,7 @@ void test_ok_ack_then_window_runs_out() {
 // A current ack with another state shows that state in capitals, and REF stays off.
 void test_other_state_is_shown() {
   RefTracker t;
-  t.keep(ack(3, 10, "rejecting"));
+  t.keep(ack(3, 10, "rejecting"), 3);
   char word[kRefWordMax];
   t.refLine("node-01", 3, 11, word);
   TEST_ASSERT_EQUAL_STRING("REJECTING", word);
@@ -53,7 +53,7 @@ void test_other_state_is_shown() {
 // An ack from an earlier boot or for another node never counts, whatever its state.
 void test_old_boot_or_other_node() {
   RefTracker t;
-  t.keep(ack(2, 10, "ok"));
+  t.keep(ack(2, 10, "ok"), 3);
   char word[kRefWordMax];
   t.refLine("node-01", 3, 10, word);
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
@@ -63,19 +63,20 @@ void test_old_boot_or_other_node() {
 // An older ack arriving after a newer one of the same boot is ignored, so a late ok cannot hide a newer state.
 void test_older_ack_is_ignored() {
   RefTracker t;
-  t.keep(ack(3, 12, "stale"));
-  t.keep(ack(3, 11, "ok"));
+  t.keep(ack(3, 12, "stale"), 3);
+  t.keep(ack(3, 11, "ok"), 3);
   TEST_ASSERT_FALSE(t.refOk("node-01", 3, 12));
-  t.keep(ack(3, 13, "ok"));
+  t.keep(ack(3, 13, "ok"), 3);
   TEST_ASSERT_TRUE(t.refOk("node-01", 3, 13));
 }
 
-// An ack from a new boot replaces one from an older boot even with a smaller seq.
-void test_new_boot_replaces_old() {
+// A late ack from an earlier boot is not kept, so it cannot replace the current boot's ack (seen on the
+// 2026-11-16 bench: an ack for boot 97 arrived while the node was on boot 99).
+void test_other_boot_never_replaces() {
   RefTracker t;
-  t.keep(ack(2, 500, "ok"));
-  t.keep(ack(3, 0, "ok"));
-  TEST_ASSERT_TRUE(t.refOk("node-01", 3, 0));
+  t.keep(ack(3, 12, "ok"), 3);
+  t.keep(ack(2, 500, "ok"), 3);
+  TEST_ASSERT_TRUE(t.refOk("node-01", 3, 12));
 }
 
 // Runs every test.
@@ -86,6 +87,6 @@ int main() {
   RUN_TEST(test_other_state_is_shown);
   RUN_TEST(test_old_boot_or_other_node);
   RUN_TEST(test_older_ack_is_ignored);
-  RUN_TEST(test_new_boot_replaces_old);
+  RUN_TEST(test_other_boot_never_replaces);
   return UNITY_END();
 }
