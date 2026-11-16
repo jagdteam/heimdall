@@ -16,7 +16,7 @@ bool RefTracker::refOk(const char* myNode, uint32_t myBoot, uint32_t mySeq) cons
 }
 
 // Picks the REF line from the field check's verdict; the state is copied in capitals.
-void RefTracker::word(const char* myNode, uint32_t myBoot, uint32_t mySeq, char out[kRefWordMax]) const {
+void RefTracker::refLine(const char* myNode, uint32_t myBoot, uint32_t mySeq, char out[kRefWordMax]) const {
   AckVerdict v = have_ ? checkAckFields(fieldsOf(held_), myNode, myBoot, mySeq) : AckVerdict::WrongNode;
   if (v == AckVerdict::Ok) {
     strcpy(out, "REF OK");

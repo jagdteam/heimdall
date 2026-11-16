@@ -19,8 +19,9 @@ class RefTracker {
   bool refOk(const char* myNode, uint32_t myBoot, uint32_t mySeq) const;
 
   // Writes the REF line: "REF OK"; the held ack's state in capitals (such as "STALE") when only its state
-  // fails; or "NO ACK" when there is no ack for this node, boot and seq window.
-  void word(const char* myNode, uint32_t myBoot, uint32_t mySeq, char out[kRefWordMax]) const;
+  // fails; or "NO ACK" when there is no ack for this node, boot and seq window. Not named word(): Arduino.h
+  // defines word() as a macro.
+  void refLine(const char* myNode, uint32_t myBoot, uint32_t mySeq, char out[kRefWordMax]) const;
 
  private:
   ParsedAck held_ = {};

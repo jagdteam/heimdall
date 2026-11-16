@@ -23,7 +23,7 @@ void test_starts_with_no_ack() {
   RefTracker t;
   TEST_ASSERT_FALSE(t.refOk("node-01", 3, 10));
   char word[kRefWordMax];
-  t.word("node-01", 3, 10, word);
+  t.refLine("node-01", 3, 10, word);
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
 }
 
@@ -33,10 +33,10 @@ void test_ok_ack_then_window_runs_out() {
   t.keep(ack(3, 10, "ok"));
   char word[kRefWordMax];
   TEST_ASSERT_TRUE(t.refOk("node-01", 3, 10));
-  t.word("node-01", 3, 13, word);
+  t.refLine("node-01", 3, 13, word);
   TEST_ASSERT_EQUAL_STRING("REF OK", word);
   TEST_ASSERT_FALSE(t.refOk("node-01", 3, 14));
-  t.word("node-01", 3, 14, word);
+  t.refLine("node-01", 3, 14, word);
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
 }
 
@@ -45,7 +45,7 @@ void test_other_state_is_shown() {
   RefTracker t;
   t.keep(ack(3, 10, "rejecting"));
   char word[kRefWordMax];
-  t.word("node-01", 3, 11, word);
+  t.refLine("node-01", 3, 11, word);
   TEST_ASSERT_EQUAL_STRING("REJECTING", word);
   TEST_ASSERT_FALSE(t.refOk("node-01", 3, 11));
 }
@@ -55,7 +55,7 @@ void test_old_boot_or_other_node() {
   RefTracker t;
   t.keep(ack(2, 10, "ok"));
   char word[kRefWordMax];
-  t.word("node-01", 3, 10, word);
+  t.refLine("node-01", 3, 10, word);
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
   TEST_ASSERT_FALSE(t.refOk("node-02", 2, 10));
 }
