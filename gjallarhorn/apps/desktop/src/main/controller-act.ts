@@ -85,6 +85,7 @@ export class ControllerActions extends ControllerBase {
       // The takeoff's own ok must not wipe the "landing after takeoff" warning; the land result does.
       if (this.hint !== LAND_WHILE_TAKEOFF_HINT) this.hint = null;
       if (r.reply !== CONFIRMED_BY_STATE) this.addLog("Drone said ok");
+      else if (text === "takeoff") this.addLog("Flying: no reply from the drone yet, but its height shows it took off");
       else if (text === "emergency") this.addLog("Emergency confirmed: motors stopped");
       // a land confirmed by state is logged once, as "Landed: motors stopped", by the motorsStopped handler
     } else if (r.reason === "timeout") {
