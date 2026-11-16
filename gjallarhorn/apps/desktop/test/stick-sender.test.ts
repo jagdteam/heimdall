@@ -12,7 +12,7 @@ function make() {
   return { s, sent, at: (ms: number) => (t = ms) };
 }
 
-describe("StickSender", () => {
+describe("StickSender (part 1)", () => {
   it("sends nothing while neutral from the start", () => {
     const { s, sent, at } = make();
     s.update(N);
@@ -50,7 +50,9 @@ describe("StickSender", () => {
     s.update(F);
     expect(sent).toHaveLength(3);
   });
+});
 
+describe("StickSender (part 2)", () => {
   it("sends neutral once, then stops", () => {
     const { s, sent, at } = make();
     s.update(F);

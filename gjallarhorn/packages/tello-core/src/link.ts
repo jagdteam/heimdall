@@ -18,6 +18,7 @@ export class LinkMonitor {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly listeners = new Set<(s: LinkStatus) => void>();
 
+  /** Use the given thresholds, or the defaults from TELLO_DEFAULTS (check interval 100 ms). */
   constructor(opts: LinkMonitorOptions = {}) {
     this.degradedMs = opts.degradedMs ?? TELLO_DEFAULTS.linkDegradedMs;
     this.lostMs = opts.lostMs ?? TELLO_DEFAULTS.linkLostMs;
@@ -36,10 +37,12 @@ export class LinkMonitor {
     this.set("ok");
   }
 
+  /** The link status right now: ok, degraded or lost. */
   get status(): LinkStatus {
     return this.current;
   }
 
+  /** Subscribe to status changes; returns the function that unsubscribes. */
   onChange(cb: (s: LinkStatus) => void): () => void {
     this.listeners.add(cb);
     return () => {
@@ -47,6 +50,7 @@ export class LinkMonitor {
     };
   }
 
+  /** Stop the check interval. */
   stop(): void {
     if (this.timer !== null) {
       clearInterval(this.timer);
@@ -54,6 +58,7 @@ export class LinkMonitor {
     }
   }
 
+  /** Set the status from how old the last heartbeat is: lost, degraded or ok. Does nothing before the first heartbeat. */
   private check(): void {
     if (this.lastHeartbeat === null) return;
     const age = Date.now() - this.lastHeartbeat;
@@ -62,6 +67,7 @@ export class LinkMonitor {
     else this.set("ok");
   }
 
+  /** Change the status and tell every listener, but only when it really changed. */
   private set(s: LinkStatus): void {
     if (s === this.current) return;
     this.current = s;

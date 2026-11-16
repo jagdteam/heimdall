@@ -1,0 +1,81 @@
+/* Chips, the mode switch, Wi-Fi rows and small buttons. */
+.spacer {
+  flex: 1;
+}
+
+.chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fff;
+}
+.chip.mode-pretend {
+  background: #2563eb;
+}
+.chip.mode-real {
+  background: #ea580c;
+}
+.chip.custom-ip {
+  background: var(--bad);
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.seg button {
+  font: inherit;
+  font-size: 14px;
+  padding: 5px 14px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.seg button.on {
+  background: var(--line);
+  color: var(--text);
+  font-weight: 600;
+}
+.seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wifi {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+.join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 18px;
+  font-size: 14px;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.small:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.small:disabled {
+  opacity: 0.45;
+}

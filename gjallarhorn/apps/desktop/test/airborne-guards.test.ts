@@ -86,7 +86,7 @@ async function flyThenLoseLink(h: H) {
   expect(h.ctl.snapshot().basePhase).toBe("flying");
 }
 
-describe("disconnect and mode switch while the drone may be airborne", () => {
+describe("disconnect and mode switch while the drone may be airborne (part 1)", () => {
   it("are refused in sdk while mayBeAirborne", async () => {
     const h = await harness();
     await flyThenLoseLink(h);
@@ -124,7 +124,9 @@ describe("disconnect and mode switch while the drone may be airborne", () => {
     await vi.waitFor(() => expect(h.ctl.snapshot().mayBeAirborne).toBe(false), { timeout: 1000 });
     expect((await h.ctl.disconnect()).ok).toBe(true);
   });
+});
 
+describe("disconnect and mode switch while the drone may be airborne (part 2)", () => {
   it("the view model disables Disconnect and the mode switch while mayBeAirborne", () => {
     const base = {
       phase: "sdk",

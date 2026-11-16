@@ -56,6 +56,7 @@ const TONES: Record<Phase, StageTone> = {
   lost: "bad",
 };
 
+/** Link wording for the screen: none before connecting, then good, weak or lost. */
 function linkText(s: Snapshot): string {
   if (s.basePhase === "idle" || s.basePhase === "connecting") return "none";
   if (s.link === "ok") return "good";
@@ -63,6 +64,7 @@ function linkText(s: Snapshot): string {
   return "lost";
 }
 
+/** Wi-Fi line and its color: not needed for the pretend drone, otherwise based on whether the laptop is on the Tello network. */
 function wifi(s: Snapshot): { text: string; tone: StageTone } {
   const w = s.wifi;
   if (s.mode === "pretend") return { text: "Wi-Fi: not needed (pretend drone)", tone: "neutral" };

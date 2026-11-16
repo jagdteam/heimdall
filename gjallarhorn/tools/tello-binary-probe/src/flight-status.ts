@@ -43,8 +43,10 @@ export interface FlightStatus {
   raw_hex: string;
 }
 
+/** True when bit n of byte b is set. */
 const bit = (b: number, n: number) => ((b >> n) & 1) === 1;
 
+/** Decode a flight status payload (at least 24 bytes) into named fields; undefined when it is too short. */
 export function decodeFlightStatus(p: Uint8Array): FlightStatus | undefined {
   if (p.length < 24) return undefined;
   const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);

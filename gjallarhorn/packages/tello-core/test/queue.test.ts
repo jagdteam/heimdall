@@ -6,21 +6,24 @@ import { FakeTransport } from "./fake-transport";
 const PORT = 8889;
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
-describe("CommandQueue", () => {
-  let t: FakeTransport;
-  let q: CommandQueue;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    t = new FakeTransport();
-    q = new CommandQueue(t);
-  });
-  afterEach(() => {
-    q.dispose();
-    vi.useRealTimers();
-  });
+let t: FakeTransport;
 
-  const texts = () => t.sent.map((s) => s.text);
+let q: CommandQueue;
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  t = new FakeTransport();
+  q = new CommandQueue(t);
+});
+
+afterEach(() => {
+  q.dispose();
+  vi.useRealTimers();
+});
+
+const texts = () => t.sent.map((s) => s.text);
+
+describe("CommandQueue (part 1)", () => {
   it("sends one command and resolves on ok", async () => {
     const p = q.enqueue(c.command());
     await flush();
@@ -64,7 +67,9 @@ describe("CommandQueue", () => {
     expect(() => t.emit(PORT, "ok")).not.toThrow();
     expect(q.inFlight).toBeNull();
   });
+});
 
+describe("CommandQueue (part 2)", () => {
   it("maps an error reply", async () => {
     const p = q.enqueue(c.takeoff());
     await flush();
@@ -108,7 +113,9 @@ describe("CommandQueue", () => {
     t.emit(PORT, "ok");
     await expect(p).resolves.toMatchObject({ ok: true });
   });
+});
 
+describe("CommandQueue (part 3)", () => {
   it("drops datagrams when nothing is in flight", () => {
     expect(() => t.emit(PORT, "ok")).not.toThrow();
     expect(q.inFlight).toBeNull();
@@ -139,7 +146,9 @@ describe("CommandQueue", () => {
     t.emit(PORT, "ok");
     await expect(land).resolves.toMatchObject({ ok: true });
   });
+});
 
+describe("CommandQueue (part 4)", () => {
   it("emergency pre-empts an in-flight land and is sent immediately", async () => {
     const land = q.enqueue(c.land());
     await flush();
@@ -179,7 +188,9 @@ describe("CommandQueue", () => {
     await flush();
     expect(texts()).toEqual(["command", "land"]);
   });
+});
 
+describe("CommandQueue (part 5)", () => {
   it("reports send failure", async () => {
     t.failNextSend("boom");
     const p = q.enqueue(c.command());

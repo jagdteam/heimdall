@@ -7,54 +7,55 @@ const STATE_PORT = 18998;
 const LAND_WARNING =
   "Land requested: the drone will land as soon as its takeoff finishes. Hold Emergency to stop the motors now.";
 
-describe("FlightController hop test, takeoff-land warning and pending", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
+let fake: FakeTello;
 
-  async function setup() {
-    fake = await startFakeTello({
-      emergencyReply: true,
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      takeoffDelayMs: 150,
-      landDelayMs: 50,
-      moveDelayMs: 50,
-    });
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "127.0.0.1",
-      commandPort: fake.port,
-      localCommandPort: 0,
-      statePort: STATE_PORT,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode: "pretend",
-        createTransport: () =>
-          createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: fake.port,
-            localCommandPort: 0,
-            statePort: STATE_PORT,
-            bindAddress: "127.0.0.1",
-          }),
-        session: { link: { degradedMs: 1000, lostMs: 2000 } },
-      },
-      () => {},
-    );
-    expect((await ctl.connect()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
-  }
+let ctl: FlightController;
 
-  afterEach(async () => {
-    await ctl.close();
-    await fake.close();
+async function setup() {
+  fake = await startFakeTello({
+    emergencyReply: true,
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    takeoffDelayMs: 150,
+    landDelayMs: 50,
+    moveDelayMs: 50,
   });
+  const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
+    mode,
+    droneIp: "127.0.0.1",
+    commandPort: fake.port,
+    localCommandPort: 0,
+    statePort: STATE_PORT,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
+      initialMode: "pretend",
+      createTransport: () =>
+        createNodeUdpTransport({
+          droneIp: "127.0.0.1",
+          commandPort: fake.port,
+          localCommandPort: 0,
+          statePort: STATE_PORT,
+          bindAddress: "127.0.0.1",
+        }),
+      session: { link: { degradedMs: 1000, lostMs: 2000 } },
+    },
+    () => {},
+  );
+  expect((await ctl.connect()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
+}
 
-  const count = (cmd: string) => fake.received.filter((c) => c === cmd).length;
+afterEach(async () => {
+  await ctl.close();
+  await fake.close();
+});
 
+const count = (cmd: string) => fake.received.filter((c) => c === cmd).length;
+
+describe("FlightController hop test, takeoff-land warning and pending (part 1)", () => {
   it("hop sends takeoff then land and ends in sdk", async () => {
     await setup();
     const r = await ctl.hop();
@@ -91,7 +92,9 @@ describe("FlightController hop test, takeoff-land warning and pending", () => {
     await hop;
     expect(count("land")).toBe(0);
   });
+});
 
+describe("FlightController hop test, takeoff-land warning and pending (part 2)", () => {
   it("land while taking off shows the warning until the land result arrives", async () => {
     await setup();
     const takeoff = ctl.takeoff();
@@ -127,7 +130,9 @@ describe("FlightController hop test, takeoff-land warning and pending", () => {
     expect(ctl.snapshot().hint).toBeNull();
     await land;
   });
+});
 
+describe("FlightController hop test, takeoff-land warning and pending (part 3)", () => {
   it("pending is set while an action waits and cleared when its result arrives", async () => {
     await setup();
     expect(ctl.snapshot().pending).toBeNull();

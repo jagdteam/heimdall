@@ -10,56 +10,60 @@ import { FlightRecorder } from "../src/main/flight-recorder";
 const STATE_PORT = 18997;
 type Ev = Record<string, unknown> & { type: string };
 
-describe("FlightController flight recording", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
-  let dir: string;
-  let ended: string[];
+let fake: FakeTello;
 
-  beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), "gj-ctl-rec-"));
-    ended = [];
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      takeoffDelayMs: 100,
-      landDelayMs: 100,
-      moveDelayMs: 100,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: {
-          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
-          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
-        },
-        initialMode: "pretend",
-        createTransport: (t) =>
-          createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: t.commandPort,
-            statePort: STATE_PORT,
-            bindAddress: "127.0.0.1",
-          }),
-        session: { link: { degradedMs: 150, lostMs: 300 } },
-        recorder: new FlightRecorder({ dir }),
-        appVersion: "9.9.9",
-        onSessionEnd: (p) => ended.push(p),
+let ctl: FlightController;
+
+let dir: string;
+
+let ended: string[];
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "gj-ctl-rec-"));
+  ended = [];
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    takeoffDelayMs: 100,
+    landDelayMs: 100,
+    moveDelayMs: 100,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: {
+        pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
+        real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
       },
-      () => {},
-    );
-  });
+      initialMode: "pretend",
+      createTransport: (t) =>
+        createNodeUdpTransport({
+          droneIp: "127.0.0.1",
+          commandPort: t.commandPort,
+          statePort: STATE_PORT,
+          bindAddress: "127.0.0.1",
+        }),
+      session: { link: { degradedMs: 150, lostMs: 300 } },
+      recorder: new FlightRecorder({ dir }),
+      appVersion: "9.9.9",
+      onSessionEnd: (p) => ended.push(p),
+    },
+    () => {},
+  );
+});
 
-  afterEach(async () => {
-    await ctl.close();
-    await fake.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
+afterEach(async () => {
+  await ctl.close();
+  await fake.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
-  const read = (p: string): Ev[] =>
-    readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Ev);
-  const files = () => readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
+const read = (p: string): Ev[] =>
+  readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Ev);
 
+const files = () => readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
+
+describe("FlightController flight recording (part 1)", () => {
   it("records a connect, takeoff, land session", async () => {
     expect((await ctl.connect()).ok).toBe(true);
     ctl.uiEvent("connect", "button");
@@ -100,7 +104,9 @@ describe("FlightController flight recording", () => {
     ctl.uiEvent("land", "button");
     expect(readFileSync(path, "utf8")).toBe(before);
   });
+});
 
+describe("FlightController flight recording (part 2)", () => {
   it("makes a second file for a second connect", async () => {
     await ctl.connect();
     const first = ctl.snapshot().logPath;

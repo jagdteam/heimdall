@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   joinWifi: (ssid: string) => ipcRenderer.invoke("gj:joinWifi", ssid),
   getSnapshot: () => ipcRenderer.invoke("gj:snapshot"),
   onSnapshot: (cb: (s: Snapshot) => void) => {
+    /** Strip the IPC event object so the page only sees the snapshot. */
     const handler = (_event: unknown, s: Snapshot) => cb(s);
     ipcRenderer.on("gj:snapshot", handler);
     return () => {

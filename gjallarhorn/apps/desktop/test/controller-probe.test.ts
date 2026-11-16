@@ -6,69 +6,75 @@ import { FlightController, type DroneEndpoint } from "../src/main/controller";
 
 const STATE_PORT = 18984;
 
-describe("FlightController.probe", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
+let fake: FakeTello;
 
-  /** forgeDownvisionOk: answer "downvision 1" with "ok" locally and never send it to the fake. */
-  async function setup(forgeDownvisionOk = false) {
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      takeoffDelayMs: 50,
-      landDelayMs: 50,
-    });
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "127.0.0.1",
-      commandPort: fake.port,
-      localCommandPort: 0,
-      statePort: STATE_PORT,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode: "pretend",
-        createTransport: async (): Promise<UdpTransport> => {
-          const inner = await createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: fake.port,
-            localCommandPort: 0,
-            statePort: STATE_PORT,
-            bindAddress: "127.0.0.1",
-          });
-          const handlers = new Map<number, Array<(d: Uint8Array) => void>>();
-          return {
-            send: async (port, data) => {
-              if (forgeDownvisionOk && Buffer.from(data).toString("ascii") === "downvision 1") {
-                setTimeout(() => {
-                  for (const h of handlers.get(port) ?? []) h(Buffer.from("ok", "ascii"));
-                }, 5);
-                return;
-              }
-              await inner.send(port, data);
-            },
-            onMessage: (port, h) => {
-              handlers.set(port, [...(handlers.get(port) ?? []), h]);
-              return inner.onMessage(port, h);
-            },
-            close: () => inner.close(),
-          };
-        },
-        session: { link: { degradedMs: 1000, lostMs: 2000 } },
-      },
-      () => {},
-    );
-    expect((await ctl.connect()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().heightCm).toBe(0), { timeout: 1000 });
-  }
+let ctl: FlightController;
 
-  afterEach(async () => {
-    await ctl.close();
-    await fake.close();
+/** Wrap a transport; with forge on, "downvision 1" is answered "ok" locally and never sent on. */
+function forgeOkTransport(inner: UdpTransport, forge: boolean): UdpTransport {
+  const handlers = new Map<number, Array<(d: Uint8Array) => void>>();
+  return {
+    send: async (port, data) => {
+      if (forge && Buffer.from(data).toString("ascii") === "downvision 1") {
+        setTimeout(() => {
+          for (const h of handlers.get(port) ?? []) h(Buffer.from("ok", "ascii"));
+        }, 5);
+        return;
+      }
+      await inner.send(port, data);
+    },
+    onMessage: (port, h) => {
+      handlers.set(port, [...(handlers.get(port) ?? []), h]);
+      return inner.onMessage(port, h);
+    },
+    close: () => inner.close(),
+  };
+}
+
+/** forgeDownvisionOk: answer "downvision 1" with "ok" locally and never send it to the fake. */
+async function setup(forgeDownvisionOk = false) {
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    takeoffDelayMs: 50,
+    landDelayMs: 50,
   });
+  const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
+    mode,
+    droneIp: "127.0.0.1",
+    commandPort: fake.port,
+    localCommandPort: 0,
+    statePort: STATE_PORT,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
+      initialMode: "pretend",
+      createTransport: async (): Promise<UdpTransport> => {
+        const inner = await createNodeUdpTransport({
+          droneIp: "127.0.0.1",
+          commandPort: fake.port,
+          localCommandPort: 0,
+          statePort: STATE_PORT,
+          bindAddress: "127.0.0.1",
+        });
+        return forgeOkTransport(inner, forgeDownvisionOk);
+      },
+      session: { link: { degradedMs: 1000, lostMs: 2000 } },
+    },
+    () => {},
+  );
+  expect((await ctl.connect()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().heightCm).toBe(0), { timeout: 1000 });
+}
 
+afterEach(async () => {
+  await ctl.close();
+  await fake.close();
+});
+
+describe("FlightController.probe (part 1)", () => {
   it("on the ground sends sdk?, wifi?, downvision 1 and no restore when the reply was an error", async () => {
     await setup();
     const r = await ctl.probe();
@@ -103,7 +109,9 @@ describe("FlightController.probe", () => {
     expect(await ctl.probe()).toEqual({ ok: false, message: "Only on the ground" });
     expect(fake.received.length).toBe(before);
   });
+});
 
+describe("FlightController.probe (part 2)", () => {
   it("is refused without a session", async () => {
     fake = { close: async () => {} } as unknown as FakeTello;
     ctl = new FlightController(

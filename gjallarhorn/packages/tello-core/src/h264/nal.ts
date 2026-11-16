@@ -15,6 +15,7 @@ export class NalSplitter {
   /** Next index to look for a start code at. */
   private scan = 0;
 
+  /** Add bytes from the stream and return the NAL units that are now complete. */
   push(chunk: Uint8Array): Uint8Array[] {
     const joined = new Uint8Array(this.buf.length + chunk.length);
     joined.set(this.buf, 0);
@@ -46,6 +47,7 @@ export class NalSplitter {
     return out;
   }
 
+  /** Return the NAL unit that was still open (if any) and reset the splitter. */
   flush(): Uint8Array[] {
     const out: Uint8Array[] = [];
     if (this.start >= 0) {

@@ -2,6 +2,7 @@
 export class LatestQueue<T> {
   private items: T[] = [];
 
+  /** The queue holds at most max items; max must be an integer of at least 1. */
   constructor(private readonly max: number) {
     if (!Number.isInteger(max) || max < 1) throw new Error("max must be an integer >= 1");
   }
@@ -14,10 +15,12 @@ export class LatestQueue<T> {
     return dropped;
   }
 
+  /** Remove and return the oldest item, or undefined when empty. */
   shift(): T | undefined {
     return this.items.shift();
   }
 
+  /** How many frames are waiting. */
   get size(): number {
     return this.items.length;
   }

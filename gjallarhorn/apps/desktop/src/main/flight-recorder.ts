@@ -4,7 +4,9 @@ import type { FlightEventInput, Recorder, SessionInfo } from "./flight-types";
 
 export type { FlightEvent, FlightEventInput, UiAction, UiSource } from "./flight-types";
 
+/** Local date and time as YYYYMMDD-HHMMSS, used in the log file name. */
 function stamp(d: Date): string {
+  /** Two-digit zero padding for the date parts. */
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
@@ -17,15 +19,18 @@ export class FlightRecorder implements Recorder {
   private readonly now: () => number;
   private readonly dir: string;
 
+  /** Remember the folder to write into and the clock (replaceable so tests can control time). */
   constructor(opts: { dir: string; now?: () => number }) {
     this.dir = opts.dir;
     this.now = opts.now ?? Date.now;
   }
 
+  /** The open log file's path, or null when no log is open. */
   get path(): string | null {
     return this.file;
   }
 
+  /** Open a new log file (never overwriting an older one), write the session line, and return the file path. */
   start(session: SessionInfo): string {
     this.stop();
     mkdirSync(this.dir, { recursive: true });
@@ -40,6 +45,7 @@ export class FlightRecorder implements Recorder {
     return file;
   }
 
+  /** Append one event line with its wall-clock time and the ms since start; a write failure is swallowed so recording never breaks flying. */
   record(e: FlightEventInput): void {
     if (this.fd === null) return;
     const at = this.now();
@@ -51,6 +57,7 @@ export class FlightRecorder implements Recorder {
     }
   }
 
+  /** Close the log file; safe to call when nothing is open. */
   stop(): void {
     if (this.fd === null) return;
     try {

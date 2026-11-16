@@ -2,6 +2,7 @@
 // roll, pitch, throttle, yaw, fast flag (bit 44). Bytes 6-10: hour, minute, second, ms lo, ms hi.
 export const STICK_CENTER = 1024;
 
+/** A neutral stick packet payload: four axes at center, fast flag off, then the current time of day. */
 export function neutralStickPayload(now: Date): Uint8Array {
   let v = 0n;
   const axes = [STICK_CENTER, STICK_CENTER, STICK_CENTER, STICK_CENTER];

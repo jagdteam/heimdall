@@ -1,5 +1,6 @@
 import { startProbe } from "./probe";
 
+/** Print how to use the tool and exit with code 2. */
 function usage(): never {
   console.error("usage: cli [--ip <addr>] [--local-port <n>] [--drone-port <n>] [--no-sticks] [--log-ack-type 0x50|0x70] [--log <file>]");
   process.exit(2);
@@ -9,6 +10,7 @@ const args = process.argv.slice(2);
 const opts: Parameters<typeof startProbe>[0] = {};
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
+  /** The value after the current flag; shows usage when it is missing. */
   const next = () => args[++i] ?? usage();
   if (a === "--ip") opts.droneIp = next();
   else if (a === "--local-port") opts.localPort = Number(next());
@@ -40,6 +42,7 @@ const probe = await startProbe({
 console.log(`probe listening on local UDP port ${probe.localPort}; logging to ${probe.logFile}`);
 
 let stopping = false;
+/** Stop the probe once, print the summary of the run, and exit. */
 const shutdown = async () => {
   if (stopping) return;
   stopping = true;

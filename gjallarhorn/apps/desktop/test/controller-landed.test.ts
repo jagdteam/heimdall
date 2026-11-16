@@ -10,53 +10,55 @@ import { FlightRecorder } from "../src/main/flight-recorder";
 const STATE_PORT = 18995;
 type Ev = Record<string, unknown> & { type: string };
 
-describe("FlightController landing without a land reply", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
-  let dir: string;
+let fake: FakeTello;
 
-  beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), "gj-ctl-landed-"));
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      stateIntervalMs: 20,
-      takeoffDelayMs: 50,
-      landDelayMs: 100,
-      landReply: false,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: {
-          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
-          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
-        },
-        initialMode: "pretend",
-        createTransport: (t) =>
-          createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: t.commandPort,
-            statePort: STATE_PORT,
-            bindAddress: "127.0.0.1",
-          }),
-        session: { motorStopMs: 1500 },
-        recorder: new FlightRecorder({ dir }),
+let ctl: FlightController;
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "gj-ctl-landed-"));
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    stateIntervalMs: 20,
+    takeoffDelayMs: 50,
+    landDelayMs: 100,
+    landReply: false,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: {
+        pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
+        real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
       },
-      () => {},
-    );
-    await ctl.connect();
-    await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
-    expect((await ctl.takeoff()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().heightCm).toBe(80), { timeout: 1000 });
-  });
+      initialMode: "pretend",
+      createTransport: (t) =>
+        createNodeUdpTransport({
+          droneIp: "127.0.0.1",
+          commandPort: t.commandPort,
+          statePort: STATE_PORT,
+          bindAddress: "127.0.0.1",
+        }),
+      session: { motorStopMs: 1500 },
+      recorder: new FlightRecorder({ dir }),
+    },
+    () => {},
+  );
+  await ctl.connect();
+  await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
+  expect((await ctl.takeoff()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().heightCm).toBe(80), { timeout: 1000 });
+});
 
-  afterEach(async () => {
-    await ctl.close();
-    await fake.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
+afterEach(async () => {
+  await ctl.close();
+  await fake.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
+describe("FlightController landing without a land reply", () => {
   it("land with no reply, then the motors stop: Landed, no DRONE DOWN alert, reason landed", async () => {
     const r = await ctl.land();
     expect(r).toEqual({ ok: true, reply: "confirmed by state" });

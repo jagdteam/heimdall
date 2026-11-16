@@ -4,21 +4,24 @@ import { FakeTransport } from "./fake-transport";
 
 const PORT = 8889;
 
-describe("RcLoop", () => {
-  let t: FakeTransport;
-  let loop: RcLoop;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    t = new FakeTransport();
-    loop = new RcLoop(t);
-  });
-  afterEach(() => {
-    loop.stop();
-    vi.useRealTimers();
-  });
+let t: FakeTransport;
 
-  const texts = () => t.sent.map((s) => s.text);
+let loop: RcLoop;
 
+beforeEach(() => {
+  vi.useFakeTimers();
+  t = new FakeTransport();
+  loop = new RcLoop(t);
+});
+
+afterEach(() => {
+  loop.stop();
+  vi.useRealTimers();
+});
+
+const texts = () => t.sent.map((s) => s.text);
+
+describe("RcLoop (part 1)", () => {
   it("sends the first tick immediately, then every 50 ms", async () => {
     loop.start();
     expect(loop.running).toBe(true);
@@ -59,7 +62,9 @@ describe("RcLoop", () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(texts().at(-1)).toBe("rc 5 0 0 0");
   });
+});
 
+describe("RcLoop (part 2)", () => {
   it("is neutral while the link is lost and resumes after", async () => {
     loop.start();
     loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
@@ -93,7 +98,9 @@ describe("RcLoop", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(t.sent).toHaveLength(0);
   });
+});
 
+describe("RcLoop (part 3)", () => {
   it("counts rejected sends and keeps looping", async () => {
     t.failNextSend();
     loop.start();
@@ -132,7 +139,9 @@ describe("RcLoop", () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(texts().at(-1)).toBe("rc 10 0 0 0");
   });
+});
 
+describe("RcLoop (part 4)", () => {
   it("stop forgets the sticks: the first tick after a restart is neutral", async () => {
     loop.setSticks({ lr: 10, fb: 0, ud: 0, yaw: 0 });
     loop.start();

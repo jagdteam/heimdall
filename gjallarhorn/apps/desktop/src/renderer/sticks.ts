@@ -2,11 +2,13 @@ import type { Sticks } from "@gjallarhorn/tello-core";
 
 const BASE = 50;
 
+/** Scale a -100..100 value by the speed limit percentage, rounded and clamped. */
 function scale(v: number, maxPct: number): number {
   const r = Math.round((v * maxPct) / 100);
   return Math.max(-100, Math.min(100, r)) + 0; // + 0 turns -0 into 0
 }
 
+/** +1 when the plus key is down, -1 when the minus key is down, 0 when both or neither. */
 function pair(down: ReadonlySet<string>, plus: string, minus: string): number {
   return (down.has(plus) ? 1 : 0) - (down.has(minus) ? 1 : 0);
 }
@@ -14,6 +16,7 @@ function pair(down: ReadonlySet<string>, plus: string, minus: string): number {
 /** Keyboard sticks: 50 per key, 100 with shift, then scaled by the speed limit. Opposite keys cancel. */
 export function keyboardSticks(down: ReadonlySet<string>, shift: boolean, maxPct: number): Sticks {
   const mag = shift ? 100 : BASE;
+  /** Stick value for one direction at the key magnitude, scaled by the speed limit. */
   const axis = (dir: number) => scale(dir * mag, maxPct);
   return {
     lr: axis(pair(down, "KeyD", "KeyA")),
@@ -23,6 +26,7 @@ export function keyboardSticks(down: ReadonlySet<string>, shift: boolean, maxPct
   };
 }
 
+/** Apply deadzone and expo to one axis reading (-1..1): small values give 0, then blend a linear and a cubic curve. */
 function shape(x: number, deadzone: number, expo: number): number {
   if (!Number.isFinite(x)) return 0;
   const a = Math.abs(x);
@@ -36,6 +40,7 @@ const TRIGGER_DEADZONE = 0.05;
 const LT = 6;
 const RT = 7;
 
+/** One trigger value (0..1) with a small deadzone removed and the rest stretched back to 0..1. */
 function trigger(buttons: ReadonlyArray<{ value: number }>, i: number): number {
   const v = buttons[i]?.value ?? 0;
   if (!Number.isFinite(v)) return 0;
@@ -55,6 +60,7 @@ export function gamepadSticks(
   deadzone = 0.15,
   expo = 0,
 ): Sticks {
+  /** One axis after deadzone and expo shaping. */
   const ax = (i: number) => shape(axes[i] ?? 0, deadzone, expo);
   return {
     lr: scale(ax(0) * 100, maxPct),
@@ -101,6 +107,7 @@ export function stepSpeed(cur: number, dir: 1 | -1): number {
   return Math.max(10, Math.min(100, cur + dir * 10));
 }
 
+/** Whichever of two stick values is further from zero. */
 function bigger(a: number, b: number): number {
   return Math.abs(b) > Math.abs(a) ? b : a;
 }
@@ -110,6 +117,7 @@ export function combineSticks(a: Sticks, b: Sticks): Sticks {
   return { lr: bigger(a.lr, b.lr), fb: bigger(a.fb, b.fb), ud: bigger(a.ud, b.ud), yaw: bigger(a.yaw, b.yaw) };
 }
 
+/** True when all four sticks are at zero. */
 export function isNeutral(s: Sticks): boolean {
   return s.lr === 0 && s.fb === 0 && s.ud === 0 && s.yaw === 0;
 }
@@ -145,6 +153,7 @@ export class StickArming {
     this.rearmRequested = true;
   }
 
+  /** Work out which keys count, whether the pad counts, and whether the sticks are armed, for this frame. */
   update(
     flying: boolean,
     down: ReadonlySet<string>,

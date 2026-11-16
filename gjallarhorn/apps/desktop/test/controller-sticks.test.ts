@@ -5,62 +5,64 @@ import { FlightController, type DroneEndpoint } from "../src/main/controller";
 
 const STATE_PORT = 18985;
 
-describe("FlightController.setSticks", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
-  let rcSent: string[];
+let fake: FakeTello;
 
-  async function setup() {
-    rcSent = [];
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      takeoffDelayMs: 50,
-      landDelayMs: 50,
-    });
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "127.0.0.1",
-      commandPort: fake.port,
-      localCommandPort: 0,
-      statePort: STATE_PORT,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode: "pretend",
-        createTransport: async () => {
-          const inner = await createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: fake.port,
-            localCommandPort: 0,
-            statePort: STATE_PORT,
-            bindAddress: "127.0.0.1",
-          });
-          return {
-            send: (port, data) => {
-              const text = Buffer.from(data).toString("ascii");
-              if (text.startsWith("rc ")) rcSent.push(text);
-              return inner.send(port, data);
-            },
-            onMessage: (port, h) => inner.onMessage(port, h),
-            close: () => inner.close(),
-          };
-        },
-        session: { link: { degradedMs: 1000, lostMs: 2000 } },
-      },
-      () => {},
-    );
-    expect((await ctl.connect()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
-  }
+let ctl: FlightController;
 
-  afterEach(async () => {
-    await ctl.close();
-    await fake.close();
+let rcSent: string[];
+
+async function setup() {
+  rcSent = [];
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    takeoffDelayMs: 50,
+    landDelayMs: 50,
   });
+  const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
+    mode,
+    droneIp: "127.0.0.1",
+    commandPort: fake.port,
+    localCommandPort: 0,
+    statePort: STATE_PORT,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
+      initialMode: "pretend",
+      createTransport: async () => {
+        const inner = await createNodeUdpTransport({
+          droneIp: "127.0.0.1",
+          commandPort: fake.port,
+          localCommandPort: 0,
+          statePort: STATE_PORT,
+          bindAddress: "127.0.0.1",
+        });
+        return {
+          send: (port, data) => {
+            const text = Buffer.from(data).toString("ascii");
+            if (text.startsWith("rc ")) rcSent.push(text);
+            return inner.send(port, data);
+          },
+          onMessage: (port, h) => inner.onMessage(port, h),
+          close: () => inner.close(),
+        };
+      },
+      session: { link: { degradedMs: 1000, lostMs: 2000 } },
+    },
+    () => {},
+  );
+  expect((await ctl.connect()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
+}
 
+afterEach(async () => {
+  await ctl.close();
+  await fake.close();
+});
+
+describe("FlightController.setSticks (part 1)", () => {
   it("forwards sticks to the session so rc frames carry them", async () => {
     await setup();
     expect((await ctl.takeoff()).ok).toBe(true);
@@ -91,7 +93,9 @@ describe("FlightController.setSticks", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(rcSent.every((t) => t === "rc 0 0 0 0")).toBe(true);
   });
+});
 
+describe("FlightController.setSticks (part 2)", () => {
   it("does nothing without a session", () => {
     rcSent = [];
     ctl = new FlightController(

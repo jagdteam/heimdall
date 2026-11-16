@@ -6,57 +6,60 @@ import { FlightController, type DroneEndpoint, type Snapshot } from "../src/main
 
 const STATE_PORT = 18991;
 
-describe("FlightController against fake-tello", () => {
-  let fake: FakeTello;
-  let ctl: FlightController;
-  let last: Snapshot | undefined;
+let fake: FakeTello;
 
-  const realTransport = (t?: DroneEndpoint) =>
-    createNodeUdpTransport({
-      droneIp: "127.0.0.1",
-      commandPort: t?.commandPort ?? fake.port,
-      statePort: STATE_PORT,
-      bindAddress: "127.0.0.1",
-    });
+let ctl: FlightController;
 
-  async function setup(
-    createTransport: (t: DroneEndpoint) => Promise<UdpTransport> = realTransport,
-    initialMode: "pretend" | "real" = "pretend",
-  ) {
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      takeoffDelayMs: 100,
-      landDelayMs: 100,
-      moveDelayMs: 100,
-    });
-    ctl = new FlightController(
-      {
-        endpoints: {
-          pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
-          real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
-        },
-        initialMode,
-        createTransport,
-        session: { link: { degradedMs: 150, lostMs: 300 } },
-      },
-      (s) => {
-        last = s;
-      },
-    );
-  }
-  async function connected() {
-    expect((await ctl.connect()).ok).toBe(true);
-    await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
-  }
+let last: Snapshot | undefined;
 
-  afterEach(async () => {
-    await ctl.close();
-    await fake.close();
-    last = undefined;
+const realTransport = (t?: DroneEndpoint) =>
+  createNodeUdpTransport({
+    droneIp: "127.0.0.1",
+    commandPort: t?.commandPort ?? fake.port,
+    statePort: STATE_PORT,
+    bindAddress: "127.0.0.1",
   });
 
+async function setup(
+  createTransport: (t: DroneEndpoint) => Promise<UdpTransport> = realTransport,
+  initialMode: "pretend" | "real" = "pretend",
+) {
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    takeoffDelayMs: 100,
+    landDelayMs: 100,
+    moveDelayMs: 100,
+  });
+  ctl = new FlightController(
+    {
+      endpoints: {
+        pretend: { mode: "pretend", droneIp: "127.0.0.1", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
+        real: { mode: "real", droneIp: "10.9.8.7", commandPort: fake.port, localCommandPort: 0, statePort: STATE_PORT },
+      },
+      initialMode,
+      createTransport,
+      session: { link: { degradedMs: 150, lostMs: 300 } },
+    },
+    (s) => {
+      last = s;
+    },
+  );
+}
+
+async function connected() {
+  expect((await ctl.connect()).ok).toBe(true);
+  await vi.waitFor(() => expect(ctl.snapshot().link).toBe("ok"), { timeout: 1000 });
+}
+
+afterEach(async () => {
+  await ctl.close();
+  await fake.close();
+  last = undefined;
+});
+
+describe("FlightController against fake-tello (part 1)", () => {
   it("connects and reports battery", async () => {
     await setup();
     await connected();
@@ -98,7 +101,9 @@ describe("FlightController against fake-tello", () => {
     expect((await ctl.connect()).ok).toBe(true);
     expect(ctl.snapshot().basePhase).toBe("sdk");
   });
+});
 
+describe("FlightController against fake-tello (part 2)", () => {
   it("logs plain-word lines with a time, newest first, capped at 8", async () => {
     await setup();
     await connected();
@@ -140,7 +145,9 @@ describe("FlightController against fake-tello", () => {
     await ctl.setMode("pretend");
     expect(ctl.snapshot().log[0]?.text).toBe("Switched to pretend drone");
   });
+});
 
+describe("FlightController against fake-tello (part 3)", () => {
   it("refuses a mode switch while connected, allows it after disconnect", async () => {
     await setup();
     await connected();
@@ -183,111 +190,5 @@ describe("FlightController against fake-tello", () => {
     expect(r.ok).toBe(true);
     const r2 = await ctl.takeoff(); // not valid while flying
     expect(r2.ok).toBe(false);
-  });
-});
-
-describe("FlightController timeout hint", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  const silent: UdpTransport = {
-    send: async () => {},
-    onMessage: () => () => {},
-    close: async () => {},
-  };
-  const HINT =
-    "No answer from the drone. Check: laptop on the TELLO Wi-Fi? Windows Firewall allowing Gjallarhorn on Public networks?";
-
-  function make(initialMode: "pretend" | "real") {
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "1.2.3.4",
-      commandPort: 9,
-      localCommandPort: 0,
-      statePort: 10,
-    });
-    return new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode,
-        createTransport: async () => silent,
-      },
-      () => {},
-    );
-  }
-
-  it("sets the hint after a real-mode connect timeout, clears it on mode switch", async () => {
-    vi.useFakeTimers();
-    const ctl = make("real");
-    const p = ctl.connect();
-    await vi.advanceTimersByTimeAsync(8000);
-    const r = await p;
-    expect(r).toEqual({ ok: false, reason: "timeout" });
-    const s = ctl.snapshot();
-    expect(s.hint).toBe(HINT);
-    expect(s.log[0]?.text).toBe("No answer from the drone");
-    await ctl.setMode("pretend");
-    expect(ctl.snapshot().hint).toBeNull();
-    await ctl.close();
-  });
-
-  it("does not set the hint in pretend mode", async () => {
-    vi.useFakeTimers();
-    const ctl = make("pretend");
-    const p = ctl.connect();
-    await vi.advanceTimersByTimeAsync(8000);
-    await p;
-    expect(ctl.snapshot().hint).toBeNull();
-    await ctl.close();
-  });
-});
-
-describe("FlightController stale readouts", () => {
-  it("keeps the last battery and height and marks them stale while the link is lost", async () => {
-    const fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: 18992,
-      takeoffDelayMs: 50,
-      landDelayMs: 50,
-      moveDelayMs: 50,
-    });
-    const endpoint = (mode: "pretend" | "real"): DroneEndpoint => ({
-      mode,
-      droneIp: "127.0.0.1",
-      commandPort: fake.port,
-      localCommandPort: 0,
-      statePort: 18992,
-    });
-    const ctl = new FlightController(
-      {
-        endpoints: { pretend: endpoint("pretend"), real: endpoint("real") },
-        initialMode: "pretend",
-        createTransport: async () =>
-          createNodeUdpTransport({
-            droneIp: "127.0.0.1",
-            commandPort: fake.port,
-            statePort: 18992,
-            bindAddress: "127.0.0.1",
-          }),
-        session: { link: { degradedMs: 100, lostMs: 200 } },
-      },
-      () => {},
-    );
-    try {
-      expect((await ctl.connect()).ok).toBe(true);
-      await vi.waitFor(() => expect(ctl.snapshot().battery).toBe(87), { timeout: 1000 });
-      expect(ctl.snapshot().stale).toBe(false);
-      fake.setStateEnabled(false);
-      await vi.waitFor(() => expect(ctl.snapshot().link).toBe("lost"), { timeout: 2000 });
-      const s = ctl.snapshot();
-      expect(s.stale).toBe(true);
-      expect(s.battery).toBe(87);
-      expect(s.heightCm).toBe(0);
-    } finally {
-      await ctl.close();
-      await fake.close();
-    }
   });
 });

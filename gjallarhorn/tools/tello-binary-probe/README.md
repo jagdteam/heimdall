@@ -2,7 +2,7 @@
 
 A small read-only Node.js tool that talks to a regular Tello over its **binary** UDP protocol (not the text SDK) and records the downward-vision data: MVO position and velocity, the `down_visual` flag, light strength, height and IMU. It exists to answer one question on a real drone: is this data available?
 
-Protocol source: `private/projects/gjallarhorn/binary-protocol-spec.md`. Where that spec says "unconfirmed", the probe logs the raw bytes next to the decoded value. MVO position is labelled `pos_a`, `pos_b`, `pos_c` (byte order) because the axis order is disputed between sources and the units are unconfirmed.
+Protocol source: `private/projects/gjallarhorn/notes/binary-protocol-spec.md`. Where that spec says "unconfirmed", the probe logs the raw bytes next to the decoded value. MVO position is labelled `pos_a`, `pos_b`, `pos_c` (byte order) because the axis order is disputed between sources and the units are unconfirmed.
 
 ## SAFETY
 
