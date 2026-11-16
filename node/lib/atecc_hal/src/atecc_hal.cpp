@@ -16,12 +16,13 @@ namespace {
 
 const uint8_t kAddr7 = 0x60;             // 7-bit I2C address; 0xC0 in the chip's 8-bit form
 const uint32_t kClockHz = 100000;        // the wake pulse below relies on 100 kHz
-const uint8_t kWordReset = 0x00;
 const uint8_t kWordSleep = 0x01;
 const uint8_t kWordIdle = 0x02;
 
 bool awake = false;  // asleep at power-up
 
+// Wakes the chip: holds SDA low long enough, waits for it to start, and checks its wake reply.
+// Sets `awake` only when the reply is the expected one.
 ATCA_STATUS wake() {
   Wire.setClock(kClockHz);
   // Addressing 0x00 holds SDA low for 9 bit times (90 us), longer than the 60 us wake pulse
@@ -37,18 +38,22 @@ ATCA_STATUS wake() {
   return status;
 }
 
+// CryptoAuthLib's init hook. Does nothing: the shared I2C bus is started by the caller.
 ATCA_STATUS halInit(void* hal, void* cfg) {
   (void)hal;
   (void)cfg;
   return ATCA_SUCCESS;  // Wire.begin() is the caller's job, since other sensors share the bus
 }
 
+// Runs after init: sets the bus to the 100 kHz the wake pulse is timed for.
 ATCA_STATUS halPostInit(void* iface) {
   (void)iface;
   Wire.setClock(kClockHz);
   return ATCA_SUCCESS;
 }
 
+// Sends one word address and its data. Idle and sleep only mark the chip asleep (once); anything
+// else wakes it first if needed, so the next command after an idle reaches an awake chip.
 ATCA_STATUS halSend(void* iface, uint8_t wordAddress, uint8_t* txdata, int txlength) {
   (void)iface;
   if (wordAddress == kWordSleep || wordAddress == kWordIdle) {
@@ -64,6 +69,8 @@ ATCA_STATUS halSend(void* iface, uint8_t wordAddress, uint8_t* txdata, int txlen
   return (Wire.endTransmission(true) == 0) ? ATCA_SUCCESS : ATCA_COMM_FAIL;
 }
 
+// Reads exactly *rxlength bytes from the chip. A short read is drained, reported in *rxlength, and
+// returned as a communication failure.
 ATCA_STATUS halReceive(void* iface, uint8_t wordAddress, uint8_t* rxdata, uint16_t* rxlength) {
   (void)iface;
   (void)wordAddress;
@@ -79,21 +86,25 @@ ATCA_STATUS halReceive(void* iface, uint8_t wordAddress, uint8_t* rxdata, uint16
   return ATCA_SUCCESS;
 }
 
+// CryptoAuthLib's wake hook: wakes the chip.
 ATCA_STATUS halWake(void* iface) {
   (void)iface;
   return wake();
 }
 
+// CryptoAuthLib's idle hook: sends the idle word, which keeps the chip's volatile state.
 ATCA_STATUS halIdle(void* iface) {
   (void)iface;
   return halSend(nullptr, kWordIdle, nullptr, 0);
 }
 
+// CryptoAuthLib's sleep hook: sends the sleep word.
 ATCA_STATUS halSleep(void* iface) {
   (void)iface;
   return halSend(nullptr, kWordSleep, nullptr, 0);
 }
 
+// CryptoAuthLib's release hook. Nothing to free: the HAL keeps no memory.
 ATCA_STATUS halRelease(void* halData) {
   (void)halData;
   return ATCA_SUCCESS;
@@ -101,9 +112,11 @@ ATCA_STATUS halRelease(void* halData) {
 
 }  // namespace
 
+// The delays CryptoAuthLib calls while it waits for the chip.
 extern "C" void hal_delay_us(uint32_t us) { delayMicroseconds(us); }
 extern "C" void hal_delay_ms(uint32_t ms) { delay(ms); }
 
+// Fills `cfg` with this file's callbacks; see atecc_hal.h.
 void ateccHalConfig(ATCAIfaceCfg* cfg) {
   memset(cfg, 0, sizeof(*cfg));
   cfg->iface_type = ATCA_CUSTOM_IFACE;
