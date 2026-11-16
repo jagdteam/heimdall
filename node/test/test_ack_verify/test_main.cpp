@@ -38,7 +38,7 @@ static AckVerdict check(const char* const parts[3], const uint8_t key[64], uint3
 // The schema's signed example ack passes with the schema's example server key.
 void test_schema_ack_passes() {
   TEST_ASSERT_EQUAL(AckVerdict::Ok, check(kSchemaAck, schemaKey, 51204));
-  TEST_ASSERT_EQUAL(AckVerdict::Ok, check(kSchemaAck, schemaKey, 51207));
+  TEST_ASSERT_EQUAL(AckVerdict::Ok, check(kSchemaAck, schemaKey, 51206));
 }
 
 // The same ack fails against any other key: only the server's key can turn the green LED on.
@@ -54,7 +54,7 @@ void test_field_failures() {
   TEST_ASSERT_EQUAL(AckVerdict::Ok, checkAck(msg, len, throwawayKey, "node-01", 3, 51204));
   TEST_ASSERT_EQUAL(AckVerdict::WrongNode, checkAck(msg, len, throwawayKey, "node-02", 3, 51204));
   TEST_ASSERT_EQUAL(AckVerdict::OldBoot, checkAck(msg, len, throwawayKey, "node-01", 4, 51204));
-  TEST_ASSERT_EQUAL(AckVerdict::SeqOutOfWindow, checkAck(msg, len, throwawayKey, "node-01", 3, 51208));
+  TEST_ASSERT_EQUAL(AckVerdict::SeqOutOfWindow, checkAck(msg, len, throwawayKey, "node-01", 3, 51207));
   TEST_ASSERT_EQUAL(AckVerdict::SeqOutOfWindow, checkAck(msg, len, throwawayKey, "node-01", 3, 51203));
 }
 

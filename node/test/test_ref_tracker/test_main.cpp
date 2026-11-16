@@ -27,16 +27,16 @@ void test_starts_with_no_ack() {
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
 }
 
-// An ok ack for this boot turns REF OK on, then off once the node's seq moves more than 3 past it.
+// An ok ack for this boot turns REF OK on, then off once the node's seq is 3 past it (15 s at one reading per 5 s).
 void test_ok_ack_then_window_runs_out() {
   RefTracker t;
   t.keep(ack(3, 10, "ok"));
   char word[kRefWordMax];
   TEST_ASSERT_TRUE(t.refOk("node-01", 3, 10));
-  t.refLine("node-01", 3, 13, word);
+  t.refLine("node-01", 3, 12, word);
   TEST_ASSERT_EQUAL_STRING("REF OK", word);
-  TEST_ASSERT_FALSE(t.refOk("node-01", 3, 14));
-  t.refLine("node-01", 3, 14, word);
+  TEST_ASSERT_FALSE(t.refOk("node-01", 3, 13));
+  t.refLine("node-01", 3, 13, word);
   TEST_ASSERT_EQUAL_STRING("NO ACK", word);
 }
 

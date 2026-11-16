@@ -26,11 +26,11 @@ void test_old_boot() {
   TEST_ASSERT_EQUAL(AckVerdict::OldBoot, checkAckFields(ack, "node-01", 3, 51204));
 }
 
-// A seq 3 behind passes, 4 behind fails.
+// A seq 2 behind passes, 3 behind fails: an ack counts for its own reading and the next two (15 s).
 void test_seq_window_behind() {
-  AckFields edge = {"node-01", 3, 51201, "ok"};
+  AckFields edge = {"node-01", 3, 51202, "ok"};
   TEST_ASSERT_EQUAL(AckVerdict::Ok, checkAckFields(edge, "node-01", 3, 51204));
-  AckFields old = {"node-01", 3, 51200, "ok"};
+  AckFields old = {"node-01", 3, 51201, "ok"};
   TEST_ASSERT_EQUAL(AckVerdict::SeqOutOfWindow, checkAckFields(old, "node-01", 3, 51204));
 }
 
