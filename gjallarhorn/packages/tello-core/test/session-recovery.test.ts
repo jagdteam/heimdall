@@ -22,14 +22,16 @@ afterEach(async () => {
 const { cmdTexts, rcCount, st, feed, toSdk, toFlying } = makeHelpers(() => t, () => s);
 
 describe("TelloSession stuck takeoff and stick re-arming (part 1)", () => {
-  it("R1: takeoff stuck without ok for 8 s with h>0 is flying, rc flows, nothing else sent before", async () => {
+  it("R1: takeoff stuck without ok for 8 s with h>0 is flying and confirmed by state, rc flows, nothing else sent before", async () => {
     await toSdk();
     const tk = s.takeoff();
     await feed(7000, 0);
     await feed(800, 50);
     expect(s.basePhase).toBe("takingoff");
     await feed(300, 50);
-    await expect(tk).resolves.toEqual({ ok: false, reason: "cancelled" });
+    // The state shows it took off, so the takeoff counts as done (the real Tello replied after 8.7 s on
+    // 2026-11-16, with video on), not cancelled.
+    await expect(tk).resolves.toEqual({ ok: true, reply: "confirmed by state" });
     expect(s.basePhase).toBe("flying");
     expect(cmdTexts()).toEqual(["command", "takeoff"]);
     expect(s.stickArmEpoch).toBeGreaterThan(0);
