@@ -15,6 +15,12 @@ static ATCAIfaceCfg chipConfig;  // atcab_init keeps a pointer to it, so it must
 bool ReadingSigner::begin() {
   ateccHalConfig(&chipConfig);
   ATCA_STATUS status = atcab_init(&chipConfig);
+  if (status == ATCA_SUCCESS) {
+    // atcab_init only sets the library up and never talks to the chip, so read its serial number
+    // to find out at boot whether it answers.
+    uint8_t serial[9];
+    status = atcab_read_serial_number(serial);
+  }
   if (status != ATCA_SUCCESS) {
     Serial.printf("ERROR: ATECC608A not answering at 0x60 (status %d); readings will not be sent\n",
                   (int)status);
