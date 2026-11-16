@@ -25,6 +25,7 @@ export class FlightRecorder implements Recorder {
     this.now = opts.now ?? Date.now;
   }
 
+  /** The open log file's path, or null when no log is open. */
   get path(): string | null {
     return this.file;
   }

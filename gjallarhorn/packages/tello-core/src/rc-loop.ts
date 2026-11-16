@@ -71,10 +71,12 @@ export class RcLoop {
     this.sendNeutral();
   }
 
+  /** True while the loop's timer is set and rc packets are being sent. */
   get running(): boolean {
     return this.timer !== undefined;
   }
 
+  /** How many rc sends have failed since the loop was made. */
   get sendErrors(): number {
     return this.errors;
   }

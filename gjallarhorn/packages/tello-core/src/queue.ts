@@ -49,6 +49,7 @@ export class CommandQueue {
     return this.pending.length;
   }
 
+  /** The command sent and waiting for its reply, or null. */
   get inFlight(): TelloCommand | null {
     return this.current ? this.current.cmd : null;
   }

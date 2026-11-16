@@ -20,6 +20,7 @@ export class LatestQueue<T> {
     return this.items.shift();
   }
 
+  /** How many frames are waiting. */
   get size(): number {
     return this.items.length;
   }

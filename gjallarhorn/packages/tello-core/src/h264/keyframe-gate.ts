@@ -10,6 +10,7 @@ export class KeyframeGate {
   private pps: Uint8Array | null = null;
   private isOpen = false;
 
+  /** True once the first keyframe with SPS and PPS has passed; from then on every unit goes through. */
   get open(): boolean {
     return this.isOpen;
   }

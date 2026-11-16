@@ -21,6 +21,7 @@ export class HoldToConfirm {
     this.holdMs = opts.holdMs ?? 1000;
   }
 
+  /** True from begin() until the hold confirms or is cancelled. */
   get holding(): boolean {
     return this.active;
   }

@@ -37,6 +37,7 @@ export class LinkMonitor {
     this.set("ok");
   }
 
+  /** The link status right now: ok, degraded or lost. */
   get status(): LinkStatus {
     return this.current;
   }

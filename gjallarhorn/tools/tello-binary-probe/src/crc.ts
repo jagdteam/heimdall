@@ -1,6 +1,6 @@
-// CRC tables generated from the reflected polynomials in the spec.
 // CRC8: init 0x77, reflected poly 0x8C (0x31). CRC16: init 0x3692, reflected 0x8408 (0x1021). No final xor.
 
+/** Build the 256-entry lookup table for an 8-bit CRC from its reflected polynomial, as the spec gives it. */
 function makeTable8(poly: number): Uint8Array {
   const t = new Uint8Array(256);
   for (let i = 0; i < 256; i++) {
