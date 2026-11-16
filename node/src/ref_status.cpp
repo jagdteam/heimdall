@@ -21,19 +21,23 @@ void RefStatus::begin() {
   digitalWrite(PIN_LED_GREEN, LOW);
 }
 
-// Verifies the ack, prints "ACK: boot=.. seq=.. state=.." or why it was refused, and keeps a good one.
+// Verifies the ack, prints "ACK: boot=.. seq=.. state=.. verify_ms=.." or why it was refused, and keeps a
+// good one. verify_ms is how long micro-ecc took: it runs on the loop task, so it delays tamper sampling.
 void RefStatus::offer(const char* msg, size_t len, uint32_t myBoot) {
   ParsedAck ack;
+  uint32_t start = millis();
   AckVerdict v = verifyAck(msg, len, kServerKeyXy, &ack);
+  unsigned long verifyMs = millis() - start;
   if (v != AckVerdict::Ok) {
-    Serial.printf("WARNING: ack refused: %s\n", refusalText(v));
+    Serial.printf("WARNING: ack refused: %s (verify_ms=%lu)\n", refusalText(v), verifyMs);
     return;
   }
   if (strcmp(ack.node, kNodeId) != 0) {
     Serial.printf("WARNING: ack refused: for %s, not %s\n", ack.node, kNodeId);
     return;
   }
-  Serial.printf("ACK: boot=%lu seq=%lu state=%s\n", (unsigned long)ack.boot, (unsigned long)ack.seq, ack.state);
+  Serial.printf("ACK: boot=%lu seq=%lu state=%s verify_ms=%lu\n", (unsigned long)ack.boot,
+                (unsigned long)ack.seq, ack.state, verifyMs);
   tracker_.keep(ack, myBoot);
 }
 
