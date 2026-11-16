@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from heimdall_server.__main__ import load_node_keys, load_settings
-from heimdall_server.settings import InfluxSettings, Settings, SettingsError
+from heimdall_server.settings import DroneSettings, InfluxSettings, Settings, SettingsError
 
 BASE_DIR = Path("/repo")
 
@@ -230,6 +230,33 @@ def test_a_missing_server_key_file_is_refused_by_name(tmp_path, monkeypatch):
     env_file = write_env_file(tmp_path, "node-01.pub", "keys/server.pem")
     with pytest.raises(SettingsError, match="SERVER_PRIVATE_KEY_PATH.*make-server-key"):
         load_settings(env_file)
+
+
+def test_reads_the_ceiling_and_its_alert_margin():
+    """CEILING_M and CEILING_ALERT_MARGIN_M are read as metres."""
+    drone = DroneSettings.from_env({"CEILING_M": "3.05", "CEILING_ALERT_MARGIN_M": "0.5"})
+    assert (drone.ceiling_m, drone.alert_margin_m) == (3.05, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("CEILING_M", ""),
+        ("CEILING_M", "<your-ceiling-height-in-m>"),
+        ("CEILING_M", "high"),
+        ("CEILING_M", "0"),
+        ("CEILING_M", "-3"),
+        ("CEILING_M", "nan"),
+        ("CEILING_M", "inf"),
+        ("CEILING_ALERT_MARGIN_M", "-0.5"),
+        ("CEILING_ALERT_MARGIN_M", "3.05"),  # as high as the ceiling: the alert would never end
+    ],
+)
+def test_a_ceiling_setting_that_is_not_a_usable_height_is_refused_by_name(key, value):
+    """The ceiling must be a positive number of metres, the margin from 0 to below it."""
+    env = {"CEILING_M": "3.05", "CEILING_ALERT_MARGIN_M": "0.5", key: value}
+    with pytest.raises(SettingsError, match=key):
+        DroneSettings.from_env(env)
 
 
 def test_a_missing_server_key_with_its_public_key_committed_says_to_copy_it(tmp_path, monkeypatch):

@@ -29,8 +29,9 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
-from heimdall_server.__main__ import REPO_ROOT, read_env
+from heimdall_server.__main__ import read_env
 from heimdall_server.acks import make_server_key
+from heimdall_server.cli import REPO_ROOT
 from heimdall_server.settings import PLACEHOLDER_PASSWORD, Settings, SettingsError
 from tests.fake_node import FakeNode, base64url
 

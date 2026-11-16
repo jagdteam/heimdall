@@ -1,12 +1,14 @@
 """Runs the server, or one of its operator commands:
 
-python -m heimdall_server [--env-file PATH]
+python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from S] [--replay-to S]]
     Checks every reading it receives (docs/data-schema.md, Server checks) and
     stores the outcome in InfluxDB before confirming it to the broker: an
     accepted reading is written, prints as one line starting "accepted", and
     is acked to its node with the node's state, and a dropped one is written
     as a node_reject and logged with its reason. Every 5 s it stores each
-    node's state as node_state.
+    node's state as node_state. With --replay-flight it also replays a
+    Gjallarhorn flight log at real speed as the drone, storing its states and
+    its altitude (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 python -m heimdall_server [--env-file PATH] make-server-key
@@ -35,11 +37,13 @@ from heimdall_server.acks import (
     server_public_path,
 )
 from heimdall_server.checks import NodeKeys, ReadingChecker
+from heimdall_server.cli import parse_args
 from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
+from heimdall_server.replay import ReplayPlan
 from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
-from heimdall_server.store import NODE_ID, Store, StoreError
+from heimdall_server.store import Store, StoreError
 from heimdall_server.subscriber import (
     AnotherServerError,
     BrokerUnreachableError,
@@ -47,9 +51,6 @@ from heimdall_server.subscriber import (
     ReadingHandlerError,
     ReadingSubscriber,
 )
-
-# This file is server/src/heimdall_server/__main__.py, so the repo root is three folders up.
-REPO_ROOT = Path(__file__).resolve().parents[3]
 
 log = logging.getLogger("heimdall_server")
 
@@ -110,60 +111,6 @@ def load_signer(settings: Settings) -> AckSigner:
         raise SettingsError(f"SERVER_PRIVATE_KEY_PATH: {error}") from error
 
 
-def node_id(text: str) -> str:
-    """Checks a node id given on the command line, for argparse."""
-    if not NODE_ID.fullmatch(text):
-        raise argparse.ArgumentTypeError(f"a node id is 1 to 32 of a-z, 0-9, and -, not {text!r}")
-    return text
-
-
-def reason(text: str) -> str:
-    """Checks the reason given for a reset, for argparse: one line of printable
-    text that says something, so it reads back as written and sends no control
-    codes to whoever prints it."""
-    if not text.isprintable():
-        raise argparse.ArgumentTypeError("the reason must be one line of printable text")
-    if not text.strip():
-        raise argparse.ArgumentTypeError("the reason must not be empty")
-    return text.strip()
-
-
-def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Reads the command line. With no command, the server runs; argparse
-    exits 2 with a message on anything it refuses."""
-    parser = argparse.ArgumentParser(
-        prog="python -m heimdall_server",
-        usage="%(prog)s [-h] [--env-file ENV_FILE] [COMMAND ...]",
-        description=(
-            "Receive the heimdall node's readings from the MQTT broker, check them, "
-            "store them in InfluxDB, and print each accepted one."
-        ),
-    )
-    parser.add_argument(
-        "--env-file",
-        type=Path,
-        default=REPO_ROOT / ".env",
-        help="the .env file to read settings from (default: .env at the repo root)",
-    )
-    commands = parser.add_subparsers(
-        dest="command",
-        title="commands",
-        description="With no command, the server runs.",
-        metavar="COMMAND",
-    )
-    reset = commands.add_parser(
-        "reset-node",
-        help="record that a node's flash was erased, before it comes back (server/README.md)",
-    )
-    reset.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
-    reset.add_argument("--reason", type=reason, required=True, help="why, such as 'flash erased'")
-    commands.add_parser(
-        "make-server-key",
-        help="make the server's signing key, once, on the machine it runs on (server/README.md)",
-    )
-    return parser.parse_args(argv)
-
-
 def reset_node(env_file: Path, node: str, why: str) -> int:
     """Writes a node_reset point for the node now, with the reason, and returns
     the exit code: 0 once InfluxDB has it, 1 when the settings are refused or
@@ -219,33 +166,49 @@ def main(argv: list[str] | None = None) -> int:
         return reset_node(args.env_file, args.node, args.reason)
     if args.command == "make-server-key":
         return make_key(args.env_file)
-    return run_server(args.env_file)
+    return run_server(args)
 
 
-def run_server(env_file: Path) -> int:
-    """Runs the server until Ctrl-C or SIGTERM and returns 0 after a clean
-    stop, or 1 when the settings, a key, the broker's certificate, or the login
-    is refused, another server takes over, or handling a reading fails."""
+def load_replay(args: argparse.Namespace) -> ReplayPlan | None:
+    """The flight to replay with the server, or None without --replay-flight.
+    Raises SettingsError for a broken log or a missing setting."""
+    if args.replay_flight is None:
+        return None
+    env = read_env(args.env_file)
+    return ReplayPlan.load(env, args.replay_flight, args.replay_from, args.replay_to)
+
+
+def run_server(args: argparse.Namespace) -> int:
+    """Runs the server, and the flight replay if asked, until Ctrl-C or SIGTERM.
+    Returns 0 after a clean stop, or 1 when the settings, a key, the broker's
+    certificate, or the login is refused, another server takes over, handling
+    a reading fails, or the replay fails."""
     try:
-        settings = load_settings(env_file)
+        settings = load_settings(args.env_file)
         keys = load_node_keys(settings)
         signer = load_signer(settings)
-        influx = InfluxSettings.from_env(read_env(env_file))
+        influx = InfluxSettings.from_env(read_env(args.env_file))
+        plan = load_replay(args)
     except SettingsError as error:
         log.error("%s", error)
         return 1
     # The 5 s state tick has its own connection, so it never waits on a reading's write.
     with Store(influx) as store, Store(influx) as state_store:
-        return serve(settings, keys, signer, store, state_store)
+        return serve(settings, keys, signer, store, state_store, plan)
 
 
 def serve(
-    settings: Settings, keys: NodeKeys, signer: AckSigner, store: Store, state_store: Store
+    settings: Settings,
+    keys: NodeKeys,
+    signer: AckSigner,
+    store: Store,
+    state_store: Store,
+    plan: ReplayPlan | None,
 ) -> int:
     """Runs the server until Ctrl-C or SIGTERM, checking readings against the
-    given keys, storing them in store, acking them with signer, and storing
-    each node's state every 5 s in state_store, and returns the exit code
-    run_server describes."""
+    given keys, storing them in store, acking them with signer, storing each
+    node's state every 5 s in state_store, and replaying plan's flight if
+    given, and returns the exit code run_server describes."""
     log.info("checking readings from %s", ", ".join(keys.nodes))
     nodes = Nodes()
     # Set once the server starts to stop: it ends the subscriber's worker, any
@@ -259,10 +222,20 @@ def serve(
         return 1
     states = NodeStates(nodes, keys.nodes, state_store)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
+    # The replay corrects with the node's pressure as the server has it; there is one node.
+    node = keys.nodes[0]
+    replay = plan and plan.start(lambda at: nodes.reference(node, at), subscriber.request_stop)
     try:
-        return listen(settings, subscriber)
+        code = listen(settings, subscriber)
     finally:
         stopping.set()
+        error = replay.finish() if replay else None
+    if error is not None:
+        log.error("the flight replay stopped: %s", error)
+        return 1
+    if code == 0:
+        log.info("stopped")
+    return code
 
 
 def listen(settings: Settings, subscriber: ReadingSubscriber) -> int:
@@ -292,7 +265,6 @@ def listen(settings: Settings, subscriber: ReadingSubscriber) -> int:
         # at /dev/null stops Python printing a second error when it exits.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
-    log.info("stopped")
     return 0
 
 
