@@ -66,7 +66,7 @@ clip.mp4: counted 3 (3 in 92% of 300 frames)
 
 A clip's count is the one held for the most frames, so a person missed for a moment does not change it; a tie goes to the lower count.
 
-The check (decision 0007 step 3) is the right count in at least 9 of the 10 test clips. The clips sit in a team Drive folder, never in git, filmed only with the consent of everyone in them (decision 0009). Next to them, `clips.csv` gives each clip and how many people are in view for most of it:
+The check (decision 0007 step 3) is the right count in at least 9 of the 10 test clips; `test-clips.md` is the shot list and how to film them. The clips sit in a team Drive folder, never in git, filmed only with the consent of everyone in them (decision 0009). Next to them, `clips.csv` gives each clip and how many people are in view for most of it:
 
 ```
 clip,people
