@@ -89,6 +89,8 @@ Until the node's key is exported from its chip in step 4, the server has no key 
 
 2. Run that command in a second terminal, in this folder. Once the server logs `subscribed to heimdall/v1/node/+/reading`, press Enter in the first.
 
+   Turn the real node off first. The broker allows one connection per login, so the stand-in and the board, both logging in as `node-01`, would push each other off.
+
 3. The stand-in sends three readings 5 s apart, the last one again, and a copy of the first with its pressure changed, and prints what the server should do with each. The server prints the three as `accepted`, drops the resend as `duplicate` and the changed copy as `bad_signature`, and stores all five outcomes in InfluxDB, where Grafana shows them.
 
 The keys work only for that run: the stand-in makes new ones each time, so start the server again with the new keys on each run. Its readings are stored as `node-01`'s, and its boot number is the time it started in seconds, higher than any real boot. So before the real node sends to the same InfluxDB, record a reset (Reset a node after a flash erase, below) with `--reason "stand-in run"`, or the server drops the node's readings as `replay`.
