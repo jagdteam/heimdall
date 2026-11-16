@@ -31,11 +31,14 @@ from heimdall_server.settings import MQTT_USERNAME, Settings
 # Every node's readings (docs/data-schema.md); + matches any one node id.
 READING_TOPIC = "heimdall/v1/node/+/reading"
 
-# A fixed client id. With a persistent session, the broker keeps this id's
-# subscription and queues readings for it while the server is down, then
-# delivers them when it reconnects. Only one server may run per broker: a
-# second one with the same id takes the session over, and the first stops.
-CLIENT_ID = "heimdall-server"
+# The server's client id: its login name, which the broker uses as the
+# session's name whatever id a client sends (use_username_as_clientid in
+# infra/mosquitto/mosquitto.conf), so only the server login can reach this
+# session. With a persistent session, the broker keeps its subscription and
+# queues readings for it while the server is down, then delivers them when it
+# reconnects. Only one server may run per broker: a second one takes the
+# session over, and the first stops.
+CLIENT_ID = MQTT_USERNAME
 
 # How long the broker keeps the session of a server that is down: the MQTT 5
 # maximum, which Mosquitto reads as "never expires".

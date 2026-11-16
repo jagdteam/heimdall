@@ -39,13 +39,12 @@ def listen(broker: Broker, node: FakeNode) -> AckListener:
     )
 
 
-def send(broker: Broker, node: FakeNode, **changes: object) -> dict:
-    """Signs and publishes the node's next reading with the given fields
-    changed, and returns its body."""
+def send(acks: AckListener, node: FakeNode, **changes: object) -> dict:
+    """Signs the node's next reading with the given fields changed, publishes
+    it on the node's one connection, and returns its body."""
     fields = json.loads(node.reading_body())
     fields.update(changes)
-    message = node.sign(json.dumps(fields, separators=(",", ":")).encode())
-    node.publish(broker.host, broker.port, broker.ca_file, broker.passwords["node-01"], message)
+    acks.publish(node.sign(json.dumps(fields, separators=(",", ":")).encode()))
     return fields
 
 
@@ -65,7 +64,7 @@ def test_an_accepted_reading_gets_a_signed_ok_ack(broker, node, server_env):
     try:
         server.wait_for(SUBSCRIBED)
         with listen(broker, node) as acks:
-            sent = send(broker, node)
+            sent = send(acks, node)
             ack = checked_ack(acks, server_env)
         assert ack == {
             "v": 1,
@@ -88,18 +87,16 @@ def test_each_ack_carries_the_state_after_its_reading(broker, node, server_env):
     try:
         server.wait_for(SUBSCRIBED)
         with listen(broker, node) as acks:
-            send(broker, node, armed=False, tilt_deg=None)
+            send(acks, node, armed=False, tilt_deg=None)
             assert checked_ack(acks, server_env)["state"] == "unarmed"
-            send(broker, node, tamper=True)
+            send(acks, node, tamper=True)
             assert checked_ack(acks, server_env)["state"] == "tamper"
-            send(broker, node)
+            send(acks, node)
             assert checked_ack(acks, server_env)["state"] == "ok"
             # A message that fails a check makes the node rejecting for 60 s.
-            node.publish(
-                broker.host, broker.port, broker.ca_file, broker.passwords["node-01"], "not.a.jws"
-            )
+            acks.publish("not.a.jws")
             server.wait_for("dropped a message from node-01: malformed")
-            send(broker, node)
+            send(acks, node)
             assert checked_ack(acks, server_env)["state"] == "rejecting"
     finally:
         assert server.stop() == 0
@@ -113,9 +110,7 @@ def test_a_dropped_message_gets_no_ack(broker, node, server_env):
         with listen(broker, node) as acks:
             reading = node.next_reading()
             for _ in range(2):
-                node.publish(
-                    broker.host, broker.port, broker.ca_file, broker.passwords["node-01"], reading
-                )
+                acks.publish(reading)
             checked_ack(acks, server_env)
             server.wait_for("dropped a message from node-01: duplicate")
             with pytest.raises(queue.Empty):
@@ -147,7 +142,7 @@ def test_the_running_server_stores_the_node_state_every_5_s(broker, node, server
     try:
         server.wait_for(SUBSCRIBED)
         with listen(broker, node) as acks:
-            send(broker, node)
+            send(acks, node)
             checked_ack(acks, server_env)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline and not any(
