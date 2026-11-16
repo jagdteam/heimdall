@@ -1,6 +1,7 @@
-"""The server's InfluxDB store: writes each accepted reading and each operator
-reset as docs/data-schema.md (InfluxDB) lays them out, and reads back where a
-node left off, so a restarted server does not reopen replays.
+"""The server's InfluxDB store: writes each accepted reading, reject, node
+state, and operator reset, and the drone's states and altitudes, as
+docs/data-schema.md (InfluxDB) lays them out, and reads back where a node
+left off, so a restarted server does not reopen replays.
 
 Every call goes to InfluxDB at once and raises StoreError when it fails, so a
 reading is never dropped without a word; what to do then is the caller's call.
@@ -16,6 +17,7 @@ from influxdb_client import InfluxDBClient, Point, WritePrecision
 from influxdb_client.client.write_api import SYNCHRONOUS
 from influxdb_client.rest import ApiException
 
+from heimdall_server.altitude import Altitude, DroneState
 from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
@@ -221,6 +223,24 @@ class Store:
         if age_s is not None:
             point.field("age_s", float(age_s))
         self._write(point.time(now_ms(), WritePrecision.MS), f"node_state {node}")
+
+    def write_drone_state(self, state: DroneState) -> None:
+        """Writes one drone state as a drone_state point at its ts. baro_m is
+        written as a float even when whole, so the field never changes type."""
+        point = Point("drone_state").tag("drone", state.drone).field("baro_m", float(state.baro_m))
+        for name in ("h_cm", "tof_cm", "bat_pct", "motor_s"):
+            point.field(name, getattr(state, name))
+        point.time(state.ts, WritePrecision.MS)
+        self._write(point, f"drone_state {state.drone} at {state.ts}")
+
+    def write_drone_altitude(self, drone: str, ts: int, altitude: Altitude) -> None:
+        """Writes one drone altitude as a drone_altitude point at ts, its
+        heights as floats and corrected and ceiling_alert as true or false."""
+        point = Point("drone_altitude").tag("drone", drone).field("alt_m", float(altitude.alt_m))
+        point.field("corrected", bool(altitude.corrected))
+        point.field("ceiling_margin_m", float(altitude.ceiling_margin_m))
+        point.field("ceiling_alert", bool(altitude.ceiling_alert))
+        self._write(point.time(ts, WritePrecision.MS), f"drone_altitude {drone} at {ts}")
 
     def write_reset(self, node: str, reason: str) -> int:
         """Writes a node_reset point for the node, with the operator's reason,

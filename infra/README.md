@@ -20,7 +20,7 @@ Mosquitto 2.1 in Docker, listening only on TLS port 8883. Every client logs in, 
 | `server` | `heimdall/v1/node/+/ack` | `heimdall/v1/node/+/reading`, `heimdall/v1/drone/+/state` |
 | `tello-01` (step 7) | `heimdall/v1/drone/tello-01/state` | `heimdall/v1/node/+/reading` |
 
-The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts.
+The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts. It refuses any message over 4 KiB (`max_packet_size` in `mosquitto/mosquitto.conf`), so no login can fill that queue with huge messages.
 
 ## InfluxDB and Grafana
 

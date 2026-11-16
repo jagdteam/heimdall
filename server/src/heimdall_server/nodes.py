@@ -11,6 +11,7 @@ import threading
 from collections import Counter
 from dataclasses import dataclass, field
 
+from heimdall_server.altitude import NodeReference
 from heimdall_server.state import NodeState, state_of
 from heimdall_server.store import NodePosition, Reading
 
@@ -77,6 +78,15 @@ class Nodes:
         with self._lock:
             newest = self.record(node).newest
         return newest.ts if newest else None
+
+    def reference(self, node: str, at_ms: int) -> NodeReference | None:
+        """The node's newest accepted pressure and whether its state is ok at
+        at_ms, for the drone altitude's correction, or None with no reading yet."""
+        with self._lock:
+            newest = self.record(node).newest
+            if newest is None:
+                return None
+            return NodeReference(p_hpa=newest.p_hpa, ok=self.state(node, at_ms) == NodeState.OK)
 
     def state(self, node: str, now_ms: int) -> NodeState:
         """The node's state at now_ms (docs/data-schema.md, Node state)."""
