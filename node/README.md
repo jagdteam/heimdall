@@ -11,8 +11,9 @@ Here now:
 - `lib/reference_averager/` and `lib/tamper_detector/`: the mean of the accelerometer samples taken at arming, and the rule that a jolt trips at once but a tilt must last 0.5 s; both free of Arduino code and tested on the host.
 - `lib/arm_record/` and `lib/arm_sequence/`: the arm record as 15 bytes, and the arming sequence and tamper rules (press, hold, boot check, sensor lost) in one class; both free of Arduino code and tested on the host.
 - `lib/banner_art/`: the HEIMDALL banner art (block letters, colors, pixel glyphs), free of Arduino code and tested on the host; `SerialBanner` animates it on serial and `OledDisplay` on the OLED at boot.
-- `lib/alarm_pattern/` and `lib/ack_check/`: the tamper alarm beep timing, and the check of a server ack's node, boot, seq and state fields; both free of Arduino code and tested on the host (the signature is checked in a later chunk).
+- `lib/alarm_pattern/`: the tamper alarm beep timing, free of Arduino code and tested on the host.
 - `lib/reading_range/`: marks a pressure or temperature outside the BMP280's measuring range as unknown (NAN), free of Arduino code and tested on the host.
+- `lib/ack_check/` and `lib/sha256/`: the server's ack checked end to end (shape, fixed header, ES256 signature with SHA-256 and micro-ecc, the body's exact layout, node, boot, seq window and state) and which ack REF OK holds, free of Arduino code and tested on the host with the schema's test vector; `RefStatus` drives the green LED and the REF line with them. `ArmEvents` prints each arm event and saves the arm record.
 - `lib/reading_format/`: turns a reading into text for the OLED (`--` when unknown), free of Arduino code and tested on the host; `OledDisplay` shows the live readings with it.
 - `lib/cryptoauthlib/`: Microchip's CryptoAuthLib v3.8.0, the part the node uses, copied unmodified (`HEIMDALL.md` there says from where and how to check it); `lib/atecc_hal/` connects it to the ATECC608A over the same I2C bus as the sensors.
 - `provision/`: the one-time program that locks the ATECC608A and makes its signing key (see its README and "ATECC608A slot layout" below). It is a separate PlatformIO project, never part of the firmware.
@@ -39,7 +40,7 @@ pio run -e esp32 -t upload                 # build and flash; add --upload-port 
 pio device monitor                         # watch the output at 115200 baud; Ctrl+C to quit
 ```
 
-At boot a colored HEIMDALL banner prints first and the OLED shows a splash, then pressure (hPa), temperature (C), tilt (deg, `--` while not armed) and a status row (`UNARMED`, `ARMING`, `ARMED` or `TAMPER`), refreshed every 5 s and at once on arm, disarm and tamper. The OLED is on SPI, which gives no reply, so the node cannot tell whether a screen is plugged in: without one it keeps running and the screen simply stays blank. After that, one line every 5 s:
+At boot a colored HEIMDALL banner prints first and the OLED shows a splash, then pressure (hPa), temperature (C), the REF line (REF OK below) and a status row (`UNARMED`, `ARMING`, `ARMED` or `TAMPER`), refreshed every 5 s, at once on arm, disarm and tamper, and whenever the REF line changes. Tilt is on the serial line only. The OLED is on SPI, which gives no reply, so the node cannot tell whether a screen is plugged in: without one it keeps running and the screen simply stays blank. After that, one line every 5 s:
 
 ```
 heimdall node: sensors ready
@@ -155,6 +156,15 @@ Each SlotConfig and KeyConfig is two bytes, little-endian: slot 0's SlotConfig i
 - KeyConfig bits: Private 0, PubInfo 1, KeyType 2 to 4 (4 is P-256, 7 is not a key), Lockable 5, ReqRandom 6, ReqAuth 7, AuthKey 8 to 11, PersistentDisable 12, RFU 13, X509id 14 and 15.
 - Sources: the public ATECC508A full datasheet (tables 2-5 to 2-14, sections 9.7, 9.10, 9.18, 9.21), which shares this layout; Microchip's full ATECC608A datasheet is under NDA. CryptoAuthLib's `lib/calib/calib_device.h` (`ATCA_SLOT_CONFIG_*`, `ATCA_KEY_CONFIG_*`) and `python/cryptoauthlib/device.py` for the bit positions and the 608A-only fields.
 - One open point: CryptoAuthLib's `ATCA_SLOT_CONFIG_GEN_KEY_SHIFT` is 8, while the datasheet puts GenKey at bit 13. We follow the datasheet. Arduino's ArduinoECCX08 locks both zones with this same slot 0 value (`83 20`, `ECCX08DefaultTLSConfig.h`) and only then makes a key in that slot (`ECCX08CSR` example, `generatePrivateKey`), which works only with bit 13. Making the first key does not depend on it, since GenKey runs before the data lock; replacing the key after the data lock does.
+
+## REF OK
+
+The node subscribes to `heimdall/v1/node/node-01/ack` at QoS 0 on every connect, the only topic it subscribes to, and acts on nothing else from the broker. Each ack is checked against `keys/server.pub`, which `scripts/server_key_header.py` turns into `include/server_key.h` (gitignored) before each build; a missing or malformed key stops the build.
+
+- The green LED (D15) and `REF OK` on the OLED are on only while the newest valid ack is for node-01 and this boot, its seq is within 3 of the seq of the last reading taken, and its state is `ok` (`docs/data-schema.md`, Ack). A reading every 5 s means REF OK goes off 15 to 20 s after the last ok ack.
+- While a current ack has another state, the REF line shows it in capitals, such as `STALE` or `REJECTING`, and the LED stays off. With no current ack it reads `NO ACK`.
+- Serial lines: `ACK: boot=<b> seq=<n> state=<state>` for each valid ack, `REF: <line>` on each change, and `WARNING: ack refused: signature does not match keys/server.pub` or `... not a well-formed ack` for a bad one.
+- The signature is checked with micro-ecc (`kmackay/micro-ecc@1.0.0`) and our own SHA-256 in `lib/sha256/`, tested against the NIST FIPS 180-4 example values, so the laptop tests run the same code as the board.
 
 ## Tamper alarm
 
