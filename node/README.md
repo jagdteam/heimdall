@@ -166,6 +166,7 @@ The node subscribes to `heimdall/v1/node/node-01/ack` at QoS 0 on every connect,
 - While a current ack has another state, the REF line shows it in capitals, such as `STALE` or `REJECTING`, and the LED stays off. With no current ack it reads `NO ACK`.
 - Serial lines: `ACK: boot=<b> seq=<n> state=<state> verify_ms=<ms>` for each valid ack (the signature check runs on the loop task, so verify_ms is how long tamper sampling waits), `REF: <line>` on each change, and `WARNING: ack refused: signature does not match keys/server.pub` or `... not a well-formed ack` for a bad one.
 - The signature is checked with micro-ecc (`kmackay/micro-ecc@1.0.0`) and our own SHA-256 in `lib/sha256/`, tested against the NIST FIPS 180-4 example values, so the laptop tests run the same code as the board.
+- The check takes about 114 ms on the board (`verify_ms` 136 to 139 ms with the parsing and printing, 2026-11-16 bench) and runs on the loop task, so tamper sampling pauses that long once per ack, every 5 s, like the ~100 ms chip signing. A tilt must last 0.5 s, so none is missed; only a jolt shorter than 0.1 s inside that window could be. mbedtls on the ESP32 took 735 ms for the same check (no hardware help for ECDSA verify), so micro-ecc stays.
 
 ## Tamper alarm
 
