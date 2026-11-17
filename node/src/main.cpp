@@ -4,6 +4,8 @@
 // show REF OK while the server's signed acks say ok, and sound the tamper alarm.
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <arm_sequence.h>
 #include <button_tracker.h>
 
@@ -26,6 +28,7 @@
 
 static const uint32_t kSerialBaud = 115200;
 static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
+static const uint32_t kWatchdogS = 15;  // a loop pass that takes longer than this reboots the board
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
@@ -51,12 +54,70 @@ static bool readingDue = true;  // set to show a reading at once, such as after 
 static uint32_t lastSampleMs = 0;
 
 // Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
+// The halt keeps feeding the watchdog, so a halted node stays halted and does not reboot every
+// 15 s. Today it is only reached from setup(), before the loop task joins the watchdog, so the
+// feed is then a harmless no-op; it makes sure a halt added later cannot boot-loop.
 static void haltWithError(const char* message) {
   while (true) {
+    esp_task_wdt_reset();
     Serial.printf("ERROR: %s\n", message);
     delay(kReadingIntervalMs);
   }
 }
+
+// Returns the name of why the chip last reset, such as "power_on" or "task_wdt".
+static const char* resetReasonName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power_on";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "int_wdt";
+    case ESP_RST_TASK_WDT: return "task_wdt";
+    case ESP_RST_WDT: return "other_wdt";
+    case ESP_RST_DEEPSLEEP: return "deep_sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+  }
+}
+
+// Puts the Arduino loop task under the task watchdog. The core already starts the watchdog (5 s,
+// reboot on a miss) for the idle task; this sets the timeout to kWatchdogS and adds the loop task
+// through the core's own enableLoopWDT(), which is off by default, so the task is added once.
+// The core's loop wrapper and loop() each reset the watchdog once per pass.
+static void startWatchdog() {
+  if (esp_task_wdt_init(kWatchdogS, true) != ESP_OK) {  // true: reboot when it is not fed in time
+    Serial.println("WARNING: could not set the task watchdog timeout");
+  }
+  enableLoopWDT();
+}
+
+#ifdef HEIMDALL_HANG_TEST
+// Test builds only: typing HANG and Enter makes the loop spin forever without feeding the
+// watchdog, so the bench can see the board reboot after kWatchdogS.
+static void checkHangCommand() {
+  static char line[8];
+  static uint8_t length = 0;
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      line[length < sizeof(line) ? length : 0] = '\0';
+      if (strcmp(line, "HANG") == 0) {
+        Serial.println("HANG: spinning, the watchdog should reboot the board");
+        while (true) {
+          delay(100);  // never feeds the watchdog
+        }
+      }
+      length = 0;
+    } else if (length < sizeof(line) - 1) {
+      line[length++] = c;
+    } else {
+      length = sizeof(line);  // too long to be HANG; wait for the end of the line
+    }
+  }
+}
+#endif
 
 // Prints one line with every reading, in a key=value form that is easy to read and to parse.
 // tiltDegrees is NAN while not armed, which prints as null.
@@ -174,6 +235,7 @@ void setup() {
   Serial.begin(kSerialBaud);
   delay(300);  // let the serial monitor attach so the banner is not cut off
   SerialBanner(Serial).play();
+  Serial.printf("BOOT: reset reason %s\n", resetReasonName());
 
   oledReady = oled.begin();
   if (!oledReady) {
@@ -209,11 +271,16 @@ void setup() {
   readingSigner.begin();  // shares the I2C bus with the sensors, so after Wire.begin
   tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
   Serial.println("heimdall node: sensors ready");
+  startWatchdog();  // last, so the slow one-time steps above are not timed
 }
 
 // Polls the button, feeds the arming sequence one accelerometer sample every 20 ms, follows the
 // server's acks and the tamper alarm, and shows a reading when due, all without blocking.
 void loop() {
+  esp_task_wdt_reset();  // the loop is alive; 15 s without this reboots the board
+#ifdef HEIMDALL_HANG_TEST
+  checkHangCommand();
+#endif
   uint32_t now = millis();
   bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
   netLink.poll();
