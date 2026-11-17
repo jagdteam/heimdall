@@ -2,13 +2,14 @@
 
 import os
 import subprocess
+import threading
 import sys
 
 import av
 import numpy as np
 import pytest
 
-from heimdall_drone.drift.live import LiveTracker
+from heimdall_drone.drift.live import LiveTracker, NewestFrame
 from heimdall_drone.drift.tracker_message import KEY_ENV, verify_datagram
 from heimdall_drone.frames import Frame
 from tests.test_picture_shift import moved, texture
@@ -95,3 +96,44 @@ def test_it_refuses_the_tellos_ports_and_a_shared_port(args):
     result = run_module(args, {KEY_ENV: "A" * 43})
     assert result.returncode == 2
     assert "port" in result.stderr
+
+
+def test_only_the_newest_waiting_frame_is_kept_and_the_skipped_are_counted():
+    """When frames pile up before the tracker takes one, it gets the newest and
+    the rest are counted as skipped."""
+    slot = NewestFrame()
+    scene = texture(WIDTH, HEIGHT)
+    for index in range(5):
+        slot.put(frame_of(index, scene, START_S + index / 30))
+    assert slot.get().index == 4
+    assert slot.skipped == 4
+    slot.put(frame_of(5, scene, START_S + 5 / 30))
+    assert slot.get().index == 5
+    assert slot.skipped == 4
+    slot.close()
+    assert slot.get() is None
+
+
+def test_a_taken_slot_waits_for_the_next_frame():
+    """get() blocks until a frame is put, and a closed empty slot gives None."""
+    slot = NewestFrame()
+    scene = texture(WIDTH, HEIGHT)
+    threading.Timer(0.1, lambda: slot.put(frame_of(0, scene, START_S))).start()
+    assert slot.get().index == 0
+
+
+def test_the_shift_across_skipped_frames_is_the_sum_across_the_gap():
+    """Frames 1 to 3 are skipped: the message for frame 4 carries the whole
+    4 frames' slide (24 px right, 16 px down), so no movement is lost."""
+    scene = texture(WIDTH, HEIGHT)
+    tracker = LiveTracker(KEY, clock=lambda: START_S)
+    tracker.datagram_for(frame_of(0, scene, START_S))
+    slot = NewestFrame()
+    for index in range(1, 5):
+        slot.put(frame_of(index, moved(scene, 6.0 * index, 4.0 * index), START_S + index / 30))
+    newest = slot.get()
+    message = verify_datagram(tracker.datagram_for(newest), KEY, round(START_S * 1000))
+    assert message["seq"] == 1
+    assert message["ts"] == round((START_S + 4 / 30) * 1000)
+    assert message["dx"] == pytest.approx(24.0, abs=1.0)
+    assert message["dy"] == pytest.approx(16.0, abs=1.0)
