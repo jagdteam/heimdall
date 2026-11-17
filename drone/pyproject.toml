@@ -17,6 +17,7 @@ requires-python = ">=3.11"
 dependencies = [
   "av>=19,<20",       # PyAV: FFmpeg's H.264 decoder and MP4 reader, bundled in its wheels
   "numpy>=2.5,<3",    # frames as arrays for the vision steps after this one
+  "opencv-python-headless>=5,<6",  # optical flow for the drift tracker; headless: no GUI libraries
 ]
 
 [project.optional-dependencies]
