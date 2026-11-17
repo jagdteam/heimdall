@@ -205,6 +205,12 @@ void MqttLink::poll(bool wifiUp, uint32_t nowMs) {
 
 bool MqttLink::connected() const { return connectedPrinted_; }
 
+bool MqttLink::takeAcked() {
+  bool was = acked_;
+  acked_ = false;
+  return was;
+}
+
 bool MqttLink::busy() const { return inFlight_.busy(); }
 
 int MqttLink::publish(const char* body, uint32_t nowMs) {

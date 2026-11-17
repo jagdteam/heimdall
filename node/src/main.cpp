@@ -17,6 +17,7 @@
 #include "pressure_sensor.h"
 #include "reading_range.h"
 #include "reading_report.h"
+#include "reading_sender.h"
 #include "reading_signer.h"
 #include "ref_status.h"
 #include "serial_banner.h"
@@ -38,6 +39,7 @@ static NetLink netLink;
 static MqttLink mqttLink;
 static ReadingReport readingReport;
 static ReadingSigner readingSigner;
+static ReadingSender readingSender;
 static bool bootCounterFailed = false;  // true when the flash boot counter could not be updated
 static TamperAlarm tamperAlarm;
 static ArmEvents armEvents(sequence, armState, tiltSensor);
@@ -112,42 +114,28 @@ static PressureReading rangeChecked(const PressureReading& raw) {
   return pressure;
 }
 
-// Signs and publishes one body that ReadingReport packed. When it cannot go out (boot counter
-// failed, broker down, last one waiting for its PUBACK, chip did not sign), prints why: its seq
-// stays used, so the server sees a gap (docs/data-schema.md). Sensor skips are printed by
-// ReadingReport as ERROR lines (decision 0017); replaying from flash is step 6.
-static void sendReading(const char* body, uint32_t now) {
+// Signs one body that ReadingReport packed and puts it in the flash queue; the sender publishes it
+// from there, oldest first (loop() calls readingSender.update). When it cannot be queued (boot
+// counter failed, chip did not sign), prints why: its seq stays used, so the server sees a gap
+// (docs/data-schema.md). Sensor skips are printed by ReadingReport as ERROR lines (decision 0017).
+static void sendReading(const char* body) {
   uint32_t seq = readingReport.lastSeq();
   if (bootCounterFailed) {
     // Every reading would carry boot 0, which the server drops as a replay, so a flash fault
     // would look like an attack. Say what it is instead.
-    Serial.printf("ERROR: reading seq=%lu not sent: the boot counter in flash failed\n",
+    Serial.printf("ERROR: reading seq=%lu not queued: the boot counter in flash failed\n",
                   (unsigned long)seq);
     return;
   }
-  if (!mqttLink.connected()) {
-    Serial.printf("WARNING: reading seq=%lu not sent: broker not connected\n", (unsigned long)seq);
-    return;
-  }
-  if (mqttLink.busy()) {
-    Serial.printf("WARNING: reading seq=%lu not sent: previous reading still waits for its PUBACK\n",
-                  (unsigned long)seq);
-    return;
-  }
-  const char* message = readingSigner.sign(body, seq);  // never sent unsigned
+  uint8_t signature[64];
+  bool signed_ = readingSigner.sign(body, seq, signature);  // never queued unsigned
   tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
-  if (message == nullptr) return;  // the signer printed why
-  int id = mqttLink.publish(message, now);
-  if (id < 0) {
-    Serial.printf("WARNING: reading seq=%lu not sent: MQTT client refused it\n", (unsigned long)seq);
-    return;
-  }
-  Serial.printf("SENT: seq=%lu msg=%d sign_ms=%lu\n", (unsigned long)seq, id,
-                (unsigned long)readingSigner.lastSignMs());
+  if (!signed_) return;  // the signer printed why
+  readingSender.queue(body, bootCount, seq, signature);
 }
 
 // Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
-// Once the clock is set, numbers it, packs it and publishes it.
+// Once the clock is set, numbers it, packs it, signs it and queues it.
 static void showReadingIfDue(uint32_t now) {
   if (!readingDue && lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
     return;
@@ -170,7 +158,7 @@ static void showReadingIfDue(uint32_t now) {
                                             raw.temperatureC, tiltDegrees,
                                             sequence.record().armed, sequence.record().tamper);
     if (body != nullptr) {
-      sendReading(body, now);
+      sendReading(body);
     }
   } else if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
     Serial.println(
@@ -217,6 +205,7 @@ void setup() {
   bootCount = boot;
   netLink.begin();
   mqttLink.begin();
+  readingSender.begin();
   readingSigner.begin();  // shares the I2C bus with the sensors, so after Wire.begin
   tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
   Serial.println("heimdall node: sensors ready");
@@ -241,5 +230,6 @@ void loop() {
   }
   tamperAlarm.update(sequence.record().tamper, now);
   showReadingIfDue(now);
+  readingSender.update(mqttLink, now);
   delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
 }

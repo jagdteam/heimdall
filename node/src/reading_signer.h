@@ -12,9 +12,10 @@ class ReadingSigner {
   // when the chip does not answer; sign() then refuses every reading, so nothing goes out unsigned.
   bool begin();
 
-  // Signs body (reading seq, for the error line) and returns the JWS message, valid until the next
-  // call, or prints why and returns nullptr. Blocks the loop for the chip's signing time.
-  const char* sign(const char* body, uint32_t seq);
+  // Signs body (reading seq, for the error line) and writes the raw signature r || s into `signature`.
+  // Returns false after printing why. Blocks the loop for the chip's signing time. The reading queue
+  // stores the body and signature and rebuilds the JWS when it sends.
+  bool sign(const char* body, uint32_t seq, uint8_t signature[64]);
 
   // How long the last chip Sign took, in ms.
   uint32_t lastSignMs() const;
@@ -23,7 +24,6 @@ class ReadingSigner {
   bool ready_ = false;
   uint32_t lastSignMs_ = 0;
   char input_[kJwsMax] = {};
-  char message_[kJwsMax] = {};
 };
 
 #endif
