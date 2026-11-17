@@ -79,6 +79,41 @@ hover 22:55:55.517 UTC, 3.4 s: picture slid dx -25.0 px, dy -37.9 px; yaw -1.0 d
 
 It runs at about 21 frames a second on a laptop (8 min for the 5 minute flight), slower than the Tello's 30, so the live tracker (step C3) needs it faster.
 
+## Live tracker
+
+The live tracker (drift-hold plan, step C3) reads the video from Gjallarhorn's relay and sends each frame's picture shift to Gjallarhorn as a signed UDP datagram. It only sends measurements, never drone commands.
+
+**Key.** Make 32 random bytes as unpadded base64url, set it in the environment of the tracker and of Gjallarhorn, and never commit or print it. The tracker refuses to start without a valid key (under 32 bytes, padded, or not base64url).
+
+```
+export HEIMDALL_TRACKER_KEY=$(.venv/bin/python -c "import secrets,base64;print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))")
+```
+
+**Run.** The relay is on 127.0.0.1:11112 and Gjallarhorn listens on 127.0.0.1:11113 by default. The tracker never opens 8890 or 11111.
+
+```
+.venv/bin/python -m heimdall_drone.drift.live --relay-port 11112 --gj-port 11113
+```
+
+**Message.** One datagram per frame: the body, a dot, and the signature, which is the unpadded base64url of HMAC-SHA256 of the body's bytes.
+
+```
+{"v":1,"seq":0,"ts":1800000000123,"sent":1800000000160,"dx":1.25,"dy":-0.5,"ok":true}.<signature>
+```
+
+- `seq` counts messages from 0. `ts` is when the frame arrived and `sent` when the message left, in UTC milliseconds.
+- `dx`, `dy` are the picture's shift since the previous frame in full-frame (960x720) pixels, raw: turns are not taken out, Gjallarhorn does that. Positive dx is right, positive dy is down.
+- `ok` is false, with dx and dy 0, for the first frame and any frame no shift could be read from.
+- `verify_datagram(datagram, key, now_ms, max_age_ms=500, last_seq=None)` in `drift/tracker_message.py` is the reference check. It returns the body or raises `Refused` with a reason: `malformed`, `bad_mac`, `too_old` (now minus `ts`), or `not_newer` (`seq` not above `last_seq`).
+
+**Speed and scale.** Each frame is measured at 0.75 size (720x540) and the shift scaled back up. On `flight-20261116-145134` the hover totals stay within 10% or 5 px of full size (hover 2: dx -129.8 against -142.8), where half size read up to 33% low. Over the whole flight it runs at 32.9 frames a second including decoding, against 21 at full size. The margin over the Tello's 30 is thin, so a busy laptop makes messages late.
+
+**Test with no drone.** Send a recording to the relay port as Gjallarhorn does, then watch the tracker's output:
+
+```
+.venv/bin/python -m heimdall_drone.drift.replay flight.mp4 --port 11112 --seconds 60
+```
+
 ## Tests
 
 ```
