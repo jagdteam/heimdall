@@ -106,7 +106,18 @@ export HEIMDALL_TRACKER_KEY=$(.venv/bin/python -c "import secrets,base64;print(b
 - `ok` is false, with dx and dy 0, for the first frame and any frame no shift could be read from.
 - `verify_datagram(datagram, key, now_ms, max_age_ms=500, last_seq=None)` in `drift/tracker_message.py` is the reference check. It returns the body or raises `Refused` with a reason: `malformed`, `bad_mac`, `too_old` (now minus `ts`), or `not_newer` (`seq` not above `last_seq`).
 
-**Speed and scale.** Each frame is measured at 0.75 size (720x540) and the shift scaled back up. On `flight-20261116-145134` the hover totals stay within 10% or 5 px of full size (hover 2: dx -129.8 against -142.8), where half size read up to 33% low. Over the whole flight it runs at 32.9 frames a second including decoding, against 21 at full size. The margin over the Tello's 30 is thin, so a busy laptop makes messages late.
+**Speed and scale.** Each frame is measured at 0.75 size (720x540) and the shift scaled back up. On `flight-20261116-145134` the hover totals stay within 10% or 5 px of full size (hover 2: dx -129.8 against -142.8), where half size read up to 33% low. Over the whole flight it runs at 32.9 frames a second including decoding, against 21 at full size. The margin over the Tello's 30 is thin.
+
+**Skip rule.** The tracker never works through a backlog. The video is decoded on one thread and measured on another; when more than one decoded frame is waiting, it drops all but the newest and measures the shift between the last frame it measured and that newest one, so the shift across the gap is kept and no movement is lost. `seq` counts messages sent, so skipped frames leave no gap in it. The skipped total is logged when the tracker stops.
+
+**Measured** (60 s replay of `flight-20261116-145134`, 0.75 scale, signed messages checked by `verify_datagram`):
+
+- 29.16 messages a second on average, worst 1 s window 4 (one hiccup at 48 s).
+- Age (receive time minus `ts`): median 62 ms, p95 84 ms, max 178 ms; 22 of 1804 messages were over 100 ms. Before the skip rule, a slow moment built a backlog that grew to about 5 s.
+- 25 frames skipped of 1830. Refusals 0, and a datagram with one changed byte was refused (`bad_mac`).
+- Accuracy when every 2nd frame is processed (a simulated skip): hovers 1, 3 and 4 stay within 10% or 5 px of full size; hover 2's dx is off by 14.5 px against a 14.3 px limit.
+
+So the tracker does not always keep every message under 100 ms. Gjallarhorn's 0.5 s age cutoff (`max_age_ms`) is the safety line: an older message is refused. How accurate the drift reading really is gets judged by drift-hold C2 (tape marks) and C5 (real hold flights), not by this replay.
 
 **Test with no drone.** Send a recording to the relay port as Gjallarhorn does, then watch the tracker's output:
 
