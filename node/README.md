@@ -102,6 +102,13 @@ The saved state survives a reboot: at boot an armed node averages 0.5 s of readi
 - When the buffer is full the oldest sector (12 readings) is erased to make room, and the node prints `WARNING: buffer full, dropped <n> oldest readings (boot=<b> seq <first>..<last>)`. The server sees the gap in seq.
 - Serial lines: `QUEUE: <n> waiting, <d> damaged skipped` at boot (plus `WARNING: skipped <d> damaged slots at boot` when d is more than 0), `QUEUED: seq=<n> slot=<i> waiting=<k>`, `SENT: seq=<n> msg=<id>`, `PUBACK: msg=<id>`. `ERROR: reading ... not queued` means the body was too long or the flash refused the write.
 
+## Wi-Fi rejoin and the watchdog (HMDL-37)
+
+- When Wi-Fi drops, the node rejoins 1 s later, then waits 2, 4, 8, 16, 32 and at most 60 s between tries, and goes back to 1 s once it is connected. Each try prints `WIFI: retry in <s> s` when it is scheduled. Nothing waits for the network, so readings keep being taken and queued every 5 s while Wi-Fi is down.
+- The Arduino loop task runs under a 15 s task watchdog and feeds it once per loop pass. A hung loop reboots the board, and the boot counter goes up by one. A halt on a missing sensor does not reboot: it keeps feeding the watchdog.
+- Every boot prints the reason for the last reset once, such as `BOOT: reset reason power_on` or `BOOT: reset reason task_wdt`.
+- To test the watchdog on the bench, flash `env:esp32_hangtest` (`pio run -e esp32_hangtest -t upload`), type `HANG` and Enter in the serial monitor, and expect a reboot about 15 s later that prints `BOOT: reset reason task_wdt`. The normal `env:esp32` build has no `HANG` command and reads no serial input. Do not leave the hangtest build on a node that is kept.
+
 ## Signing each reading (step 4)
 
 - Every body goes out as a compact JWS (ES256), exactly as `docs/data-schema.md` (Signing) says: `eyJhbGciOiJFUzI1NiJ9.` + base64url(body) is the signing input, the ESP32 hashes it with SHA-256 (mbedtls), the ATECC608A signs that digest with slot 0's key (`atcab_sign`), and `lib/jws` appends `.` + base64url(r || s). The server checks it against `keys/node-01.pub`.
