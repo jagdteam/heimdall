@@ -9,6 +9,7 @@ import logging
 import os
 import socket
 import sys
+import threading
 import time
 from collections.abc import Callable
 
@@ -39,9 +40,45 @@ FIRST_WAIT_S = None
 IDLE_S = 5.0
 
 
+class NewestFrame:
+    """A one-frame mailbox between the thread that decodes the relay's video
+    and the one that measures it. A frame put while the last one is still
+    waiting replaces it, and is counted in skipped: the tracker never works
+    through a backlog, so a message is never older than one measurement."""
+
+    def __init__(self) -> None:
+        """Starts empty and open, with nothing skipped."""
+        self._frame: Frame | None = None
+        self._closed = False
+        self._changed = threading.Condition()
+        self.skipped = 0
+
+    def put(self, frame: Frame) -> None:
+        """Leaves frame for the tracker, replacing (and counting) one still waiting."""
+        with self._changed:
+            if self._frame is not None:
+                self.skipped += 1
+            self._frame = frame
+            self._changed.notify()
+
+    def close(self) -> None:
+        """Says no more frames are coming; get() returns None once it is empty."""
+        with self._changed:
+            self._closed = True
+            self._changed.notify()
+
+    def get(self) -> Frame | None:
+        """Waits for a frame and takes it, or returns None when closed and empty."""
+        with self._changed:
+            self._changed.wait_for(lambda: self._frame is not None or self._closed)
+            frame, self._frame = self._frame, None
+            return frame
+
+
 class LiveTracker:
-    """Turns frames into signed datagrams: each frame's shift since the one
-    before, in full-frame pixels, numbered from 0."""
+    """Turns frames into signed datagrams: each frame's shift since the last
+    frame given to it (which is the one before unless frames were skipped, and
+    then the shift across the gap), in full-frame pixels, numbered from 0."""
 
     def __init__(self, key: bytes, clock: Callable[[], float] = time.time) -> None:
         """Starts at message 0 with no frame seen. clock gives the send time in
@@ -71,15 +108,31 @@ class LiveTracker:
 
 
 def run(key: bytes, relay_port: int, gj_port: int) -> int:
-    """Listens on relay_port and sends a datagram per frame to gj_port until
-    the relay stops for IDLE_S seconds or Ctrl-C. Returns 0."""
+    """Listens on relay_port and sends a datagram per measured frame to
+    gj_port until the relay stops for IDLE_S seconds or Ctrl-C. Frames are
+    decoded on a thread of their own and the tracker always takes the newest,
+    skipping any it is behind on. Returns 0."""
     tracker = LiveTracker(key)
     out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    newest = NewestFrame()
     sent = failed = 0
+    problem: list[OSError] = []
     try:
         with RelayReader(relay_port) as reader:
             log.info("waiting for the relay on 127.0.0.1:%d, sending to :%d", relay_port, gj_port)
-            for frame in reader.frames(IDLE_S, FIRST_WAIT_S):
+
+            def decode() -> None:
+                """Hands each decoded frame to the tracker, then closes the mailbox."""
+                try:
+                    for frame in reader.frames(IDLE_S, FIRST_WAIT_S):
+                        newest.put(frame)
+                except OSError as error:
+                    problem.append(error)
+                finally:
+                    newest.close()
+
+            threading.Thread(target=decode, name="decode", daemon=True).start()
+            while (frame := newest.get()) is not None:
                 try:
                     out.sendto(tracker.datagram_for(frame), ("127.0.0.1", gj_port))
                     sent += 1
@@ -91,7 +144,11 @@ def run(key: bytes, relay_port: int, gj_port: int) -> int:
         pass
     finally:
         out.close()
-    log.info("stopped: %d messages sent, %d failed", sent, failed)
+    log.info(
+        "stopped: %d messages sent, %d failed, %d frames skipped", sent, failed, newest.skipped
+    )
+    if problem:
+        raise problem[0]
     return 0
 
 
