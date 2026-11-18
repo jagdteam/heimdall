@@ -4,7 +4,7 @@ The ungraded demo: a Ryze Tello flown from a laptop with no GPS, shown on a self
 
 Gjallarhorn (`gjallarhorn/`) is the only program that talks to the Tello. It flies it, records each flight, and relays the raw video to a local UDP port. The code here only reads from Gjallarhorn and never opens the Tello's own ports (8890, 11111).
 
-Vision work here started once the Progress Report was in (2026-11-13). The rest of step 7 starts once the full vertical slice (step 5) runs end to end on our own bench from a fresh clone (decision 0011 in the team brain). It grows in checked steps (decision 0007):
+Vision work here started once the Progress Report was in (2026-11-13). Drone flights and the rest of step 7 may start before the vertical slice runs end to end; every flight session starts with the drone on the table, connected and its video reaching the reader, before any takeoff (decision 0022 in the team brain). It grows in checked steps (decision 0007):
 
 1. Read Gjallarhorn's video relay and recorded flights as frames with their times (this package, HMDL-46).
 2. Calibrate the Tello's camera and undistort its frames (HMDL-47).
