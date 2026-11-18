@@ -51,7 +51,7 @@ You need Docker running. From the repo root:
 
    This writes `infra/certs/` (gitignored). `ca.crt` is public: the node and the server need a copy to trust the broker. The `.key` files never leave this machine.
 
-2. In `.env`, set each of these to a new random value, one each from `openssl rand -hex 24`: `MQTT_PASSWORD` (the server's broker login), `MQTT_NODE_01_PASSWORD` (the node's broker login), `INFLUXDB_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and `GRAFANA_INFLUXDB_PASSWORD`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. Each service refuses to start while its passwords are empty or `change-me`; InfluxDB and Grafana also refuse one shorter than 8 characters, and the broker refuses a `$`.
+2. In `.env`, set each of these to a new random value, one each from `openssl rand -hex 24`: `MQTT_PASSWORD` (the server's broker login), `MQTT_NODE_01_PASSWORD` (the node's broker login), `INFLUXDB_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and `GRAFANA_INFLUXDB_PASSWORD`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. Each service refuses to start while its passwords are empty, `change-me`, or shorter than 8 characters, and the broker also refuses a `$`.
 
 3. Start everything and wait until it is ready:
 
