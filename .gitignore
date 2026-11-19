@@ -8,8 +8,9 @@
 # Real Wi-Fi and MQTT credentials for the node, copied from secrets.example.h.
 node/include/secrets.h
 
-# The broker CA header, generated at build time from infra/certs/ca.crt.
+# Headers generated at build time: the broker CA from infra/certs/ca.crt, the server key from keys/server.pub.
 node/include/broker_ca.h
+node/include/server_key.h
 
 # Personal agent notes that stay on each machine.
 CLAUDE.local.md

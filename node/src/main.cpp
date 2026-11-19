@@ -1,11 +1,13 @@
-// heimdall node, order of work step 4: read the BMP280 and MPU-6050 every 5 s, print and show
-// the readings and the arm status, arm or disarm tamper detection with the button, and publish
-// each reading, signed by the ATECC608A, over MQTT with TLS once Wi-Fi is up and the clock is set.
+// heimdall node, order of work step 5: read the BMP280 and MPU-6050 every 5 s, print and show
+// the readings and the arm status, arm or disarm tamper detection with the button, publish each
+// reading, signed by the ATECC608A, over MQTT with TLS once Wi-Fi is up and the clock is set,
+// show REF OK while the server's signed acks say ok, and sound the tamper alarm.
 #include <Arduino.h>
 #include <Wire.h>
 #include <arm_sequence.h>
 #include <button_tracker.h>
 
+#include "arm_events.h"
 #include "arm_state.h"
 #include "boot_counter.h"
 #include "oled_display.h"
@@ -16,12 +18,13 @@
 #include "reading_range.h"
 #include "reading_report.h"
 #include "reading_signer.h"
+#include "ref_status.h"
 #include "serial_banner.h"
+#include "tamper_alarm.h"
 #include "tilt_sensor.h"
 
 static const uint32_t kSerialBaud = 115200;
 static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
-static const uint32_t kSampleIntervalMs = 20;     // accelerometer sample for arming and tamper
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
@@ -36,6 +39,11 @@ static MqttLink mqttLink;
 static ReadingReport readingReport;
 static ReadingSigner readingSigner;
 static bool bootCounterFailed = false;  // true when the flash boot counter could not be updated
+static TamperAlarm tamperAlarm;
+static ArmEvents armEvents(sequence, armState, tiltSensor);
+static RefStatus refStatus;
+static uint32_t bootCount = 0;  // this boot's number from flash, 0 when the counter failed
+static PressureReading shown = {NAN, NAN};  // the values on the OLED, kept for a redraw between readings
 static uint32_t lastReadingMs = 0;
 static bool readingDue = true;  // set to show a reading at once, such as after an arm or a tamper
 static uint32_t lastSampleMs = 0;
@@ -79,87 +87,18 @@ static const char* statusText() {
   return sequence.record().armed ? "ARMED" : "UNARMED";
 }
 
-// Saves the arm record to flash. If that fails, says so and keeps tamper set in RAM too, so the
-// node fails closed instead of carrying on as if the state were safe.
-static void saveRecord() {
-  if (!armState.save(sequence.record())) {
-    Serial.println("ERROR: could not save arm state to flash");
-    sequence.markTamper();
+// Redraws the OLED: pressure, temperature, the REF line and the status word.
+static void drawScreen() {
+  if (oledReady) {
+    oled.showReading(shown.pressureHpa, shown.temperatureC, refStatus.line(), statusText());
   }
-  readingDue = true;
 }
 
-// Prints what an event means, and saves the record when the event changed it. Shows a reading
-// at once so the serial line and the OLED follow.
+// Passes an arm event on, and shows a reading at once when the event asks for it.
 static void announce(ArmEvent event) {
-  switch (event) {
-    case ArmEvent::None:
-      return;
-    case ArmEvent::ArmingStarted:
-      Serial.println("ARMING");
-      readingDue = true;
-      return;
-    case ArmEvent::ArmFailed:
-      Serial.println("WARNING: MPU-6050 gave no reading; cannot arm");
-      readingDue = true;
-      return;
-    case ArmEvent::BootCheckSkipped:
-      Serial.println("WARNING: MPU-6050 gave no reading; boot tamper check skipped");
-      return;
-    case ArmEvent::Armed:
-      Serial.println("ARMED");
-      break;
-    case ArmEvent::Rearmed:
-      Serial.println("REARMED");
-      break;
-    case ArmEvent::Disarmed:
-      Serial.println("DISARMED");
-      break;
-    case ArmEvent::Tampered:
-      Serial.printf("TAMPER: tilt or jolt over the limit (angle %.1f deg, jolt %.2f g)\n",
-                    sequence.lastAngleDeg(), sequence.lastJoltG());
-      break;
-    case ArmEvent::SensorLost:
-      Serial.printf("TAMPER: MPU-6050 lost (%d failed reads in a row)\n", kSensorLostSamples);
-      break;
-  }
-  saveRecord();
-}
-
-// Loads the saved arm state into the sequence. If flash cannot be opened or read, says why and
-// fails closed: disarmed with tamper set, so the node shows the fault until it is re-armed.
-static void loadArmState() {
-  ArmRecord record;
-  bool ok = armState.begin();
-  if (!ok) {
-    Serial.println("ERROR: could not open flash storage; arm state unknown, tamper set");
-  } else if (!armState.load(record)) {
-    Serial.println("ERROR: saved arm state is unreadable; tamper set");
-    ok = false;
-  }
-  if (!ok) {
-    record = ArmRecord();
-    record.tamper = true;
-  }
-  sequence.load(record);
-}
-
-// At boot, an armed node checks whether it was moved while it was off. It compares the mean of
-// 25 samples (20 ms apart, so one noisy sample cannot trip it) with the saved reference.
-static void checkTamperAtBoot() {
-  for (int i = 0; i < kArmAverageSamples; ++i) {
-    float x = 0, y = 0, z = 0;
-    bool ok = tiltSensor.readAcceleration(x, y, z);
-    sequence.addBootSample(ok, x, y, z);
-    delay(kSampleIntervalMs);
-  }
-  ArmEvent event = sequence.finishBootCheck();
-  if (event == ArmEvent::Tampered) {
-    Serial.printf("TAMPER: moved while the node was off (angle %.1f deg, jolt %.2f g)\n",
-                  sequence.lastAngleDeg(), sequence.lastJoltG());
-    saveRecord();
-  } else {
-    announce(event);
+  armEvents.announce(event);
+  if (armEvents.takeShowNow()) {
+    readingDue = true;
   }
 }
 
@@ -237,9 +176,8 @@ static void showReadingIfDue(uint32_t now) {
     Serial.println(
         "WARNING: BMP280 pressure or temperature unusable; readings start once the clock is set");
   }
-  if (oledReady) {
-    oled.showReading(pressure.pressureHpa, pressure.temperatureC, tiltDegrees, statusText());
-  }
+  shown = pressure;
+  drawScreen();
 }
 
 // Starts serial, the banner and OLED splash, the I2C bus, the button and both sensors; halts
@@ -265,14 +203,18 @@ void setup() {
   if (!tiltSensor.begin()) {
     haltWithError("MPU-6050 not found at 0x68; check wiring on D21/D22");
   }
-  loadArmState();
-  checkTamperAtBoot();
+  armEvents.load();
+  tamperAlarm.begin();
+  tamperAlarm.update(sequence.record().tamper, millis());  // a saved tamper stays silent; one found next beeps
+  refStatus.begin();
+  armEvents.checkAtBoot();
   uint32_t boot = 0;
   if (!bootCounter.begin(boot)) {
     Serial.println("ERROR: could not update the boot counter in flash");
     bootCounterFailed = true;
   }
   readingReport.setBoot(boot);
+  bootCount = boot;
   netLink.begin();
   mqttLink.begin();
   readingSigner.begin();  // shares the I2C bus with the sensors, so after Wire.begin
@@ -280,13 +222,16 @@ void setup() {
   Serial.println("heimdall node: sensors ready");
 }
 
-// Polls the button, feeds the arming sequence one accelerometer sample every 20 ms, and shows
-// a reading when due, all without blocking.
+// Polls the button, feeds the arming sequence one accelerometer sample every 20 ms, follows the
+// server's acks and the tamper alarm, and shows a reading when due, all without blocking.
 void loop() {
   uint32_t now = millis();
   bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
   netLink.poll();
   mqttLink.poll(netLink.wifiUp(), now);
+  if (refStatus.update(mqttLink, bootCount, readingReport.lastSeq())) {
+    drawScreen();  // the REF line changed between readings
+  }
   announce(sequence.onButton(button.update(pressed, now), now));
   if (now - lastSampleMs >= kSampleIntervalMs) {
     lastSampleMs = now;
@@ -294,6 +239,7 @@ void loop() {
     bool ok = tiltSensor.readAcceleration(x, y, z);
     announce(sequence.onSample(ok, x, y, z, button.isBusy(now), now));
   }
+  tamperAlarm.update(sequence.record().tamper, now);
   showReadingIfDue(now);
   delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
 }

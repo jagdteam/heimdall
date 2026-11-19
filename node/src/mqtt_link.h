@@ -3,9 +3,14 @@
 #define MQTT_LINK_H
 
 #include <inflight.h>
+#include <stddef.h>
 #include <stdint.h>
 
-// Publishes readings at QoS 1 with at most one waiting for its PUBACK. esp-mqtt runs in its
+static const size_t kAckMessageMax = 300;  // the longest ack kept; the schema's example is 186 chars
+
+// Publishes readings at QoS 1 with at most one waiting for its PUBACK, and receives the node's
+// own acks on heimdall/v1/node/node-01/ack (subscribed at QoS 0 on every connect, the only
+// topic it subscribes to). esp-mqtt runs in its
 // own FreeRTOS task, so no call here waits on the network: the event handler only records
 // what happened, and poll() reports it from the loop task.
 class MqttLink {
@@ -30,6 +35,11 @@ class MqttLink {
   // Queues body on heimdall/v1/node/node-01/reading at QoS 1 and takes the in-flight slot.
   // Returns the message id, or -1 when esp-mqtt refused it. Returns at once.
   int publish(const char* body, uint32_t nowMs);
+
+  // Copies the newest ack that arrived since the last call into `out` plus a NUL and returns its
+  // length, or 0 when none arrived. An ack that does not fit, or comes in pieces, is dropped
+  // with a WARNING. Nothing here is trusted: the caller checks the signature.
+  size_t takeAck(char* out, size_t outSize);
 
  private:
   bool enabled_ = false;  // false when the CA or host is missing

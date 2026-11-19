@@ -15,6 +15,7 @@
 #endif
 
 static const char* kTopic = "heimdall/v1/node/node-01/reading";
+static const char* kAckTopic = "heimdall/v1/node/node-01/ack";
 static const char* kClientId = "node-01";
 
 static esp_mqtt_client_handle_t client = nullptr;
@@ -32,11 +33,49 @@ struct Shared {
   int refusedCode = 0;
 };
 static Shared shared;
+
+// The newest ack from the esp-mqtt task, kept apart from Shared so poll() does not copy it every pass.
+struct AckSlot {
+  char text[kAckMessageMax];
+  size_t len = 0;
+  uint32_t count = 0;     // acks stored so far; takeAck() compares it with the last one taken
+  uint32_t dropped = 0;   // acks too long or in pieces
+  bool subscribeFailed = false;
+};
+static AckSlot ackSlot;
 static portMUX_TYPE sharedLock = portMUX_INITIALIZER_UNLOCKED;
 
-// Runs on the esp-mqtt task: records the event and returns.
+// Runs on the esp-mqtt task: keeps a whole message on the ack topic, or counts it as dropped.
+static void storeAck(esp_mqtt_event_handle_t event) {
+  size_t topicLen = strlen(kAckTopic);
+  if (event->topic_len != static_cast<int>(topicLen) || memcmp(event->topic, kAckTopic, topicLen) != 0) {
+    return;  // not our ack topic; the broker's rules should never let this through
+  }
+  bool whole = event->current_data_offset == 0 && event->data_len == event->total_data_len;
+  portENTER_CRITICAL(&sharedLock);
+  if (whole && event->data_len > 0 && static_cast<size_t>(event->data_len) < sizeof(ackSlot.text)) {
+    memcpy(ackSlot.text, event->data, event->data_len);
+    ackSlot.len = event->data_len;
+    ackSlot.count++;
+  } else {
+    ackSlot.dropped++;
+  }
+  portEXIT_CRITICAL(&sharedLock);
+}
+
+// Runs on the esp-mqtt task: records the event and returns. On each connect it subscribes to the
+// ack topic here, outside the lock, since the broker forgets a clean session's subscriptions.
 static void onEvent(void*, esp_event_base_t, int32_t eventId, void* eventData) {
   esp_mqtt_event_handle_t event = static_cast<esp_mqtt_event_handle_t>(eventData);
+  if (eventId == MQTT_EVENT_DATA) {
+    storeAck(event);
+    return;
+  }
+  if (eventId == MQTT_EVENT_CONNECTED && esp_mqtt_client_subscribe(client, kAckTopic, 0) < 0) {
+    portENTER_CRITICAL(&sharedLock);
+    ackSlot.subscribeFailed = true;
+    portEXIT_CRITICAL(&sharedLock);
+  }
   portENTER_CRITICAL(&sharedLock);
   switch (eventId) {
     case MQTT_EVENT_CONNECTED:
@@ -178,4 +217,38 @@ int MqttLink::publish(const char* body, uint32_t nowMs) {
     inFlight_.start(id, nowMs);
   }
   return id;
+}
+
+// Hands the newest ack to the loop task once, and reports drops and a failed subscribe.
+size_t MqttLink::takeAck(char* out, size_t outSize) {
+  static uint32_t countTaken = 0;
+  static uint32_t droppedSeen = 0;
+  size_t len = 0;
+  bool fresh = false;
+  bool subscribeFailed = false;
+  uint32_t dropped = 0;
+  portENTER_CRITICAL(&sharedLock);
+  if (ackSlot.count != countTaken && ackSlot.len < outSize) {
+    memcpy(out, ackSlot.text, ackSlot.len);
+    len = ackSlot.len;
+    fresh = true;
+  }
+  countTaken = ackSlot.count;
+  dropped = ackSlot.dropped;
+  subscribeFailed = ackSlot.subscribeFailed;
+  ackSlot.subscribeFailed = false;
+  portEXIT_CRITICAL(&sharedLock);
+  if (subscribeFailed) {
+    Serial.println("ERROR: could not subscribe to the ack topic; REF OK stays off until the next connect");
+  }
+  if (dropped != droppedSeen) {
+    droppedSeen = dropped;
+    Serial.printf("WARNING: ack dropped: longer than %u bytes or in pieces (%lu so far)\n",
+                  (unsigned)(kAckMessageMax - 1), (unsigned long)dropped);
+  }
+  if (!fresh) {
+    return 0;
+  }
+  out[len] = '\0';
+  return len;
 }
