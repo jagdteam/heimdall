@@ -153,12 +153,14 @@ The bucket keeps at least 30 days. Tags hold only ids and reasons, so the number
 
 | Measurement | Tags | Fields | Time |
 |---|---|---|---|
-| `node_reading` | `node` | `p_hpa`, `temp_c`, `tilt_deg` (left out when null), `armed`, `tamper`, `boot`, `seq`, `up_ms`, `jws` | `ts` |
+| `node_reading` | `node` | `p_hpa`, `temp_c`, `tilt_deg` (left out when null), `armed`, `tamper`, `boot`, `seq`, `up_ms`, `jws` | `ts`, plus `seq` in ns |
 | `node_reject` | `node` (`unknown` when the id has no key), `reason` | `count` = 1 | when received |
 | `node_state` | `node` | `state`, `age_s` (age of the newest accepted reading) | every 5 s |
 | `node_reset` | `node` | `reason` | when the operator reset it |
 | `drone_state` | `drone` | `baro_m`, `h_cm`, `tof_cm`, `bat_pct`, `motor_s` | `ts` |
 | `drone_altitude` | `drone` | `alt_m`, `corrected`, `ceiling_margin_m`, `ceiling_alert` | `ts` |
+
+A `node_reading` is stored at its `ts` in milliseconds plus `seq % 1000000` in the nanoseconds below it. InfluxDB keeps one point per measurement, tags, and time, so two readings with the same `ts`, as after the node's clock steps back, would otherwise leave only the second and lose the first one's `jws`. Anything read at millisecond precision still sees `ts`. Refusing a `ts` that does not move forward was not chosen: after a clock step back it would drop good readings for as long as the clock is behind.
 
 `jws` is the whole signed message, so any stored reading can be checked again later against the node's public key. At 315 bytes every 5 s that is about 5.4 MB a day.
 
