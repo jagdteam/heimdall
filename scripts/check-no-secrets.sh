@@ -6,7 +6,9 @@
 #   --staged (pre-commit): added lines and new paths in the staged changes
 #   --push <remote> (pre-push): every commit not yet on <remote>, from stdin
 #   --tree (CI): every line of every file in git (git ls-files)
-# Exits 0 clean, 1 on any hit, 2 on bad usage or any tool failure (git, awk), so a
+# Push mode also scans each commit's message. A file with a NUL byte, or marked binary
+# or -diff in .gitattributes, is scanned as text too.
+# Exits 0 clean, 1 on any hit, 2 on bad usage or any tool failure (git, awk, tr), so a
 # broken tool never passes as clean. Each hit is one stderr line, with values masked as ****.
 # Portable to macOS bash 3.2 and Git for Windows bash: no mapfile, associative
 # arrays, ${x,,}, grep -P, or GNU-only flags. Paths are read NUL-separated.
@@ -24,6 +26,9 @@ PEM_PATTERN='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
 PREFIX_PATTERN='AKIA[0-9A-Z]{16}|gh[pousr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]+|xox[baprs]-[0-9A-Za-z-]+|AIza[0-9A-Za-z_-]{35}'
 # long-key: a whole value of 32 or more base64 or hex characters.
 LONG_VALUE_PATTERN='^[A-Za-z0-9+/=_-]{32,}$'
+# long-key, short form: a whole value of 16 to 31 letters and digits that holds both a
+# letter and a digit (checked apart, in literal_rule), so a word or a pin number is not one.
+SHORT_VALUE_PATTERN='^[A-Za-z0-9]{16,31}$'
 
 # ---- Literal forms: where a name is given a value, for password-literal and long-key ----
 
@@ -49,7 +54,8 @@ YAML_FORM="^[[:space:]]*(-[[:space:]]+)?$QUOTE_PATTERN?([A-Za-z_][A-Za-z0-9_.-]*
 # const char* NAME = "value";. An unquoted value is code (cfg.password), not a literal.
 CODE_FORM="($NAME_PATTERN)$QUOTE_PATTERN?[[:space:]]*[:=][[:space:]]*$QUOTED_VALUE"
 # Python annotated default: name: type = "value", also as a def parameter; name: str
-# with no = passes. [][A-Za-z0-9_.,| ]* is the type's tail: brackets (a ] first in a
+# with no = passes. Only in .py and .pyi files: in C or JavaScript the same shape is
+# a switch case or an if (case TOKEN_A: name = "x";), not a literal. [][A-Za-z0-9_.,| ]* is the type's tail: brackets (a ] first in a
 # bracket list is a plain ]), letters, digits, _ . , | and spaces, as in str | None.
 ANNOTATED_FORM="($NAME_PATTERN)[[:space:]]*:[[:space:]]*[A-Za-z_][][A-Za-z0-9_.,| ]*=[[:space:]]*$QUOTED_VALUE"
 # C: #define NAME "value". A define with no value, like an include guard, is not a literal.
@@ -59,6 +65,30 @@ DEFINE_FORM="^[[:space:]]*#[[:space:]]*define[[:space:]]+($NAME_PATTERN)[[:space
 ARRAY_FORM="char[[:space:]]+($NAME_PATTERN)[[:space:]]*\[[^]]*\][[:space:]]*=[[:space:]]*$QUOTED_VALUE"
 # A value without the spaces and quotes around it, as group 1, for comparing.
 TRIM_PATTERN="^[[:space:]\"']*(.*[^[:space:]\"'])[[:space:]\"']*$"
+# A URL with a login in it (scheme, //, user, a colon, password, @, host), the password as
+# group 1. The user and the password stop at a space, a quote, /, ?, #, or @, so a port
+# (host:8080/path) or an @ later in the path is not a login.
+URL_FORM="[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]/?#@:\"'<>]+:([^[:space:]/?#@\"']+)@"
+
+# Names that mean a secret without containing PASSWORD, PASSWD, PASSPHRASE, SECRET, TOKEN,
+# or KEY: the words PSK, PWD, PW, and PASS, and SSID in C and C++ files (the node's
+# #define WIFI_SSID; elsewhere an ssid is a network name in test data). A word is set off
+# by a non-letter or a case change, so wifiPass, WIFI_PW, and psk count but passed,
+# compass, and PASSENGER do not. Three spellings: lower case, upper case, and Capitalized
+# after a lower-case letter. These are the word lists; has_word builds the patterns.
+WORDS_LOWER='psk|pwd|pw|pass'
+WORDS_UPPER='PSK|PWD|PW|PASS'
+WORDS_CAMEL='Psk|Pwd|Pw|Pass'
+
+# A whole value that refers to a value kept elsewhere: $NAME or ${NAME}, with an
+# environment-style upper-case name, ${NAME:?message}, or ${NAME:-} (an empty default); or a
+# command substitution.
+# In a shell script (is_reference) any variable name counts, as locals there are lower case.
+# $hunter22 in a config file is a password that starts with a $, not a reference.
+# shellcheck disable=SC2016  # the $ is a regex character here, not an expansion
+REFERENCE_PATTERN='^\$([A-Z_][A-Z0-9_]*|\{[A-Z_][A-Z0-9_]*(:?\?[^}]*|:?-)?\})$|^\$\(.*\)$'
+# shellcheck disable=SC2016  # as above
+SHELL_REFERENCE_PATTERN='^\$([A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*(:?\?[^}]*|:?-)?\})$'
 
 # A whole value that is an npm or semver version or range, such as ^4.0.0, ~1.2.3,
 # >=2.0.0, v1.2, or 1.x: optional operators, optional v, a number, then one or two
@@ -89,13 +119,41 @@ report_hit() {
   printf 'check-no-secrets: %s: %s: %s%s\n' "$1" "$2" "$3" "$commit_note" >&2
 }
 
-# Succeeds when a value is an allowed placeholder: empty, <anything>, change-me, or
-# REPLACE_ME. literal_rule strips the spaces, quotes, and \r around values first.
+# Succeeds when a value is an allowed placeholder: empty, <anything>, change-me,
+# REPLACE_ME, or ****, which is how this script shows a masked value. literal_rule strips the spaces, quotes, and \r around values first.
 is_placeholder() {
   case $1 in
-    "" | "<"*">" | change-me | REPLACE_ME) return 0 ;;
+    "" | "<"*">" | change-me | REPLACE_ME | "****") return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# Succeeds when a value is a template field filled in later: {password}, %s, or %(password)s,
+# as in an f-string or a format string that builds a URL.
+is_template() {
+  case $1 in
+    "{"*"}" | "%s" | "%("*")s") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Succeeds when a value is a reference to a value kept elsewhere, not a literal (see
+# REFERENCE_PATTERN). The second argument is the file's path: in a shell script
+# (.sh, .bash, or under .githooks) a lower-case variable name is a reference too.
+is_reference() {
+  if [[ $1 =~ $REFERENCE_PATTERN ]]; then return 0; fi
+  case $2 in
+    *.sh | *.bash | .githooks/*) [[ $1 =~ $SHELL_REFERENCE_PATTERN ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Succeeds when a name holds one of the words, given as three lists: lower case,
+# upper case, and Capitalized (WORDS_LOWER and the two after it).
+has_word() {
+  local lower="(^|[^A-Za-z])($2)([^a-z]|\$)" upper="(^|[^A-Za-z])($3)([^A-Za-z]|\$)"
+  local camel="(^|[^A-Za-z]|[a-z])($4)([^a-z]|\$)"
+  [[ $1 =~ $lower || $1 =~ $upper || $1 =~ $camel ]]
 }
 
 # Adds one name and its value, exactly as written, to the lists literal_names
@@ -108,7 +166,7 @@ add_literal() {
 # Finds every place a line gives a name a literal value, in the forms above,
 # and collects each with add_literal. The path decides whether the two YAML-only forms apply.
 find_literals() {
-  local path=$1 text=$2 form rest match name value
+  local path=$1 text=$2 form forms rest match name value
   literal_names=()
   literal_values=()
   if [[ $text =~ $ENV_FORM ]]; then add_literal "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; fi
@@ -120,7 +178,9 @@ find_literals() {
   if [[ $text =~ $DEFINE_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"; fi
   if [[ $text =~ $ARRAY_FORM ]]; then add_literal "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}${BASH_REMATCH[5]}"; fi
   # One line of code can hold several literals, so keep looking after each match.
-  for form in "$CODE_FORM" "$ANNOTATED_FORM"; do
+  forms=("$CODE_FORM")
+  if [[ $path == *.py || $path == *.pyi ]]; then forms+=("$ANNOTATED_FORM"); fi
+  for form in "${forms[@]}"; do
     rest=$text
     while [[ $rest =~ $form ]]; do
       match=${BASH_REMATCH[0]} name=${BASH_REMATCH[1]} value=${BASH_REMATCH[3]}${BASH_REMATCH[5]}
@@ -135,20 +195,32 @@ find_literals() {
 # covers \r). The name matches in any case, and a name with both words, like
 # TOKEN_KEY, gets the stricter password-literal rule. A version-looking value is
 # skipped only when the file (third argument) is package.json or package-lock.json.
+# A name with one of the words PSK, PWD, PW, or PASS (or SSID, in C and C++) gets the
+# password-literal rule too.
 literal_rule() {
   local kind="" value="" file_name=${3##*/}   # value stays empty when it is only spaces or quotes
   if [[ $2 =~ $TRIM_PATTERN ]]; then value=${BASH_REMATCH[1]}; fi
-  if [[ $value == \$* ]]; then return 0; fi   # $X or ${X}: a reference to a value kept elsewhere
+  if is_reference "$value" "$3"; then return 0; fi   # $X or ${X}: a reference to a value kept elsewhere
   shopt -s nocasematch   # only for this case: password, Password, and PASSWORD all match
   case $1 in
-    *PASSWORD* | *PASSWD* | *SECRET* | *TOKEN*) kind=password-literal ;;
+    *PASSWORD* | *PASSWD* | *PASSPHRASE* | *SECRET* | *TOKEN*) kind=password-literal ;;
     *KEY*) kind=long-key ;;
   esac
   shopt -u nocasematch   # back to exact matching: placeholders and patterns are case-sensitive
+  if has_word "$1" "$WORDS_LOWER" "$WORDS_UPPER" "$WORDS_CAMEL"; then kind=password-literal; fi
+  case $3 in
+    *.h | *.hpp | *.c | *.cpp | *.cc | *.ino) if has_word "$1" ssid SSID Ssid; then kind=password-literal; fi ;;
+  esac
   if [ "$kind" = password-literal ] && ! is_placeholder "$value" && ! { [[ $value =~ $VERSION_PATTERN ]] && [[ $file_name == package.json || $file_name == package-lock.json ]]; }; then
     echo password-literal
   fi
-  if [ "$kind" = long-key ] && [[ $value =~ $LONG_VALUE_PATTERN ]]; then echo long-key; fi
+  if [ "$kind" = long-key ]; then
+    if [[ $value =~ $LONG_VALUE_PATTERN ]]; then
+      echo long-key
+    elif [[ $value =~ $SHORT_VALUE_PATTERN && $value =~ [A-Za-z] && $value =~ [0-9] ]]; then
+      echo long-key
+    fi
+  fi
 }
 
 # Prints the text with each value in the flagged list masked as ****, longest
@@ -163,13 +235,26 @@ mask_flagged() {
   printf '%s' "$masked"
 }
 
+# Adds every quoted value after the first occurrence of a name in the text to the
+# flagged list, so a hit never shows a raw value, even one in a shape no form reads
+# (a quoted type before the default, where the type is read as the value and the default is not).
+flag_quoted_after() {
+  local rest=${2#*"$1"} match value
+  rest=${rest#*[:=]}   # past the name's closing quote and its : or =, so that quote starts no value
+  while [[ $rest =~ $QUOTED_VALUE ]]; do
+    match=${BASH_REMATCH[0]} value=${BASH_REMATCH[2]}${BASH_REMATCH[4]}
+    rest=${rest#*"$match"}
+    if [ -n "$value" ]; then flagged+=("$value"); fi
+  done
+}
+
 # Checks one added line against the content rules and reports it once if any
 # fires: the first rule that fires names the hit. Every flagged value is found
 # in the original line, then all are masked. Arguments: path, line number, text.
 scan_line() {
   local path=$1 line_number=$2
   local text=${3%$'\r'}   # drop the \r a Windows (CRLF) line ends with
-  local rule="" rest i pair_rule
+  local rule="" rest i pair_rule first_name="" url_password
   flagged=()   # the values to mask, for mask_flagged
   if [[ $text =~ $PEM_PATTERN ]]; then
     rule=private-key
@@ -187,6 +272,17 @@ scan_line() {
     if [ -n "$pair_rule" ]; then
       rule=${rule:-$pair_rule}
       flagged+=("${literal_values[i]}")
+      if [ -z "$first_name" ]; then first_name=${literal_names[i]}; fi
+    fi
+  done
+  if [ -n "$first_name" ]; then flag_quoted_after "$first_name" "$text"; fi
+  rest=$text
+  while [[ $rest =~ $URL_FORM ]]; do   # repeat: a line can hold several URLs
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+    url_password=${BASH_REMATCH[1]}
+    if ! is_placeholder "$url_password" && ! is_reference "$url_password" "$path" && ! is_template "$url_password"; then
+      rule=${rule:-url-credentials}
+      flagged+=("$url_password")
     fi
   done
   if [ -n "$rule" ]; then
@@ -194,15 +290,23 @@ scan_line() {
   fi
 }
 
-# Reports a file name that must never be committed: real env files, the node's real
-# secrets.h, and key or certificate files. .env.example, the template, is allowed.
+# Reports a file name that must never be committed, in any letter case: real env files
+# (.env, .env.*, *.env, .envrc), the node's real secrets.h and its copies, private key
+# and keystore files (*.pem, *.key, *.p12, *.pfx, *.p8, *.ppk, *.jks, *.keystore, id_rsa
+# and the other SSH key names), certificates (*.crt; each machine makes its own, see
+# infra/make-certs.sh), and credentials.json. .env.example, the template, and *.pub
+# public keys are allowed.
 check_path() {
   local file_name=${1##*/}   # the name without its folders
+  shopt -s nocasematch   # only for this case: .env, .ENV, and .Env all match
   case $file_name in
-    .env.example) ;;
-    .env | .env.* | secrets.h | *.pem | *.key | *.p12)
+    .env.example | *.pub) ;;
+    .env | .env.* | *.env | .envrc | secrets.h | secrets.h.* | credentials.json | \
+      *.pem | *.key | *.p12 | *.pfx | *.p8 | *.ppk | *.jks | *.keystore | *.crt | \
+      id_rsa | id_rsa.* | id_dsa | id_dsa.* | id_ecdsa | id_ecdsa.* | id_ed25519 | id_ed25519.*)
       report_hit "$1" forbidden-file "this file must never be committed" ;;
   esac
+  shopt -u nocasematch   # back to exact matching
 }
 
 # Reads a unified diff on stdin and prints "<line number><TAB><text>" for each added
@@ -222,7 +326,7 @@ added_lines() {
 # renames, then every added line. The arguments say what to compare, the way
 # git diff takes them: --cached for staged changes, or two commits or trees.
 scan_diff() {
-  local path patch record
+  local path record
   # Each path list (and later each file's added lines) goes to a file first, so
   # a git or awk failure stops the scan instead of passing as an empty, clean diff.
   git diff --name-only -z --diff-filter=ACR "$@" > "$PATH_LIST" || fail "git diff $* failed"
@@ -234,9 +338,22 @@ scan_diff() {
   while IFS= read -r -d '' path; do
     # --literal-pathspecs: the path is a plain name, not a glob. -U0: changed lines only.
     # The --no-* flags keep the output plain whatever the user's git config says.
-    patch=$(git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv -U0 "$@" -- "$path") ||
+    git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv -U0 "$@" -- "$path" > "$PATCH_FILE" ||
       fail "git diff $* -- $path failed"
-    printf '%s\n' "$patch" | added_lines > "$LINE_LIST" || fail "awk could not read the diff of $path"
+    # A file git treats as binary (a NUL byte, or binary or -diff in .gitattributes) shows
+    # only "Binary files differ". Diff it again as text, with each NUL a space, so
+    # nothing in it goes unread.
+    grep -q '^Binary files ' "$PATCH_FILE"
+    case $? in
+      0)
+        git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv --text -U0 "$@" -- "$path" > "$RAW_FILE" ||
+          fail "git diff --text $* -- $path failed"
+        tr '\0' ' ' < "$RAW_FILE" > "$PATCH_FILE" || fail "tr could not read the diff of $path"
+        ;;
+      1) ;;
+      *) fail "grep could not read the diff of $path" ;;
+    esac
+    added_lines < "$PATCH_FILE" > "$LINE_LIST" || fail "awk could not read the diff of $path"
     while IFS= read -r record; do
       scan_line "$path" "${record%%$'\t'*}" "${record#*$'\t'}"   # split "<line><TAB><text>"
     done < "$LINE_LIST"
@@ -248,6 +365,22 @@ staged_lines() {
   scan_diff --cached
 }
 
+# Scans a commit's message, line by line, with the same content rules as a file; a hit
+# is reported as commit-message:<line>. The message follows the first empty line of the
+# raw commit object, which starts with its tree, parent, author, and committer headers.
+scan_message() {
+  local line number=0 in_headers=1
+  git cat-file commit "$1" > "$LINE_LIST" || fail "git cat-file commit $1 failed"
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "$in_headers" -eq 1 ]; then
+      if [ -z "$line" ]; then in_headers=0; fi
+      continue
+    fi
+    number=$((number + 1))
+    scan_line commit-message "$number" "$line"
+  done < "$LINE_LIST"
+}
+
 # Scans the changes one commit made, against its first parent (or against the
 # empty tree for a first commit), and tags each hit with the commit's short sha.
 commit_lines() {
@@ -255,6 +388,7 @@ commit_lines() {
   parent=$(git rev-parse --verify --quiet "$1^") || parent=$EMPTY_TREE
   short=$(git rev-parse --short "$1") || fail "git rev-parse $1 failed"
   commit_note=" (commit $short)"
+  scan_message "$1"
   scan_diff "$parent" "$1"
 }
 
@@ -296,6 +430,7 @@ main() {
   WORK_DIR=$(mktemp -d) || fail "cannot make a temporary folder"
   trap 'rm -rf "$WORK_DIR"' EXIT
   PATH_LIST=$WORK_DIR/paths LINE_LIST=$WORK_DIR/lines   # scan_diff's work files
+  PATCH_FILE=$WORK_DIR/patch RAW_FILE=$WORK_DIR/raw
   case $1 in
     --staged) staged_lines ;;
     --push) push_lines "$2" ;;

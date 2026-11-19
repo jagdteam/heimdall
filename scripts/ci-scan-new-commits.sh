@@ -10,7 +10,9 @@
 #   HEAD: the newest commit to scan.
 # It reuses the checker's --push mode instead of a second scanner: a temporary
 # ref at BASE stands in for what the remote already has, so the checker scans
-# exactly the commits in BASE..HEAD. The ref is removed however the scan ends.
+# exactly the commits in BASE..HEAD. The ref is removed however the scan ends, and
+# any ref left under refs/remotes/ci-base/ by an earlier run that was killed is
+# removed before the scan, since the checker would trust it and skip its history.
 # Exits with the checker's code: 0 clean, 1 on any hit, 2 on bad usage or any
 # git error (a HEAD this clone lacks, or a BASE that is neither a commit here
 # nor a full sha), so a scan that could not run is never called clean.
@@ -44,6 +46,18 @@ remove_base_ref() {
   git update-ref -d "$BASE_REF" || echo "ci-scan-new-commits: error: cannot remove $BASE_REF" >&2
 }
 
+# Removes every ref under refs/remotes/ci-base/, saying so on stderr. The checker skips
+# all history reachable from those refs, so one left behind by an earlier run that was
+# killed would hide commits from this scan; run first, this leaves only our own ref.
+clear_stale_refs() {
+  local ref refs
+  refs=$(git for-each-ref --format='%(refname)' refs/remotes/ci-base/) || fail "cannot list refs/remotes/ci-base/"
+  for ref in $refs; do   # ref names never hold spaces, so splitting on them is safe
+    echo "ci-scan-new-commits: removing the stale ref $ref" >&2
+    git update-ref -d "$ref" || fail "cannot remove the stale ref $ref"
+  done
+}
+
 # Prints the commit to scan from when BASE, the branch's commit before a force
 # push, is gone from this clone: origin/main, so every commit on HEAD that main
 # lacks is scanned. Prints nothing, so every commit reachable from HEAD is
@@ -74,6 +88,7 @@ force_push_base() {
 main() {
   local base="" head
   if [ $# -ne 2 ] || [ -z "$2" ]; then usage; fi
+  clear_stale_refs
   # Each sha must name a commit in this clone: ^{commit} insists on a commit,
   # and --verify --quiet prints its full sha or nothing.
   head=$(git rev-parse --verify --quiet "$2^{commit}") || fail "HEAD $2 is not a commit git can find here"
