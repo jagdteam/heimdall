@@ -224,5 +224,92 @@ print("linked" if links == (dashboard["uid"], str(panel["id"])) else f"linked to
   assert_output "linked"
 }
 
+# The 72 h run's history panels each show the field they read: temperature,
+# tilt, and uptime in hours.
+test_run_history_panels_show_their_readings() {
+  write_now 'node_reading,node=node-01 p_hpa=1010.0,temp_c=21.625,tilt_deg=0.375,up_ms=9000000i,boot=5i,seq=1i'
+  query_panel "Temperature history"
+  assert_status 200
+  assert_output_has "21.625"
+  query_panel "Tilt history"
+  assert_status 200
+  assert_output_has "0.375"
+  query_panel "Uptime"
+  assert_status 200
+  assert_output_has "2.5"
+}
+
+# Every history panel the run is graded on breaks its line where readings stop
+# for more than 15 s, so a gap in the run never passes for data.
+test_run_history_panels_break_the_line_at_a_gap() {
+  ran="the run history panels' gap settings"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panels = {p["title"]: p for p in json.load(open(sys.argv[1]))["panels"]}
+for title in ("Temperature history", "Tilt history", "Uptime"):
+    custom = panels[title]["fieldConfig"]["defaults"]["custom"]
+    print(f"{title}: spanNulls={custom['spanNulls']} insertNulls={custom['insertNulls']}")
+EOF
+  assert_output "Temperature history: spanNulls=False insertNulls=15000" \
+    "Tilt history: spanNulls=False insertNulls=15000" \
+    "Uptime: spanNulls=False insertNulls=15000"
+}
+
+# Reboots counts how many times the boot number went up in the time shown:
+# boot 40 then 43 is 3 reboots. Tests run in name order, so no earlier test
+# has written a boot number.
+test_reboots_counts_boot_numbers_in_the_range() {
+  write_now 'node_reading,node=node-01 p_hpa=1010.0,temp_c=21.0,up_ms=1000i,boot=40i,seq=1i'
+  write_now 'node_reading,node=node-01 p_hpa=1010.0,temp_c=21.0,up_ms=1000i,boot=43i,seq=1i'
+  query_panel "Reboots"
+  assert_status 200
+  ran="the \"Reboots\" panel's value"
+  python3 -c 'import json, sys
+frames = json.load(open(sys.argv[1]))["results"]["A"]["frames"]
+print(" ".join(str(v) for f in frames for v in f["data"]["values"][1]))' "$OUT" > "$OUT.values" 2>&1
+  mv "$OUT.values" "$OUT"
+  assert_output "3"
+}
+
+# The signature panel shows accepted readings and each reject reason as its
+# own series, so a burst of bad signatures stands apart from replays.
+test_signature_panel_shows_accepted_and_each_reject_reason() {
+  write_now 'node_reading,node=node-01 p_hpa=1010.0,temp_c=21.0,up_ms=1000i,boot=50i,seq=1i'
+  write_now 'node_reject,node=node-01,reason=bad_signature count=1i'
+  write_now 'node_reject,node=node-01,reason=replay count=1i'
+  query_panel "Readings accepted and rejected"
+  assert_status 200
+  assert_output_has "Accepted"
+  assert_output_has "bad_signature"
+  assert_output_has "replay"
+  ran="the \"Readings accepted and rejected\" panel's stacking"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panel = next(p for p in json.load(open(sys.argv[1]))["panels"] if p["title"] == "Readings accepted and rejected")
+print(panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"])
+EOF
+  # Stacked, so a reject bar sits on top of the accepted bar, never behind it.
+  assert_output "normal"
+}
+
+# The state history uses the same labels and colors as the live state panel,
+# for every state the server sets, and shows a gap when the server stops.
+test_state_history_matches_the_live_state_panel() {
+  ran="the \"Node state history\" panel's mappings and gap setting"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panels = {p["title"]: p for p in json.load(open(sys.argv[1]))["panels"]}
+live = panels["Node state"]["fieldConfig"]["defaults"]["mappings"]
+history = panels["Node state history"]["fieldConfig"]["defaults"]
+print("same mappings" if history["mappings"] == live else "different mappings")
+print(f"insertNulls={history['custom']['insertNulls']}")
+EOF
+  assert_output "same mappings" "insertNulls=15000"
+  write_now 'node_state,node=node-01 state="rejecting",age_s=1i'
+  query_panel "Node state history"
+  assert_status 200
+  assert_output_has '"rejecting"'
+}
+
 start_test_stack test-dashboard
 run_all_tests
