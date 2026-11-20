@@ -38,3 +38,6 @@ __pycache__/
 
 # Raw drone flight recordings, too large for git.
 drone/recorder/recordings/
+
+# Server logs from server/run-forever.sh.
+server/logs/
