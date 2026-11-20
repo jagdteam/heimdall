@@ -193,6 +193,7 @@ void MqttLink::poll(bool wifiUp, uint32_t nowMs) {
     }
   }
   if (s.publishedId >= 0 && inFlight_.acked(s.publishedId)) {
+    acked_ = true;  // readingSender.update takes it and marks the reading sent
     Serial.printf("PUBACK: msg=%d\n", s.publishedId);
   }
   if (s.deletedId >= 0 && inFlight_.dropped(s.deletedId)) {
