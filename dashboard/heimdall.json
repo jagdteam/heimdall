@@ -128,7 +128,7 @@
         "x": 0,
         "y": 1,
         "w": 24,
-        "h": 10
+        "h": 9
       },
       "datasource": {
         "type": "influxdb",
@@ -459,14 +459,14 @@
                 "radius": 12
               },
               "placement": {
-                "left": 20,
-                "top": 24,
-                "width": 210,
-                "height": 120
+                "left": 2.16,
+                "right": 82.73,
+                "top": 5.88,
+                "bottom": 50.0
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               },
               "connections": [
                 {
@@ -513,14 +513,14 @@
                 "radius": 12
               },
               "placement": {
-                "left": 300,
-                "top": 24,
-                "width": 210,
-                "height": 120
+                "left": 22.3,
+                "right": 62.59,
+                "top": 5.88,
+                "bottom": 50.0
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               },
               "connections": [
                 {
@@ -567,14 +567,14 @@
                 "radius": 12
               },
               "placement": {
-                "left": 580,
-                "top": 24,
-                "width": 210,
-                "height": 120
+                "left": 42.45,
+                "right": 42.45,
+                "top": 5.88,
+                "bottom": 50.0
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               },
               "connections": [
                 {
@@ -621,14 +621,14 @@
                 "radius": 12
               },
               "placement": {
-                "left": 860,
-                "top": 24,
-                "width": 210,
-                "height": 120
+                "left": 62.59,
+                "right": 22.3,
+                "top": 5.88,
+                "bottom": 50.0
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               },
               "connections": [
                 {
@@ -674,14 +674,14 @@
                 "radius": 12
               },
               "placement": {
-                "left": 1140,
-                "top": 24,
-                "width": 210,
-                "height": 120
+                "left": 82.73,
+                "right": 2.16,
+                "top": 5.88,
+                "bottom": 50.0
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               },
               "connections": []
             },
@@ -711,14 +711,14 @@
                 }
               },
               "placement": {
-                "left": 20,
-                "top": 32,
-                "width": 210,
-                "height": 30
+                "left": 2.16,
+                "right": 82.73,
+                "top": 8.82,
+                "bottom": 80.15
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -747,14 +747,14 @@
                 }
               },
               "placement": {
-                "left": 20,
-                "top": 60,
-                "width": 210,
-                "height": 22
+                "left": 2.16,
+                "right": 82.73,
+                "top": 19.12,
+                "bottom": 72.79
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -783,14 +783,14 @@
                 }
               },
               "placement": {
-                "left": 300,
-                "top": 32,
-                "width": 210,
-                "height": 30
+                "left": 22.3,
+                "right": 62.59,
+                "top": 8.82,
+                "bottom": 80.15
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -819,14 +819,14 @@
                 }
               },
               "placement": {
-                "left": 300,
-                "top": 60,
-                "width": 210,
-                "height": 22
+                "left": 22.3,
+                "right": 62.59,
+                "top": 19.12,
+                "bottom": 72.79
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -855,14 +855,14 @@
                 }
               },
               "placement": {
-                "left": 580,
-                "top": 32,
-                "width": 210,
-                "height": 30
+                "left": 42.45,
+                "right": 42.45,
+                "top": 8.82,
+                "bottom": 80.15
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -891,14 +891,14 @@
                 }
               },
               "placement": {
-                "left": 580,
-                "top": 60,
-                "width": 210,
-                "height": 22
+                "left": 42.45,
+                "right": 42.45,
+                "top": 19.12,
+                "bottom": 72.79
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -927,14 +927,14 @@
                 }
               },
               "placement": {
-                "left": 860,
-                "top": 32,
-                "width": 210,
-                "height": 30
+                "left": 62.59,
+                "right": 22.3,
+                "top": 8.82,
+                "bottom": 80.15
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -963,14 +963,14 @@
                 }
               },
               "placement": {
-                "left": 860,
-                "top": 60,
-                "width": 210,
-                "height": 22
+                "left": 62.59,
+                "right": 22.3,
+                "top": 19.12,
+                "bottom": 72.79
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -999,14 +999,14 @@
                 }
               },
               "placement": {
-                "left": 1140,
-                "top": 32,
-                "width": 210,
-                "height": 30
+                "left": 82.73,
+                "right": 2.16,
+                "top": 8.82,
+                "bottom": 80.15
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1035,14 +1035,14 @@
                 }
               },
               "placement": {
-                "left": 1140,
-                "top": 60,
-                "width": 210,
-                "height": 22
+                "left": 82.73,
+                "right": 2.16,
+                "top": 19.12,
+                "bottom": 72.79
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1072,14 +1072,14 @@
                 }
               },
               "placement": {
-                "left": 20,
-                "top": 86,
-                "width": 210,
-                "height": 50
+                "left": 2.16,
+                "right": 82.73,
+                "top": 28.68,
+                "bottom": 52.94
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1109,14 +1109,14 @@
                 }
               },
               "placement": {
-                "left": 300,
-                "top": 86,
-                "width": 210,
-                "height": 50
+                "left": 22.3,
+                "right": 62.59,
+                "top": 28.68,
+                "bottom": 52.94
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1146,14 +1146,14 @@
                 }
               },
               "placement": {
-                "left": 580,
-                "top": 86,
-                "width": 210,
-                "height": 50
+                "left": 42.45,
+                "right": 42.45,
+                "top": 28.68,
+                "bottom": 52.94
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1183,14 +1183,14 @@
                 }
               },
               "placement": {
-                "left": 860,
-                "top": 86,
-                "width": 210,
-                "height": 50
+                "left": 62.59,
+                "right": 22.3,
+                "top": 28.68,
+                "bottom": 52.94
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1216,14 +1216,14 @@
                 "radius": 12
               },
               "placement": {
-                "left": 580,
-                "top": 174,
-                "width": 490,
-                "height": 90
+                "left": 42.45,
+                "right": 22.3,
+                "top": 61.03,
+                "bottom": 5.88
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               },
               "connections": [
                 {
@@ -1273,14 +1273,14 @@
                 }
               },
               "placement": {
-                "left": 580,
-                "top": 180,
-                "width": 490,
-                "height": 26
+                "left": 42.45,
+                "right": 22.3,
+                "top": 63.24,
+                "bottom": 27.21
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             },
             {
@@ -1310,14 +1310,14 @@
                 }
               },
               "placement": {
-                "left": 580,
-                "top": 210,
-                "width": 490,
-                "height": 46
+                "left": 42.45,
+                "right": 22.3,
+                "top": 74.26,
+                "bottom": 8.82
               },
               "constraint": {
-                "horizontal": "left",
-                "vertical": "top"
+                "horizontal": "scale",
+                "vertical": "scale"
               }
             }
           ],
@@ -2402,7 +2402,9 @@
             "axisSoftMax": 800,
             "thresholdsStyle": {
               "mode": "dashed"
-            }
+            },
+            "barAlignment": 1,
+            "barWidthFactor": 0.9
           }
         },
         "overrides": []
