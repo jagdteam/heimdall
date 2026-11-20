@@ -447,16 +447,16 @@
               },
               "background": {
                 "color": {
-                  "field": "State",
-                  "fixed": "#22252b"
+                  "fixed": "#161b22"
                 }
               },
               "border": {
                 "color": {
-                  "fixed": "#5a606b"
+                  "field": "State",
+                  "fixed": "#30363d"
                 },
-                "width": 1,
-                "radius": 12
+                "width": 2,
+                "radius": 10
               },
               "placement": {
                 "left": 2.16,
@@ -501,16 +501,16 @@
               },
               "background": {
                 "color": {
-                  "field": "Readings 15s",
-                  "fixed": "#22252b"
+                  "fixed": "#161b22"
                 }
               },
               "border": {
                 "color": {
-                  "fixed": "#5a606b"
+                  "field": "Readings 15s",
+                  "fixed": "#30363d"
                 },
-                "width": 1,
-                "radius": 12
+                "width": 2,
+                "radius": 10
               },
               "placement": {
                 "left": 22.3,
@@ -555,16 +555,16 @@
               },
               "background": {
                 "color": {
-                  "field": "States 15s",
-                  "fixed": "#22252b"
+                  "fixed": "#161b22"
                 }
               },
               "border": {
                 "color": {
-                  "fixed": "#5a606b"
+                  "field": "States 15s",
+                  "fixed": "#30363d"
                 },
-                "width": 1,
-                "radius": 12
+                "width": 2,
+                "radius": 10
               },
               "placement": {
                 "left": 42.45,
@@ -609,16 +609,16 @@
               },
               "background": {
                 "color": {
-                  "field": "States 15s",
-                  "fixed": "#22252b"
+                  "fixed": "#161b22"
                 }
               },
               "border": {
                 "color": {
-                  "fixed": "#5a606b"
+                  "field": "States 15s",
+                  "fixed": "#30363d"
                 },
-                "width": 1,
-                "radius": 12
+                "width": 2,
+                "radius": 10
               },
               "placement": {
                 "left": 62.59,
@@ -663,15 +663,15 @@
               },
               "background": {
                 "color": {
-                  "fixed": "#1f6f43"
+                  "fixed": "#161b22"
                 }
               },
               "border": {
                 "color": {
-                  "fixed": "#5a606b"
+                  "fixed": "#30363d"
                 },
-                "width": 1,
-                "radius": 12
+                "width": 2,
+                "radius": 10
               },
               "placement": {
                 "left": 82.73,
@@ -730,7 +730,7 @@
                   "fixed": "signs readings in its ATECC608A"
                 },
                 "color": {
-                  "fixed": "#d0d4da"
+                  "fixed": "#8b949e"
                 },
                 "size": 12,
                 "align": "center",
@@ -802,7 +802,7 @@
                   "fixed": "MQTT over TLS, port 8883"
                 },
                 "color": {
-                  "fixed": "#d0d4da"
+                  "fixed": "#8b949e"
                 },
                 "size": 12,
                 "align": "center",
@@ -874,7 +874,7 @@
                   "fixed": "verifies, stores, signs the ack"
                 },
                 "color": {
-                  "fixed": "#d0d4da"
+                  "fixed": "#8b949e"
                 },
                 "size": 12,
                 "align": "center",
@@ -946,7 +946,7 @@
                   "fixed": "30 days of readings"
                 },
                 "color": {
-                  "fixed": "#d0d4da"
+                  "fixed": "#8b949e"
                 },
                 "size": 12,
                 "align": "center",
@@ -1018,7 +1018,7 @@
                   "fixed": "this dashboard"
                 },
                 "color": {
-                  "fixed": "#d0d4da"
+                  "fixed": "#8b949e"
                 },
                 "size": 12,
                 "align": "center",
@@ -1204,16 +1204,16 @@
               },
               "background": {
                 "color": {
-                  "field": "Drone 15s",
-                  "fixed": "#22252b"
+                  "fixed": "#161b22"
                 }
               },
               "border": {
                 "color": {
-                  "fixed": "#5a606b"
+                  "field": "Drone 15s",
+                  "fixed": "#30363d"
                 },
-                "width": 1,
-                "radius": 12
+                "width": 2,
+                "radius": 10
               },
               "placement": {
                 "left": 42.45,
@@ -1342,7 +1342,8 @@
             "height": 100
           }
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 1,
@@ -1391,14 +1392,19 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "none",
-        "graphMode": "none",
+        "colorMode": "value",
+        "graphMode": "area",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 2,
@@ -1485,14 +1491,19 @@
           "fields": "/State$/",
           "values": false
         },
-        "colorMode": "background",
+        "colorMode": "value",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 12,
@@ -1562,13 +1573,18 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
+        "graphMode": "area",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 13,
@@ -1691,11 +1707,16 @@
         "colorMode": "value",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 22,
@@ -1827,13 +1848,18 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
+        "graphMode": "area",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 8,
@@ -1881,14 +1907,19 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "none",
+        "colorMode": "value",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 15,
@@ -1952,11 +1983,16 @@
         "colorMode": "value",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 3,
@@ -1967,7 +2003,7 @@
         "x": 0,
         "y": 21,
         "w": 24,
-        "h": 9
+        "h": 7
       },
       "datasource": {
         "type": "influxdb",
@@ -1994,13 +2030,15 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 12,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 15000,
             "axisWidth": 80,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
           }
         },
         "overrides": []
@@ -2016,7 +2054,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 16,
@@ -2027,7 +2066,7 @@
         "x": 0,
         "y": 30,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "datasource": {
         "type": "influxdb",
@@ -2056,13 +2095,15 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 12,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 1200000,
             "axisWidth": 80,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
           }
         },
         "overrides": []
@@ -2078,7 +2119,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 17,
@@ -2089,7 +2131,7 @@
         "x": 12,
         "y": 30,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "datasource": {
         "type": "influxdb",
@@ -2131,8 +2173,8 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 15000,
@@ -2141,7 +2183,10 @@
               "mode": "dashed"
             },
             "axisSoftMin": 0,
-            "axisSoftMax": 20
+            "axisSoftMax": 20,
+            "axisGridShow": true,
+            "axisBorderShow": false,
+            "gradientMode": "opacity"
           }
         },
         "overrides": []
@@ -2157,7 +2202,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 5,
@@ -2168,7 +2214,7 @@
         "x": 0,
         "y": 38,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "datasource": {
         "type": "influxdb",
@@ -2195,13 +2241,15 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 12,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 15000,
             "axisWidth": 80,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
           },
           "decimals": 1
         },
@@ -2218,7 +2266,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 6,
@@ -2229,7 +2278,7 @@
         "x": 12,
         "y": 38,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "datasource": {
         "type": "influxdb",
@@ -2256,13 +2305,15 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 12,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 15000,
             "axisWidth": 80,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
           },
           "decimals": 1
         },
@@ -2279,7 +2330,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 7,
@@ -2290,7 +2342,7 @@
         "x": 0,
         "y": 46,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "datasource": {
         "type": "influxdb",
@@ -2317,13 +2369,15 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 12,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 15000,
             "axisWidth": 80,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
           },
           "decimals": 1
         },
@@ -2340,7 +2394,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 18,
@@ -2351,7 +2406,7 @@
         "x": 12,
         "y": 46,
         "w": 12,
-        "h": 8
+        "h": 6
       },
       "datasource": {
         "type": "influxdb",
@@ -2404,7 +2459,9 @@
               "mode": "dashed"
             },
             "barAlignment": 1,
-            "barWidthFactor": 0.9
+            "barWidthFactor": 0.9,
+            "axisGridShow": true,
+            "axisBorderShow": false
           }
         },
         "overrides": []
@@ -2420,7 +2477,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 9,
@@ -2431,7 +2489,7 @@
         "x": 0,
         "y": 54,
         "w": 24,
-        "h": 9
+        "h": 7
       },
       "datasource": {
         "type": "influxdb",
@@ -2480,7 +2538,9 @@
             "stacking": {
               "mode": "normal",
               "group": "A"
-            }
+            },
+            "axisGridShow": true,
+            "axisBorderShow": false
           }
         },
         "overrides": [
@@ -2504,17 +2564,20 @@
       "options": {
         "legend": {
           "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom",
+          "displayMode": "table",
+          "placement": "right",
           "calcs": [
-            "sum"
+            "lastNotNull",
+            "min",
+            "max"
           ]
         },
         "tooltip": {
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 10,
@@ -2593,7 +2656,9 @@
             "fillOpacity": 80,
             "lineWidth": 0,
             "spanNulls": false,
-            "insertNulls": 15000
+            "insertNulls": 15000,
+            "axisGridShow": true,
+            "axisBorderShow": false
           },
           "displayName": "node-01"
         },
@@ -2613,7 +2678,8 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 23,
@@ -2637,7 +2703,7 @@
         "x": 0,
         "y": 69,
         "w": 24,
-        "h": 9
+        "h": 7
       },
       "datasource": {
         "type": "influxdb",
@@ -2685,12 +2751,15 @@
           "custom": {
             "axisSoftMin": 0,
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 2000,
-            "axisWidth": 80
+            "axisWidth": 80,
+            "axisGridShow": true,
+            "axisBorderShow": false,
+            "gradientMode": "opacity"
           }
         },
         "overrides": [
@@ -2758,15 +2827,20 @@
       "options": {
         "legend": {
           "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 19,
@@ -2777,7 +2851,7 @@
         "x": 0,
         "y": 78,
         "w": 16,
-        "h": 9
+        "h": 7
       },
       "datasource": {
         "type": "influxdb",
@@ -2835,12 +2909,15 @@
           "decimals": 2,
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 2000,
-            "axisWidth": 80
+            "axisWidth": 80,
+            "axisGridShow": true,
+            "axisBorderShow": false,
+            "gradientMode": "opacity"
           }
         },
         "overrides": [
@@ -2913,15 +2990,20 @@
       "options": {
         "legend": {
           "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
     },
     {
       "id": 20,
@@ -2995,11 +3077,16 @@
         "colorMode": "value",
         "graphMode": "area",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     }
   ]
 }
