@@ -32,6 +32,9 @@ class MqttLink {
   // True while a reading waits for its PUBACK.
   bool busy() const;
 
+  // True once after the broker's PUBACK for the reading in flight; the caller then marks it sent.
+  bool takeAcked();
+
   // Queues body on heimdall/v1/node/node-01/reading at QoS 1 and takes the in-flight slot.
   // Returns the message id, or -1 when esp-mqtt refused it. Returns at once.
   int publish(const char* body, uint32_t nowMs);
@@ -45,6 +48,7 @@ class MqttLink {
   bool enabled_ = false;  // false when the CA or host is missing
   bool started_ = false;  // true once esp_mqtt_client_start has run
   bool connectedPrinted_ = false;
+  bool acked_ = false;  // set by poll() on a PUBACK, cleared by takeAcked()
   InFlight inFlight_;
 };
 

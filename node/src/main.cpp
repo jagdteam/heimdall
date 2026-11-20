@@ -4,6 +4,8 @@
 // show REF OK while the server's signed acks say ok, and sound the tamper alarm.
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <arm_sequence.h>
 #include <button_tracker.h>
 
@@ -17,6 +19,7 @@
 #include "pressure_sensor.h"
 #include "reading_range.h"
 #include "reading_report.h"
+#include "reading_sender.h"
 #include "reading_signer.h"
 #include "ref_status.h"
 #include "serial_banner.h"
@@ -25,6 +28,7 @@
 
 static const uint32_t kSerialBaud = 115200;
 static const uint32_t kReadingIntervalMs = 5000;  // one reading every 5 s
+static const uint32_t kWatchdogS = 15;  // a loop pass that takes longer than this reboots the board
 
 static PressureSensor pressureSensor(Wire);
 static TiltSensor tiltSensor(Wire);
@@ -38,6 +42,7 @@ static NetLink netLink;
 static MqttLink mqttLink;
 static ReadingReport readingReport;
 static ReadingSigner readingSigner;
+static ReadingSender readingSender;
 static bool bootCounterFailed = false;  // true when the flash boot counter could not be updated
 static TamperAlarm tamperAlarm;
 static ArmEvents armEvents(sequence, armState, tiltSensor);
@@ -49,12 +54,70 @@ static bool readingDue = true;  // set to show a reading at once, such as after 
 static uint32_t lastSampleMs = 0;
 
 // Stops the node for good, repeating the error every 5 s so a late serial monitor still sees it.
+// The halt keeps feeding the watchdog, so a halted node stays halted and does not reboot every
+// 15 s. Today it is only reached from setup(), before the loop task joins the watchdog, so the
+// feed is then a harmless no-op; it makes sure a halt added later cannot boot-loop.
 static void haltWithError(const char* message) {
   while (true) {
+    esp_task_wdt_reset();
     Serial.printf("ERROR: %s\n", message);
     delay(kReadingIntervalMs);
   }
 }
+
+// Returns the name of why the chip last reset, such as "power_on" or "task_wdt".
+static const char* resetReasonName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power_on";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "int_wdt";
+    case ESP_RST_TASK_WDT: return "task_wdt";
+    case ESP_RST_WDT: return "other_wdt";
+    case ESP_RST_DEEPSLEEP: return "deep_sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+  }
+}
+
+// Puts the Arduino loop task under the task watchdog. The core already starts the watchdog (5 s,
+// reboot on a miss) for the idle task; this sets the timeout to kWatchdogS and adds the loop task
+// through the core's own enableLoopWDT(), which is off by default, so the task is added once.
+// The core's loop wrapper and loop() each reset the watchdog once per pass.
+static void startWatchdog() {
+  if (esp_task_wdt_init(kWatchdogS, true) != ESP_OK) {  // true: reboot when it is not fed in time
+    Serial.println("WARNING: could not set the task watchdog timeout");
+  }
+  enableLoopWDT();
+}
+
+#ifdef HEIMDALL_HANG_TEST
+// Test builds only: typing HANG and Enter makes the loop spin forever without feeding the
+// watchdog, so the bench can see the board reboot after kWatchdogS.
+static void checkHangCommand() {
+  static char line[8];
+  static uint8_t length = 0;
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      line[length < sizeof(line) ? length : 0] = '\0';
+      if (strcmp(line, "HANG") == 0) {
+        Serial.println("HANG: spinning, the watchdog should reboot the board");
+        while (true) {
+          delay(100);  // never feeds the watchdog
+        }
+      }
+      length = 0;
+    } else if (length < sizeof(line) - 1) {
+      line[length++] = c;
+    } else {
+      length = sizeof(line);  // too long to be HANG; wait for the end of the line
+    }
+  }
+}
+#endif
 
 // Prints one line with every reading, in a key=value form that is easy to read and to parse.
 // tiltDegrees is NAN while not armed, which prints as null.
@@ -112,42 +175,28 @@ static PressureReading rangeChecked(const PressureReading& raw) {
   return pressure;
 }
 
-// Signs and publishes one body that ReadingReport packed. When it cannot go out (boot counter
-// failed, broker down, last one waiting for its PUBACK, chip did not sign), prints why: its seq
-// stays used, so the server sees a gap (docs/data-schema.md). Sensor skips are printed by
-// ReadingReport as ERROR lines (decision 0017); replaying from flash is step 6.
-static void sendReading(const char* body, uint32_t now) {
+// Signs one body that ReadingReport packed and puts it in the flash queue; the sender publishes it
+// from there, oldest first (loop() calls readingSender.update). When it cannot be queued (boot
+// counter failed, chip did not sign), prints why: its seq stays used, so the server sees a gap
+// (docs/data-schema.md). Sensor skips are printed by ReadingReport as ERROR lines (decision 0017).
+static void sendReading(const char* body) {
   uint32_t seq = readingReport.lastSeq();
   if (bootCounterFailed) {
     // Every reading would carry boot 0, which the server drops as a replay, so a flash fault
     // would look like an attack. Say what it is instead.
-    Serial.printf("ERROR: reading seq=%lu not sent: the boot counter in flash failed\n",
+    Serial.printf("ERROR: reading seq=%lu not queued: the boot counter in flash failed\n",
                   (unsigned long)seq);
     return;
   }
-  if (!mqttLink.connected()) {
-    Serial.printf("WARNING: reading seq=%lu not sent: broker not connected\n", (unsigned long)seq);
-    return;
-  }
-  if (mqttLink.busy()) {
-    Serial.printf("WARNING: reading seq=%lu not sent: previous reading still waits for its PUBACK\n",
-                  (unsigned long)seq);
-    return;
-  }
-  const char* message = readingSigner.sign(body, seq);  // never sent unsigned
+  uint8_t signature[64];
+  bool signed_ = readingSigner.sign(body, seq, signature);  // never queued unsigned
   tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
-  if (message == nullptr) return;  // the signer printed why
-  int id = mqttLink.publish(message, now);
-  if (id < 0) {
-    Serial.printf("WARNING: reading seq=%lu not sent: MQTT client refused it\n", (unsigned long)seq);
-    return;
-  }
-  Serial.printf("SENT: seq=%lu msg=%d sign_ms=%lu\n", (unsigned long)seq, id,
-                (unsigned long)readingSigner.lastSignMs());
+  if (!signed_) return;  // the signer printed why
+  readingSender.queue(body, bootCount, seq, signature);
 }
 
 // Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
-// Once the clock is set, numbers it, packs it and publishes it.
+// Once the clock is set, numbers it, packs it, signs it and queues it.
 static void showReadingIfDue(uint32_t now) {
   if (!readingDue && lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
     return;
@@ -170,7 +219,7 @@ static void showReadingIfDue(uint32_t now) {
                                             raw.temperatureC, tiltDegrees,
                                             sequence.record().armed, sequence.record().tamper);
     if (body != nullptr) {
-      sendReading(body, now);
+      sendReading(body);
     }
   } else if (isnan(pressure.pressureHpa) || isnan(pressure.temperatureC)) {
     Serial.println(
@@ -186,6 +235,7 @@ void setup() {
   Serial.begin(kSerialBaud);
   delay(300);  // let the serial monitor attach so the banner is not cut off
   SerialBanner(Serial).play();
+  Serial.printf("BOOT: reset reason %s\n", resetReasonName());
 
   oledReady = oled.begin();
   if (!oledReady) {
@@ -217,14 +267,20 @@ void setup() {
   bootCount = boot;
   netLink.begin();
   mqttLink.begin();
+  readingSender.begin();
   readingSigner.begin();  // shares the I2C bus with the sensors, so after Wire.begin
   tiltSensor.discardSample();  // the first MPU-6050 read after a chip command is wrong (tilt_sensor.h)
   Serial.println("heimdall node: sensors ready");
+  startWatchdog();  // last, so the slow one-time steps above are not timed
 }
 
 // Polls the button, feeds the arming sequence one accelerometer sample every 20 ms, follows the
 // server's acks and the tamper alarm, and shows a reading when due, all without blocking.
 void loop() {
+  esp_task_wdt_reset();  // the loop is alive; 15 s without this reboots the board
+#ifdef HEIMDALL_HANG_TEST
+  checkHangCommand();
+#endif
   uint32_t now = millis();
   bool pressed = digitalRead(PIN_ARM_BUTTON) == LOW;  // pull-up: LOW means pressed
   netLink.poll();
@@ -241,5 +297,6 @@ void loop() {
   }
   tamperAlarm.update(sequence.record().tamper, now);
   showReadingIfDue(now);
+  readingSender.update(mqttLink, now);
   delay(5);  // lets the CPU idle between polls, lowering the ESP32's current draw for the battery budget
 }
