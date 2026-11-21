@@ -167,3 +167,11 @@ def test_hovers_shorter_than_the_minimum_are_left_out_and_the_report_says_so(fli
 def test_a_missing_video_exits_1(flight, tmp_path):
     """A recording that is not there exits 1."""
     assert main([str(flight[0]), str(tmp_path / "gone.mp4"), "--out", str(tmp_path)]) == 1
+
+
+def test_the_camera_line_sets_the_anchored_scale_beside_the_start_to_end_one(run):
+    """The scale reads 'scale x<anchored> (start to end frame x<direct>)', or n/a
+    for the direct one when the hover slid too far to match its two frames."""
+    text = (run[1] / "report.md").read_text(encoding="utf-8")
+    camera = next(line for line in text.splitlines() if "camera: raw slide" in line)
+    assert re.search(r"scale x[.\d]+ \(start to end frame (x[.\d]+|n/a)\)", camera)
