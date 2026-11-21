@@ -79,6 +79,34 @@ hover 22:55:55.517 UTC, 3.4 s: picture slid dx -25.0 px, dy -37.9 px; yaw -1.0 d
 
 It runs at about 21 frames a second on a laptop (8 min for the 5 minute flight), slower than the Tello's 30, so the live tracker (step C3) needs it faster.
 
+## Flight report
+
+The flight report (HMDL-78, drift-check) lays one hover's tilt, speed, acceleration and front-camera drift side by side, so the camera's numbers can be checked against a tape measure. It also measures the picture's scale, so a drift toward or away from the wall shows. Charts need the optional `report` extra (matplotlib); without it everything else is still written and one line says so.
+
+```
+.venv/bin/pip install -e ".[report]"
+.venv/bin/python -m heimdall_drone.drift.report flight.jsonl flight.mp4 --out report-dir \
+    --wall-cm 200 [--live live.csv] [--min-hover 10]
+```
+
+`--wall-cm` is the tape-measured distance to a flat wall in front of the drone. `--live` is the live tracker's recorded CSV (columns seq, ts, sent, dx, dy, ok). `--min-hover` drops hovers shorter than that many seconds (default 10).
+
+A hover runs from one Mark press to the next (marks 1 and 2, then 3 and 4). A log with no marks uses the stretches flown with the sticks at zero, as the drift tracker does; an odd number of marks is flagged and falls back to that. A hover with any stick off center inside it is flagged.
+
+The top of the report holds the data checks: state packets a second, gaps over 250 ms, video frames and frames not followed, the first frame against video-start, marks found, and rc frames a second. Then one block per hover:
+
+| Line | What it shows |
+|---|---|
+| height, turn | tof mean and h from start to end; yaw from start to end |
+| tilt | the distinct pitch and roll values and the share of packets off zero (whole degrees only) |
+| speed | the share of packets with vgx or vgy off zero, and the largest (almost always 0 on this drone) |
+| accel | agx and agy mean and spread in milli-g after the ground bias (the mean before takeoff), and the double integral in metres (bias and noise, not position) |
+| camera | raw slide dx, dy in px; drift dx with the turn removed; px per second; scale (above 1: the picture grew, the drone moved toward the scene) |
+| camera cm | with `--wall-cm D`: sideways and up/down as px x D x tan(1/px per degree); forward/back as D x (1 - 1/scale), positive toward the wall |
+| live tracker | with `--live`: the live slide summed over the hover and its difference to the camera slide, in % |
+
+Files in `--out`: `report.md` (the printed text), `hover-N.csv` (one row per state packet with the camera's slide and scale building up), and `hover-N.png` (four panels on one time axis, marks as vertical lines). Lens distortion is not corrected, so centimeters are good to about 10% in the middle of the picture.
+
 ## Live tracker
 
 The live tracker (drift-hold plan, step C3) reads the video from Gjallarhorn's relay and sends each frame's picture shift to Gjallarhorn as a signed UDP datagram. It only sends measurements, never drone commands.
@@ -128,6 +156,7 @@ So the tracker does not always keep every message under 100 ms. Gjallarhorn's 0.
 ## Tests
 
 ```
+.venv/bin/pip install -e ".[dev,report]"
 .venv/bin/pytest
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
