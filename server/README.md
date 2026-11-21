@@ -33,7 +33,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node; until then, see Try it without the node |
 | `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
-The server also needs the InfluxDB keys, refused the same way. The `reset-node` command below needs only these:
+The server also needs the InfluxDB keys, refused the same way. The `reset-node` and `gap-report` commands below need only these:
 
 | Key | Value |
 |---|---|
@@ -179,6 +179,35 @@ Erasing the node's flash starts its boot counter over at 1, and the server would
    Why the node stays off and you wait: the server counts any reading stamped after the reset as new, and it accepts readings stamped up to 60 s ahead of its own clock. A reading from before the erase stamped after the reset would count as the newest, and every reading after the erase, with its boot counter back at 1, would then drop as a replay until the next reset.
 3. Erase and flash the node now if you have not yet. Start the server again, then plug the node in.
 
+## Gap report after the reliability run
+
+The 72 h run is graded on uptime, readings expected against received, and every gap with its cause. After the run, with InfluxDB up (it needs only the InfluxDB keys), from this folder, with the run's start and end as ISO 8601 UTC times:
+
+```
+.venv/bin/python -m heimdall_server gap-report --start 2026-11-20T18:00:00Z --end 2026-11-23T18:00:00Z --csv gaps.csv
+```
+
+`--node` picks the node (default `node-01`); `--start` and `--end` are required, and `--end` is not part of the range. It reads the node's `node_reading`, `node_state`, `node_reject`, and `node_reset` points and prints:
+
+- the readings expected (one per 5 s of the range) against received, as counts and a percentage;
+- the uptime, the share of the range not inside a gap longer than 15 s;
+- every gap longer than 15 s between neighbouring readings, including the one from `--start` to the first reading and from the last reading to `--end`, and also every `seq` jump or boot change between neighbouring readings however short the time between them (a single missed reading, a quick reboot), each with its start, end, length, and labels. The short ones do not count against the uptime; a line says how many there are;
+- the `node_reject` totals by reason over the range.
+
+`--csv PATH` also writes one row per gap: start, end, seconds, labels, details. A gap can have several labels:
+
+| Label | Meaning |
+|---|---|
+| `reboot` | The boot number after the gap is higher than before it (shown as before -> after). Listed even when under 15 s |
+| `server-down` | No `node_state` point for more than 15 s inside the gap. The server writes one every 5 s while it runs, so the server itself was not running |
+| `node-offline` | The server was up for more than 15 s of the gap (its `node_state` points kept arriving) but no readings came: the node or its link was down |
+| `rejects` | `node_reject` points inside the gap, with a count per reason |
+| `reset` | A `node_reset` point inside the gap, with its reason |
+| `seq-jump` | The same boot on both sides, but `seq` jumped by more than 1; shows how many readings were missed by `seq`. Listed even when under 15 s |
+| `unknown` | None of the above was found. It is also given when the range has no `node_state` point at all, since then the server's state cannot be judged |
+
+A gap is not listed twice: a long gap that holds a seq jump or reboot is one entry with that label. A gap with no readings on one side, such as at the start or end of the range, gets no `reboot` or `seq-jump`. Readings are ordered by their time. If InfluxDB cannot be reached, the command prints the error and exits 1; a missing option or a bad time exits 2.
+
 ## Test and lint
 
 ```
@@ -187,4 +216,4 @@ Erasing the node's flash starts its boot counter over at 1, and the server would
 .venv/bin/ruff format --check .
 ```
 
-`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test; `tests/stand_in_node.py` uses it to send readings by hand (Try it without the node).
+`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, `tests/test_gaps_influxdb.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test; `tests/stand_in_node.py` uses it to send readings by hand (Try it without the node).
