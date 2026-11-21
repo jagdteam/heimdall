@@ -161,7 +161,9 @@ def reading_evidence(before: Sample | None, after: Sample | None) -> list[Eviden
     if after.boot > before.boot:
         return [Evidence("reboot", f"boot {before.boot} -> {after.boot}")]
     if after.boot == before.boot and after.seq - before.seq > 1:
-        return [Evidence("seq-jump", f"{after.seq - before.seq - 1} readings missed by seq")]
+        missed = after.seq - before.seq - 1
+        noun = "reading" if missed == 1 else "readings"
+        return [Evidence("seq-jump", f"{missed} {noun} missed by seq")]
     return []
 
 

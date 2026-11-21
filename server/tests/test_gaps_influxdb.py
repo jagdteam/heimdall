@@ -85,7 +85,7 @@ def test_a_single_missed_reading_read_from_influxdb(store, influxdb, node_id):
     write_points(influxdb, states_at(node_id, [start + at - START for at in beats(0, 115)]))
     [gap] = influx_report(influxdb, node_id, 120, start).gaps
     assert labels(gap) == ["seq-jump"]
-    assert gap.evidence[0].detail == "1 readings missed by seq"
+    assert gap.evidence[0].detail == "1 reading missed by seq"
 
 
 def test_a_server_outage_read_from_influxdb(store, influxdb, node_id):

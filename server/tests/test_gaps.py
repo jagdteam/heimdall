@@ -77,7 +77,7 @@ def test_a_single_missed_reading_is_listed_as_a_seq_jump_though_under_15_s():
     [gap] = result.gaps
     assert (gap.start_ms, gap.end_ms) == (START + 20 * S, START + 30 * S)
     assert labels(gap) == ["seq-jump"]
-    assert gap.evidence[0].detail == "1 readings missed by seq"
+    assert gap.evidence[0].detail == "1 reading missed by seq"
     assert (result.expected, result.received) == (24, 23)
     assert result.uptime_percent == 100.0
 
@@ -219,7 +219,7 @@ def test_the_text_counts_gaps_over_15_s_and_names_the_short_ones_separately():
     assert "uptime: 100.00 % (0 gaps over 15 s, 0 s in all)" in text
     assert "also listed: 1 seq jumps or reboots with 15 s or less between readings" in text
     assert "gap 1: 2027-01-15T08:00:20.000Z to 2027-01-15T08:00:30.000Z, 10 s" in text
-    assert "  seq-jump: 1 readings missed by seq" in text
+    assert "  seq-jump: 1 reading missed by seq" in text
 
 
 def test_the_csv_has_one_row_per_gap(tmp_path):
