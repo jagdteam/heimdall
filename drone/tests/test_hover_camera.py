@@ -49,13 +49,15 @@ def test_the_px_per_degree_is_read_from_the_turns_the_flight_made():
 
 
 def test_the_slide_and_scale_build_up_from_zero_at_the_window_start():
-    """Frames 0.125 s apart each sliding 2 px right, 1 px up, scale x1.01: at
-    the window's end the slide is the sum and the scale the product."""
-    times = np.arange(17) * 0.125
+    """Frames 0.125 s apart (33 of them) each sliding 2 px right, 1 px up, every
+    15-frame step x1.01: the slide grows each frame, the scale at each full
+    step (1.875 s and 3.75 s in) and stays flat after the last one."""
+    times = np.arange(33) * 0.125
     series = ShiftSeries(
-        times, np.full(17, 2.0), np.full(17, -1.0), np.zeros(17), np.full(17, 1.01)
+        times, np.full(33, 2.0), np.full(33, -1.0), np.zeros(33), np.full(33, 1.01)
     )
-    dx, dy, scale = cumulative(series, 0.0, 1.0, np.array([0.0, 0.5, 1.0]))
-    assert dx == pytest.approx([0.0, 8.0, 16.0])
-    assert dy == pytest.approx([0.0, -4.0, -8.0])
-    assert scale == pytest.approx([1.0, 1.01**4, 1.01**8])
+    at = np.array([0.0, 1.875, 3.75, 4.0])
+    dx, dy, scale = cumulative(series, 0.0, 4.0, at)
+    assert dx == pytest.approx([0.0, 30.0, 60.0, 64.0])
+    assert dy == pytest.approx([0.0, -15.0, -30.0, -32.0])
+    assert scale == pytest.approx([1.0, 1.01, 1.01**2, 1.01**2])
