@@ -88,6 +88,7 @@ describe("viewModel canReset and mayBeAirborne (part 1)", () => {
     motorsDown: false,
     videoOn: false,
     relayPort: 11112,
+    recording: false,
     ...o,
   });
 
@@ -130,6 +131,7 @@ describe("viewModel canReset and mayBeAirborne (part 2)", () => {
     motorsDown: false,
     videoOn: false,
     relayPort: 11112,
+    recording: false,
     ...o,
   });
 
@@ -171,6 +173,7 @@ describe("viewModel canReset and mayBeAirborne (part 3)", () => {
     motorsDown: false,
     videoOn: false,
     relayPort: 11112,
+    recording: false,
     ...o,
   });
 

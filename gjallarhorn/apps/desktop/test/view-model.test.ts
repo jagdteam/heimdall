@@ -26,6 +26,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   motorsDown: false,
   videoOn: false,
   relayPort: 11112,
+  recording: false,
   ...o,
 });
 
@@ -254,5 +255,12 @@ describe("pendingText", () => {
     expect(viewModel(snap({ ...base, motorsDown: true })).showConfirmGround).toBe(true);
     expect(viewModel(snap({ ...base, motorsDown: true, mayBeAirborne: false })).showConfirmGround).toBe(false);
     expect(viewModel(snap({ ...base, link: "lost", phase: "lost" })).showConfirmGround).toBe(true);
+  });
+});
+
+describe("viewModel Mark", () => {
+  it("enables Mark only while a flight is being recorded", () => {
+    expect(viewModel(snap()).markEnabled).toBe(false);
+    expect(viewModel(snap({ recording: true })).markEnabled).toBe(true);
   });
 });

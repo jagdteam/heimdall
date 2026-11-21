@@ -29,6 +29,8 @@ export function details(e: FlightEvent): string {
       return e.message;
     case "log":
       return e.text;
+    case "mark":
+      return `Mark ${e.n}`;
     case "video-start":
       return `relay to port ${e.relayPort}${e.file ? `, recording ${e.file}` : ", not recording"}`;
     case "video-first-frame":
@@ -48,6 +50,7 @@ export function buildMarkers(events: FlightEvent[]): Marker[] {
   for (const e of events) {
     const x = e.ms / 1000;
     if (e.type === "ui") markers.push({ x, label: `ui ${e.action}`, kind: "ui" });
+    else if (e.type === "mark") markers.push({ x, label: `Mark ${e.n}`, kind: "ui" });
     else if (e.type === "send" && (e.text === "takeoff" || e.text === "land" || e.text === "emergency"))
       markers.push({ x, label: `send ${e.text}`, kind: "cmd" });
     else if (e.type === "result" && !e.ok) markers.push({ x, label: `failed ${e.command}`, kind: "fail" });
@@ -104,6 +107,7 @@ export function buildSummary(events: FlightEvent[], endMs: number): string {
   const wifis = events.filter((e): e is Ev<"wifi"> => e.type === "wifi");
   const alerts = events.filter((e): e is Extract<FlightEvent, { type: "hint" | "alert" }> => e.type === "alert" && e.text !== null);
   const lostPeriods = lostPeriodsOf(events, endMs);
+  const marks = events.filter((e): e is Ev<"mark"> => e.type === "mark");
   return `<dl class="sum">
 <dt>Started</dt><dd>${esc(session?.t ?? events[0]?.t ?? "unknown")}</dd>
 <dt>Duration</dt><dd>${esc((endMs / 1000).toFixed(1))} s</dd>
@@ -119,6 +123,7 @@ export function buildSummary(events: FlightEvent[], endMs: number): string {
     ),
   )}</dd>
 <dt>Wi-Fi changes</dt><dd>${list(wifis.map((w) => `${esc(secs(w.ms))}: ${esc(details(w))}`))}</dd>
+<dt>Marks</dt><dd>${list(marks.map((m) => `Mark ${esc(m.n)} at ${esc(secs(m.ms))}`))}</dd>
 <dt>Alerts</dt><dd>${list(alerts.map((a) => `${esc(secs(a.ms))}: ${esc(a.text)}`))}</dd>
 </dl>`;
 }

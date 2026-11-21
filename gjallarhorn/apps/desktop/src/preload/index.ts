@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   setMode: (mode: "pretend" | "real") => ipcRenderer.invoke("gj:setMode", mode),
   probe: () => ipcRenderer.invoke("gj:probe"),
   video: (on: boolean) => ipcRenderer.invoke("gj:video", on),
+  mark: () => ipcRenderer.invoke("gj:mark"),
   disconnect: () => ipcRenderer.invoke("gj:disconnect"),
   reset: () => ipcRenderer.invoke("gj:reset"),
   confirmOnGround: () => ipcRenderer.invoke("gj:confirmOnGround"),

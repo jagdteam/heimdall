@@ -1,5 +1,5 @@
 import type { CommandResult, Sticks } from "@gjallarhorn/tello-core";
-import type { ActionResult, DroneMode, ProbeResult, Snapshot } from "../main/controller";
+import type { ActionResult, DroneMode, MarkResult, ProbeResult, Snapshot } from "../main/controller";
 import type { UiAction, UiSource } from "../main/flight-types";
 import type { JoinResult, ScanResult } from "../main/wifi-types";
 
@@ -13,6 +13,7 @@ export interface GjallarhornApi {
   setMode(mode: DroneMode): Promise<ActionResult>;
   probe(): Promise<ProbeResult>;
   video(on: boolean): Promise<ActionResult>;
+  mark(): Promise<MarkResult>;
   disconnect(): Promise<ActionResult>;
   reset(): Promise<ActionResult>;
   confirmOnGround(): Promise<ActionResult>;

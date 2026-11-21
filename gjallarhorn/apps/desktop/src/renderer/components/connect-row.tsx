@@ -1,6 +1,7 @@
 import type { Snapshot } from "../../main/controller";
 import type { ProbeState } from "../hooks/use-panel-state";
 import type { HoldButton } from "../hooks/use-hold-buttons";
+import type { MarkControl } from "../hooks/use-mark";
 import { report, ui } from "../ipc";
 import type { ViewModel } from "../view-model";
 import { SmallHoldButton } from "./hold-buttons";
@@ -53,10 +54,32 @@ function VideoButton({ snap }: { snap: Snapshot }) {
   );
 }
 
+/** Writes a numbered mark to the flight log (for the drift check) and shows "Mark n" for 1 s. Never sends anything to the drone. */
+function MarkButton({ vm, mark }: { vm: ViewModel; mark: MarkControl }) {
+  return (
+    <>
+      <button
+        className="small"
+        disabled={!vm.markEnabled}
+        title="Write a numbered mark to the flight log. Keyboard M, controller Y."
+        onClick={() => mark.markNow("button")}
+      >
+        Mark
+      </button>
+      {mark.toast && (
+        <span className="mark-toast" role="status">
+          {mark.toast}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Connect, Disconnect, Reset, "Drone is on the ground" and Probe: the buttons about the link rather than flying. */
 export function ConnectRow(props: {
   snap: Snapshot;
   vm: ViewModel;
+  mark: MarkControl;
   reset: HoldButton;
   ground: HoldButton;
   probe: ProbeState;
@@ -87,6 +110,7 @@ export function ConnectRow(props: {
         Probe drone
       </button>
       <VideoButton snap={snap} />
+      <MarkButton vm={vm} mark={props.mark} />
     </div>
   );
 }
