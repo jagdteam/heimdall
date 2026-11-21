@@ -140,11 +140,12 @@ def test_the_shift_across_skipped_frames_is_the_sum_across_the_gap():
 
 
 def sent_messages(count: int) -> list[bytes]:
-    """Datagrams for a slid scene whose first and one blank frame are ok false."""
+    """Datagrams for a slid scene with a blank third frame (it and the next read ok false)."""
     scene = texture(WIDTH, HEIGHT)
     tracker = LiveTracker(KEY, clock=lambda: START_S + 0.02)
     pictures = [moved(scene, 6.0 * i, 4.0 * i) for i in range(count)]
-    pictures[2] = np.full((HEIGHT, WIDTH), 128, np.uint8)
+    if count > 2:
+        pictures[2] = np.full((HEIGHT, WIDTH), 128, np.uint8)
     return [tracker.datagram_for(frame_of(i, p, START_S + i / 30)) for i, p in enumerate(pictures)]
 
 
@@ -166,7 +167,7 @@ def test_the_record_has_a_header_and_one_row_per_message_matching_its_body(tmp_p
         assert (float(dx), float(dy)) == (body["dx"], body["dy"])
         assert ok == ("true" if body["ok"] else "false")
     assert [line.split(",")[0] for line in lines[1:]] == ["0", "1", "2", "3"]
-    assert [line.split(",")[5] for line in lines[1:]] == ["false", "true", "false", "true"]
+    assert [line.split(",")[5] for line in lines[1:]] == ["false", "true", "false", "false"]
 
 
 def test_a_row_can_be_read_before_the_file_is_closed(tmp_path):
