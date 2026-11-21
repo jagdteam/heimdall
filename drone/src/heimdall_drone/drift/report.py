@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from heimdall_drone.drift.camera_turn import CameraTurn
+from heimdall_drone.drift.direct_scale import direct_scales
 from heimdall_drone.drift.flight_log import FlightLog, FlightLogError, Stretch, line_seconds
 from heimdall_drone.drift.hover_camera import px_per_degree
 from heimdall_drone.drift.hover_stats import GroundBias, StatePackets, ground_bias
@@ -44,6 +45,7 @@ class Flight:
         self.px_per_deg = px_per_degree(series)
         self.bias = self._bias()
         self.charts_skipped = False
+        self.direct_scales: list[float] = []  # One per hover, set by build_report.
 
     def _bias(self) -> GroundBias:
         """The ground bias, from before takeoff when the log has a takeoff."""
@@ -76,7 +78,8 @@ def hover_report(number: int, window: Stretch, ctx: Flight, args: argparse.Names
     shift = ctx.series.between(window.start_s, window.end_s)
     lines = hover_header(number, window, rc_nonzero_inside(ctx.flight, window))
     lines += state_lines(hover, ctx.bias)
-    lines += camera_lines(shift, CameraTurn(), args.wall_cm, ctx.px_per_deg)
+    direct = ctx.direct_scales[number - 1]
+    lines += camera_lines(shift, CameraTurn(), args.wall_cm, ctx.px_per_deg, direct)
     if ctx.live is not None:
         lines.append(live_line(ctx.live, window, shift))
     table = build_table(ctx.packets, ctx.series, window, ctx.marks_s)
@@ -94,6 +97,7 @@ def build_report(ctx: Flight, windows: HoverWindows, args: argparse.Namespace) -
     lines.append(f"hover windows from {windows.source}, {args.min_hover:g} s or longer")
     if windows.note:
         lines.append(f"  NOTE: {windows.note}")
+    ctx.direct_scales = direct_scales(ctx.series, args.video, windows.stretches)
     for number, window in enumerate(windows.stretches, start=1):
         lines += hover_report(number, window, ctx, args)
     if not windows.stretches:

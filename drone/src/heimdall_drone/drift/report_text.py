@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import numpy as np
 
 from heimdall_drone.drift.camera_turn import CameraTurn
+from heimdall_drone.drift.direct_scale import disagreement_note
 from heimdall_drone.drift.flight_log import FlightLog, Stretch, line_seconds
 from heimdall_drone.drift.hover_camera import forward_cm, sideways_cm
 from heimdall_drone.drift.hover_stats import (
@@ -98,9 +99,15 @@ def state_lines(hover: StatePackets, bias: GroundBias) -> list[str]:
 
 
 def camera_lines(
-    shift: Shift, turn: CameraTurn, wall_cm: float | None, px_per_deg: float
+    shift: Shift,
+    turn: CameraTurn,
+    wall_cm: float | None,
+    px_per_deg: float,
+    direct_scale: float = float("nan"),
 ) -> list[str]:
-    """The camera's slide and scale over a hover, and cm if the wall is known."""
+    """The camera's slide and scale over a hover, and cm if the wall is known.
+    The scale is the product of 0.5 s steps, set beside direct_scale, measured
+    between the hover's first and last frame (NaN when it could not be)."""
     length = shift.end_s - shift.start_s
     drift = shift.drift_dx(turn)
     unread = f", {shift.unread} of {shift.frames} frames not followed" if shift.unread else ""
@@ -108,7 +115,8 @@ def camera_lines(
         f"  camera: raw slide dx {shift.dx:+.1f} px, dy {shift.dy:+.1f} px; "
         f"drift dx {drift:+.1f} px after turn removal; "
         f"{math.hypot(drift, shift.dy) / length:.1f} px per second; "
-        f"scale x{shift.scale:.3f}{unread}"
+        f"scale x{shift.scale:.3f} (start to end frame {_direct(direct_scale)})"
+        f"{disagreement_note(shift.scale, direct_scale)}{unread}"
     ]
     if wall_cm is not None:
         lines.append(
@@ -119,6 +127,11 @@ def camera_lines(
             "(positive = toward the wall)"
         )
     return lines
+
+
+def _direct(scale: float) -> str:
+    """The direct scale as x1.234, or n/a when it could not be measured."""
+    return "n/a" if math.isnan(scale) else f"x{scale:.3f}"
 
 
 def live_line(rows: list[LiveRow], window: Stretch, shift: Shift) -> str:
