@@ -93,7 +93,7 @@ The flight report (HMDL-78, drift-check) lays one hover's tilt, speed, accelerat
 
 A hover runs from one Mark press to the next (marks 1 and 2, then 3 and 4). A log with no marks uses the stretches flown with the sticks at zero, as the drift tracker does; an odd number of marks is flagged and falls back to that. A hover with any stick off center inside it is flagged.
 
-The top of the report holds the data checks: state packets a second, gaps over 250 ms, video frames and frames not followed, the first frame against video-start, marks found, and rc frames a second. Then one block per hover:
+The top of the report holds the data checks: state packets a second, gaps over 250 ms, video frames and frames not followed, the first frame against video-start, marks found, and rc frames a second (every rc count added up, over the time from the first to the last rc event). Then one block per hover:
 
 | Line | What it shows |
 |---|---|
@@ -101,7 +101,7 @@ The top of the report holds the data checks: state packets a second, gaps over 2
 | tilt | the distinct pitch and roll values and the share of packets off zero (whole degrees only) |
 | speed | the share of packets with vgx or vgy off zero, and the largest (almost always 0 on this drone) |
 | accel | agx and agy mean and spread in milli-g after the ground bias (the mean before takeoff), and the double integral in metres (bias and noise, not position) |
-| camera | raw slide dx, dy in px; drift dx with the turn removed; px per second; scale (above 1: the picture grew, the drone moved toward the scene) |
+| camera | raw slide dx, dy in px; drift dx with the turn removed; px per second; scale (above 1: the picture grew, the drone moved toward the scene), the product of 0.5 s steps (15 frames each, any under 0.5 s left at the end are dropped) because a tiny bias in every frame pair compounds over a hover; beside it the scale measured straight from the hover's first to last frame, with a note when the two differ by over 5% |
 | camera cm | with `--wall-cm D`: sideways and up/down as px x D x tan(1/px per degree); forward/back as D x (1 - 1/scale), positive toward the wall |
 | live tracker | with `--live`: the live slide summed over the hover and its difference to the camera slide, in % |
 
