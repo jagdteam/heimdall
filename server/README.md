@@ -77,7 +77,7 @@ Readings that arrive while the server is stopped are kept by the broker and chec
 
 ## Try it without the node
 
-Until the node's key is exported from its chip in step 4, the server has no key to start with, and a fresh clone has no server private key either (Make the server's key). The stand-in node, `tests/stand_in_node.py`, sends signed readings as `node-01` instead, so the broker, the server, InfluxDB, and Grafana can be tried end to end with no hardware. It reads `MQTT_HOST`, `MQTT_PORT`, `MQTT_CA_FILE`, and `MQTT_NODE_01_PASSWORD` from the same `.env`.
+Without our board, or before a fresh clone has a server private key (Make the server's key), the stand-in node, `tests/stand_in_node.py`, sends signed readings as `node-01` instead, so the broker, the server, InfluxDB, and Grafana can be tried end to end with no hardware. It reads `MQTT_HOST`, `MQTT_PORT`, `MQTT_CA_FILE`, and `MQTT_NODE_01_PASSWORD` from the same `.env`.
 
 1. Start the broker and InfluxDB (`infra/README.md`), then from this folder:
 

@@ -29,6 +29,14 @@ export function details(e: FlightEvent): string {
       return e.message;
     case "log":
       return e.text;
+    case "video-start":
+      return `relay to port ${e.relayPort}${e.file ? `, recording ${e.file}` : ", not recording"}`;
+    case "video-first-frame":
+      return `${e.codec} ${e.width}x${e.height}, MP4 time 0 = ${new Date(e.epochMs).toISOString()}`;
+    case "video-stop":
+      return `${e.frames} frames recorded, ${e.skipped} skipped, ${e.relayed} datagrams relayed (${e.relayErrors} failed)${
+        e.recordError ? `, recording stopped: ${e.recordError}` : ""
+      }`;
     default:
       return "";
   }

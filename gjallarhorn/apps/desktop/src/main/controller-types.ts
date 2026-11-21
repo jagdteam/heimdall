@@ -1,6 +1,7 @@
 import type { LinkStatus, Phase, SessionOptions, UdpTransport } from "@gjallarhorn/tello-core";
 import type { Recorder } from "./flight-types";
 import type { WifiStatus } from "./wifi-types";
+import type { RunningVideo, VideoPipelineOptions } from "./video-types";
 
 /** Which drone the app talks to: the fake one on this machine or the real Tello. */
 export type DroneMode = "pretend" | "real";
@@ -55,6 +56,10 @@ export interface Snapshot {
   mayBeAirborne: boolean;
   /** True after the motors stopped in flight (crash or emergency) until the next takeoff or ground confirmation: the pilot may confirm the ground even with the link up. */
   motorsDown: boolean;
+  /** True while the video is relayed (and recorded when a flight log is open). */
+  videoOn: boolean;
+  /** The local port the video is relayed to. */
+  relayPort: number;
 }
 
 /** What the controller needs from the app that creates it. */
@@ -74,6 +79,12 @@ export interface ControllerOptions {
   onSessionEnd?: (logPath: string) => void;
   /** A takeoff running longer than this shows a hint. Default 8000. */
   takeoffLongHintMs?: number;
+  /** The local port the raw video is relayed to. Default 11112. */
+  relayPort?: number;
+  /** The local port the drone's video arrives on. Default 11111 (the Tello's own). */
+  videoPort?: number;
+  /** Starts the video relay and recording (index.ts passes VideoPipeline). Without it the Video button is refused. */
+  startVideo?: (o: VideoPipelineOptions) => RunningVideo;
 }
 
 /** The answer to a pilot action that has no data to return. */

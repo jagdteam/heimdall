@@ -36,6 +36,8 @@ fake_slack_token() { printf '%s' "xo" "x$1" "-" "1234567890-abcdefghij"; }
 fake_google_id() { printf '%s' "AI" "za" "abcdefghijklmnopqrstuvwxyz012345678"; }
 # A 40-character base64-looking value, long enough for the long-key rule.
 fake_long_value() { printf '%s' "abcdefghijklmnopqrst" "uvwxyzABCDEFGHIJKLMN"; }
+# A 16-character letters-and-digits value, too short for the 32-character long-key rule.
+fake_short_value() { printf '%s' "abcd1234" "efgh5678"; }
 # The first line of a PEM private key block, with the word given before PRIVATE
 # ("RSA ", "OPENSSH ", or "" for none).
 fake_pem_begin() { printf '%s' "-----BEGIN ${1}PRIV" "ATE KEY-----"; }

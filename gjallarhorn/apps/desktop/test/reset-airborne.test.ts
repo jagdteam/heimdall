@@ -86,6 +86,8 @@ describe("viewModel canReset and mayBeAirborne (part 1)", () => {
     stickArmEpoch: 0,
     mayBeAirborne: false,
     motorsDown: false,
+    videoOn: false,
+    relayPort: 11112,
     ...o,
   });
 
@@ -126,6 +128,8 @@ describe("viewModel canReset and mayBeAirborne (part 2)", () => {
     stickArmEpoch: 0,
     mayBeAirborne: false,
     motorsDown: false,
+    videoOn: false,
+    relayPort: 11112,
     ...o,
   });
 
@@ -165,6 +169,8 @@ describe("viewModel canReset and mayBeAirborne (part 3)", () => {
     stickArmEpoch: 0,
     mayBeAirborne: false,
     motorsDown: false,
+    videoOn: false,
+    relayPort: 11112,
     ...o,
   });
 

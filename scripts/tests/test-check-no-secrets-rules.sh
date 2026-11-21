@@ -60,13 +60,13 @@ test_human_password_blocked() {
 # including a compose environment: list item (- NAME=value, also quoted).
 # Placeholders match exactly: Change-Me is not change-me, so it is blocked.
 test_env_and_yaml_passwords_blocked() {
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)" "export DB_PASSWD=$(fake_password)" \
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)" "export DB_PASSWD=$(fake_password)" \
     "MQTT_TOKEN=Change-Me"
   add_file config.yml "broker:" "  mqtt_secret: $(fake_password)"
   add_file docker-compose.yml "services:" "  grafana:" "    environment:" \
     "      - GF_SECURITY_ADMIN_PASSWORD=$(fake_password)" "      - \"MQTT_PASSWORD=$(fake_password)\""
-  expect_blocked password-literal "settings.env:1: password-literal" \
-    "settings.env:2: password-literal" "settings.env:3: password-literal" "config.yml:2: password-literal" \
+  expect_blocked password-literal "settings.cfg:1: password-literal" \
+    "settings.cfg:2: password-literal" "settings.cfg:3: password-literal" "config.yml:2: password-literal" \
     "docker-compose.yml:4: password-literal" "docker-compose.yml:5: password-literal"
 }
 
@@ -95,13 +95,14 @@ test_annotated_defaults_blocked() {
     "settings.py:2: password-literal" \
     "settings.py:3: password-literal: password: str | None = \"****\"" \
     "settings.py:4: password-literal: def connect(host: str, password: str = \"****\") -> None:"
+  refute_reported "$(fake_password)" "the raw password, as the single-quoted default on line 2 would leak it"
 }
 
 # A long base64 or hex value given to a KEY name is blocked.
 test_long_key_blocked() {
-  add_file signing.env "SIGNING_KEY=$(fake_long_value)"
+  add_file signing.cfg "SIGNING_KEY=$(fake_long_value)"
   add_file hmac.h "const char* HMAC_KEY = \"$(fake_long_value)\";"
-  expect_blocked long-key "signing.env:1: long-key" "hmac.h:1: long-key"
+  expect_blocked long-key "signing.cfg:1: long-key" "hmac.h:1: long-key"
 }
 
 # Files that must never be committed are blocked by name, even when renamed into one.
@@ -124,7 +125,7 @@ test_forbidden_files_blocked() {
 # ---- Tests: what must pass, in staged and push mode ----
 # The allowed placeholders pass in every literal form, with quotes or spaces around them.
 test_placeholders_allowed() {
-  add_file app.env "MQTT_PASSWORD=change-me" "INFLUXDB_TOKEN=REPLACE_ME" \
+  add_file app.cfg "MQTT_PASSWORD=change-me" "INFLUXDB_TOKEN=REPLACE_ME" \
     "GRAFANA_ADMIN_PASSWORD=" "export MQTT_SECRET=\"<your-secret>\""
   add_file config.yml "password: change-me" "token: \"<your-token>\"" "secret:" \
     "  - MQTT_PASSWORD=change-me"
@@ -139,7 +140,7 @@ test_placeholders_allowed() {
 # applies to .yml and .yaml files. A Python type with no default, or with a
 # default that is not a quoted literal, passes too.
 test_references_allowed() {
-  add_file app.env "MQTT_PASSWORD=\${MQTT_PASSWORD}" "INFLUXDB_TOKEN=\$INFLUX_TOKEN"
+  add_file app.cfg "MQTT_PASSWORD=\${MQTT_PASSWORD}" "INFLUXDB_TOKEN=\$INFLUX_TOKEN"
   add_file compose.yml "  password: \${MQTT_PASSWORD}" "  token: \"\${INFLUXDB_TOKEN}\"" \
     "      - GF_SECURITY_ADMIN_PASSWORD=\${GRAFANA_ADMIN_PASSWORD}"
   add_file server.py "password = os.environ[\"MQTT_PASSWORD\"]" "token = cfg.password" \
@@ -184,9 +185,9 @@ test_version_ranges_allowed() {
 # A secret that only looks like a version is still blocked: letters before the digits.
 test_version_lookalikes_blocked() {
   add_file conf.json "{ \"api_token\": \"$(fake_password)\" }" "{ \"api_token\": \"^$(fake_password)\" }"
-  add_file lookalike.env "MQTT_PASSWORD=$(printf '%s' "s3cret" "-1.2")"
+  add_file lookalike.cfg "MQTT_PASSWORD=$(printf '%s' "s3cret" "-1.2")"
   expect_blocked password-literal "conf.json:1: password-literal" "conf.json:2: password-literal" \
-    "lookalike.env:1: password-literal"
+    "lookalike.cfg:1: password-literal"
 }
 
 # Version-looking secrets in a source file are blocked: the skip is for npm manifests only.
@@ -201,6 +202,173 @@ test_version_range_only_in_manifest() {
   expect_allowed
   add_file config.py "    \"js-tokens\": \"^4.0.0\""
   expect_blocked password-literal "config.py:1: password-literal"
+}
+
+# ---- Tests: HMDL-69, the gaps the first version of the checker let through ----
+# File names are matched in any letter case, and private key, keystore, and
+# certificate names, credential files, and every spelling of an env file are blocked.
+test_forbidden_file_names_blocked() {
+  add_file id_rsa "# local"
+  add_file ssh/id_ed25519 "# local"
+  add_file certs/a.crt "# local"
+  add_file certs/a.jks "# local"
+  add_file certs/a.pfx "# local"
+  add_file certs/a.keystore "# local"
+  add_file credentials.json "{}"
+  add_file node/Secrets.h "# local"
+  add_file node/secrets.h.bak "# local"
+  add_file conf/.ENV "# local"
+  add_file certs/ca.KEY "# local"
+  add_file conf/prod.env "# local"
+  add_file conf/.envrc "# local"
+  expect_blocked forbidden-file ": id_rsa: forbidden-file" ": ssh/id_ed25519: forbidden-file" \
+    ": certs/a.crt: forbidden-file" ": certs/a.jks: forbidden-file" ": certs/a.pfx: forbidden-file" \
+    ": certs/a.keystore: forbidden-file" ": credentials.json: forbidden-file" \
+    ": node/Secrets.h: forbidden-file" ": node/secrets.h.bak: forbidden-file" \
+    ": conf/.ENV: forbidden-file" ": certs/ca.KEY: forbidden-file" \
+    ": conf/prod.env: forbidden-file" ": conf/.envrc: forbidden-file"
+}
+
+# Public keys and the templates still pass by name, in any letter case.
+test_public_key_and_template_names_allowed() {
+  add_file keys/node-01.pub "-----BEGIN PUBLIC KEY-----" "not-a-real-key-body"
+  add_file keys/server.pub "-----BEGIN PUBLIC KEY-----" "not-a-real-key-body"
+  add_file ssh/id_rsa.pub "# public"
+  add_file .env.example "MQTT_PASSWORD=change-me"
+  add_file node/include/secrets.example.h "#define WIFI_PASSWORD \"change-me\""
+  expect_allowed
+}
+
+# A value that only starts with $ is a password, not a reference: a reference is
+# an environment-style name ($MQTT_PASSWORD, ${MQTT_PASSWORD}), not any word.
+test_dollar_prefixed_password_blocked() {
+  add_file app.cfg "MQTT_PASSWORD=\$$(fake_password)" "export DB_PASSWORD=\"\$$(fake_password)\"" \
+    "INFLUXDB_TOKEN=\${$(fake_password)}" "MQTT_SECRET=\$MQTT_SECRET_$(fake_password)"
+  expect_blocked password-literal "app.cfg:1: password-literal: MQTT_PASSWORD=****" \
+    "app.cfg:2: password-literal" "app.cfg:3: password-literal" "app.cfg:4: password-literal"
+  refute_reported "$(fake_password)" "the raw password"
+}
+
+# Real references pass, in env files, YAML, and shell scripts: $NAME, ${NAME},
+# the same in quotes, ${NAME:?message}, ${NAME:-}, and a command substitution; in a
+# shell script a lower-case local variable is a reference too.
+# The values are single-quoted on purpose: the $ must reach the checker unexpanded.
+# shellcheck disable=SC2016
+test_real_references_allowed() {
+  add_file app.cfg 'MQTT_PASSWORD=$MQTT_PASSWORD' 'MQTT_PASSWORD=${MQTT_PASSWORD}' \
+    'MQTT_PASSWORD="$MQTT_PASSWORD"' 'MQTT_PASSWORD="${MQTT_PASSWORD:?set it in .env}"' \
+    'GRAFANA_PASSWORD=${GRAFANA_PASSWORD:-}' 'INFLUXDB_TOKEN=$(openssl rand -hex 24)' 'DB_PASSWORD=$DB_PASSWORD_2'
+  add_file run.sh 'password="$MQTT_PASSWORD"' 'token=$(cat /run/secrets/token)' 'password="$pw"' 'token=${tok}'
+  add_file compose.yml '  password: ${MQTT_PASSWORD}' '  token: "$INFLUXDB_TOKEN"'
+  expect_allowed
+}
+
+# A file with a NUL byte is scanned like text, so a password in it is blocked.
+test_nul_file_scanned() {
+  printf 'PNG\0\0\377 password = \"%s\"\n' "$(fake_password)" > image.png
+  git add image.png
+  expect_blocked password-literal "image.png:1: password-literal"
+  refute_reported "$(fake_password)" "the raw password"
+}
+
+# A file marked -diff or binary in .gitattributes is scanned too: git would
+# otherwise show it as "Binary files differ" and the checker would see no lines.
+test_marked_binary_file_scanned() {
+  add_file .gitattributes "*.dat -diff" "*.bin binary"
+  add_file blob.dat "MQTT_PASSWORD=$(fake_password)"
+  add_file blob.bin "api_token = \"$(fake_password)\""
+  expect_blocked password-literal "blob.dat:1: password-literal: MQTT_PASSWORD=****" \
+    "blob.bin:1: password-literal"
+  refute_reported "$(fake_password)" "the raw password"
+}
+
+# A binary file with nothing secret in it still passes silently.
+test_clean_binary_file_allowed() {
+  printf '\0\001\002\377\376 just bytes\n\200\0' > image.png
+  printf 'MQTT_PORT=8883\n' > blob.dat
+  add_file .gitattributes "*.dat -diff"
+  git add image.png blob.dat
+  expect_allowed
+}
+
+# Names beyond PASSWORD, PASSWD, SECRET, TOKEN, and KEY are checked: PSK, PWD,
+# PW, PASS, a passphrase, and an SSID, in any case or camelCase.
+test_other_secret_names_blocked() {
+  add_file wifi.cfg "WIFI_PW=$(fake_password)" "PWD=$(fake_password)" "psk=$(fake_password)" \
+    "passphrase: \"$(fake_password)\"" "const char* wifiPass = \"$(fake_password)\";" \
+    "WIFI_PASS = \"$(fake_password)\""
+  add_file wifi.h "#define WIFI_SSID \"$(fake_password)\"" "const char* ssid = \"$(fake_password)\";"
+  expect_blocked password-literal "wifi.cfg:1: password-literal: WIFI_PW=****" \
+    "wifi.cfg:2: password-literal" "wifi.cfg:3: password-literal" "wifi.cfg:4: password-literal" \
+    "wifi.cfg:5: password-literal" "wifi.cfg:6: password-literal" \
+    "wifi.h:1: password-literal: #define WIFI_SSID \"****\"" "wifi.h:2: password-literal"
+  refute_reported "$(fake_password)" "the raw password"
+}
+
+# Words that only contain those letters are not secret names, and placeholders
+# and references pass under the new names too.
+test_other_secret_names_not_overreaching() {
+  add_file words.py "status = \"passed\"" "compass = \"north\"" "bypass = \"yes\"" \
+    "pwd = os.getcwd()" "PASSENGER = \"adult\"" "passport = \"ok\"" "Pwdir = \"x\""
+  add_file wifi.cfg "WIFI_PW=change-me" "PWD=\$(pwd)" "psk=<your-psk>" "ssid:" "WIFI_PASS=\${WIFI_PASS}"
+  add_file wifi.h "#define WIFI_SSID \"<your-wifi-ssid>\""
+  add_file wifi.test.ts "const w = { ssid: \"TELLO-TEST\", signalPct: 71 };"
+  expect_allowed
+}
+
+# Credentials inside a URL are blocked and the password is masked.
+test_url_credentials_blocked() {
+  add_file client.py "broker = \"mqtts://node:$(fake_password)@broker.example.invalid:8883\""
+  add_file notes.txt "see postgres://admin:$(fake_password)@db/app and ftp://u:$(fake_password)@h"
+  add_file config.yml "url: http://u:$(fake_password)@localhost:8086"
+  expect_blocked url-credentials "client.py:1: url-credentials: broker = \"mqtts://node:****@broker.example.invalid:8883\"" \
+    "notes.txt:1: url-credentials: see postgres://admin:****@db/app and ftp://u:****@h" \
+    "config.yml:1: url-credentials"
+  refute_reported "$(fake_password)" "the raw password"
+}
+
+# URLs without a password, with a placeholder or reference, or with an @ after
+# the path pass. The values are single-quoted so the $ reaches the checker unexpanded.
+# shellcheck disable=SC2016
+test_urls_allowed() {
+  add_file urls.txt 'mqtts://node:${MQTT_PASSWORD}@broker:8883' 'mqtts://node:$MQTT_PASSWORD@broker' \
+    'https://user:<password>@example.invalid' 'https://user:change-me@example.invalid' \
+    'https://user@example.invalid/path' 'http://localhost:8086' 'git@github.com:org/repo.git' \
+    'https://example.invalid:8080/a@b' 'mqtts://user:@broker' 'mqtts://node:$(cat pw)@broker' \
+    'url = f"mqtts://{user}:{password}@{host}"' 'mqtts://%s:%s@broker' 'mqtts://%(user)s:%(password)s@broker'
+  expect_allowed
+}
+
+# A KEY name given a letters-and-digits value of 16 to 31 characters is blocked as long-key.
+test_short_key_blocked() {
+  add_file signing.cfg "API_KEY=$(fake_short_value)"
+  add_file hmac.h "const char* HMAC_KEY = \"$(fake_short_value)\";"
+  expect_blocked long-key "signing.cfg:1: long-key: API_KEY=****" "hmac.h:1: long-key"
+  refute_reported "$(fake_short_value)" "the raw key"
+}
+
+# KEY names with words, names, or numbers given as values pass.
+test_short_key_lookalikes_allowed() {
+  add_file keys.py "CACHE_KEY = \"user_profile_cache\"" "key = \"timestamp\"" \
+    "KEY_ALGORITHM = \"ecdsa-with-SHA256\"" "KEY_ID = \"node-01\"" "API_KEY = \"1234567890123456\""
+  add_file pins.h "#define KEY_PIN 32"
+  expect_allowed
+}
+
+# The Python annotated default applies to .py files only: in C++ and JavaScript
+# the same shape is a switch case or an if, not a literal.
+test_annotated_form_only_in_python() {
+  add_file sw.cpp "case TOKEN_A: name = \"x\";" "if (!password) { error = \"x\"; }"
+  add_file sw.js "if (!password) error = \"x\";" "case TOKEN_A: name = \"x\"; break;"
+  expect_allowed
+}
+
+# A hit never shows a raw value: a quoted type before the default masks the
+# default after it too, as in a password given a quoted type and then a value.
+test_quoted_annotation_value_masked() {
+  add_file settings.py "password: \"str\" = \"$(fake_password)\""
+  expect_blocked password-literal "settings.py:1: password-literal"
+  refute_reported "$(fake_password)" "the raw password"
 }
 
 # Keep this call last: test_* functions defined below it would never run.

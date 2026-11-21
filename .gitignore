@@ -1,23 +1,48 @@
 # Files that must never be committed: real credentials, private keys, and local build or tool output.
 
 # Real environment values. Only the placeholder template .env.example is committed.
+# The secret check (scripts/check-no-secrets.sh) blocks these names in any letter case; git
+# ignores them in the case your filesystem does (core.ignorecase, on by default on macOS and Windows).
 .env
 .env.*
+*.env
+.envrc
 !.env.example
 
-# Real Wi-Fi and MQTT credentials for the node, copied from secrets.example.h.
+# Real Wi-Fi and MQTT credentials for the node, copied from secrets.example.h, and any copy of it.
+secrets.h
+secrets.h.*
 node/include/secrets.h
 
-# The broker CA header, generated at build time from infra/certs/ca.crt.
+# Cloud and tool credential files.
+credentials.json
+
+# Headers generated at build time: the broker CA from infra/certs/ca.crt, the server key from keys/server.pub.
 node/include/broker_ca.h
+node/include/server_key.h
 
 # Personal agent notes that stay on each machine.
 CLAUDE.local.md
 
-# Certificates, private keys, and key bundles.
+# Certificates, private keys, keystores, and key bundles. *.pub public keys are committed.
 *.pem
 *.key
 *.p12
+*.pfx
+*.p8
+*.ppk
+*.jks
+*.keystore
+*.crt
+id_rsa
+id_rsa.*
+id_dsa
+id_dsa.*
+id_ecdsa
+id_ecdsa.*
+id_ed25519
+id_ed25519.*
+!id_*.pub
 
 # The broker's CA and certificates from infra/make-certs.sh; each machine makes its own.
 infra/certs/
@@ -37,3 +62,6 @@ __pycache__/
 
 # Raw drone flight recordings, too large for git.
 drone/recorder/recordings/
+
+# Server logs from server/run-forever.sh.
+server/logs/

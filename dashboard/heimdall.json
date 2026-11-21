@@ -1,7 +1,7 @@
 {
   "uid": "heimdall",
   "title": "Heimdall",
-  "description": "The node's reference pressure and state, its history, and drone altitude against the ceiling (docs/data-schema.md).",
+  "description": "Live system diagram, the node's reference pressure, state, and data age, the 72 h run (readings received, reboots, rejects, pressure and its drift as height error, temperature, tilt, uptime, readings per hour, state), and the drone's heights, altitude against the ceiling, and battery (docs/data-schema.md). Marked on the graphs: reboots, operator resets, and ceiling alerts.",
   "tags": [
     "heimdall"
   ],
@@ -14,7 +14,1337 @@
   "schemaVersion": 41,
   "editable": false,
   "graphTooltip": 1,
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "influxdb",
+          "uid": "heimdall-influxdb"
+        },
+        "enable": true,
+        "iconColor": "#FADE2A",
+        "name": "Reboots",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "queryType": "tags",
+          "fromAnnotations": true,
+          "query": "SELECT d FROM (SELECT difference(max(\"boot\")) AS d FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter GROUP BY time(10s)) WHERE d > 0",
+          "tagsColumn": "",
+          "textColumn": "",
+          "timeEndColumn": "",
+          "titleColumn": "",
+          "name": "Reboots"
+        }
+      },
+      {
+        "datasource": {
+          "type": "influxdb",
+          "uid": "heimdall-influxdb"
+        },
+        "enable": true,
+        "iconColor": "#B877D9",
+        "name": "Resets",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "queryType": "tags",
+          "fromAnnotations": true,
+          "query": "SELECT \"reason\" FROM \"node_reset\" WHERE \"node\" = 'node-01' AND $timeFilter",
+          "tagsColumn": "",
+          "textColumn": "",
+          "timeEndColumn": "",
+          "titleColumn": "",
+          "name": "Resets"
+        }
+      },
+      {
+        "datasource": {
+          "type": "influxdb",
+          "uid": "heimdall-influxdb"
+        },
+        "enable": true,
+        "iconColor": "#F2495C",
+        "name": "Ceiling alerts",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "queryType": "tags",
+          "fromAnnotations": true,
+          "query": "SELECT max(\"alt_m\") FROM \"drone_altitude\" WHERE \"drone\" = 'tello-01' AND \"ceiling_alert\" = true AND $timeFilter GROUP BY time(10s) fill(none)",
+          "tagsColumn": "",
+          "textColumn": "",
+          "timeEndColumn": "",
+          "titleColumn": "",
+          "name": "Ceiling alerts"
+        }
+      }
+    ]
+  },
   "panels": [
+    {
+      "id": 21,
+      "type": "row",
+      "title": "Live now",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "canvas",
+      "title": "System",
+      "description": "The path a reading takes, live. Each box is green while its part is working, judged from what it wrote in the last 15 s. The broker and InfluxDB report no health of their own, so they are judged from evidence: the broker from readings arriving, InfluxDB from the server's node_state writes landing in it. The drone box is blue while drone altitude arrives.",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"state\") FROM \"node_state\" WHERE \"node\" = 'node-01' AND time > now() - 15s",
+          "alias": "State"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"p_hpa\") FROM \"node_reading\" WHERE \"node\" = 'node-01' AND time > now() - 15s",
+          "alias": "Pressure"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"tilt_deg\") FROM \"node_reading\" WHERE \"node\" = 'node-01' AND time > now() - 15s",
+          "alias": "Tilt"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"seq\") FROM \"node_reading\" WHERE \"node\" = 'node-01' AND time > now() - 15s",
+          "alias": "Readings 15s"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"state\") FROM \"node_state\" WHERE \"node\" = 'node-01' AND time > now() - 15s",
+          "alias": "States 15s"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"alt_m\") FROM \"drone_altitude\" WHERE \"drone\" = 'tello-01'",
+          "alias": "Altitude"
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"alt_m\") FROM \"drone_altitude\" WHERE \"drone\" = 'tello-01' AND time > now() - 15s",
+          "alias": "Drone 15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3a3f4a"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pressure"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "pressurehpa"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tilt"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "degree"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Readings 15s"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "suffix: readings in 15 s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "States 15s"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "suffix: writes in 15 s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "index": 0,
+                        "text": "REF OK",
+                        "color": "green"
+                      },
+                      "unarmed": {
+                        "index": 1,
+                        "text": "Unarmed",
+                        "color": "blue"
+                      },
+                      "stale": {
+                        "index": 2,
+                        "text": "Stale",
+                        "color": "orange"
+                      },
+                      "tamper": {
+                        "index": 3,
+                        "text": "Tamper",
+                        "color": "red"
+                      },
+                      "rejecting": {
+                        "index": 4,
+                        "text": "Rejecting",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "orange",
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Altitude"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: m"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Drone 15s"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#22252b",
+                      "value": null
+                    },
+                    {
+                      "color": "blue",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "inlineEditing": false,
+        "showAdvancedTypes": true,
+        "panZoom": false,
+        "infinitePan": false,
+        "root": {
+          "type": "frame",
+          "name": "root",
+          "elements": [
+            {
+              "type": "rectangle",
+              "name": "Node",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                }
+              },
+              "background": {
+                "color": {
+                  "fixed": "#161b22"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "State",
+                  "fixed": "#30363d"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "placement": {
+                "left": 2.16,
+                "right": 82.73,
+                "top": 5.88,
+                "bottom": 50.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "Broker",
+                  "path": "straight",
+                  "color": {
+                    "fixed": "#9aa0aa"
+                  },
+                  "size": {
+                    "fixed": 2
+                  },
+                  "direction": "forward"
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Broker",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                }
+              },
+              "background": {
+                "color": {
+                  "fixed": "#161b22"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "Readings 15s",
+                  "fixed": "#30363d"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "placement": {
+                "left": 22.3,
+                "right": 62.59,
+                "top": 5.88,
+                "bottom": 50.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "Server",
+                  "path": "straight",
+                  "color": {
+                    "fixed": "#9aa0aa"
+                  },
+                  "size": {
+                    "fixed": 2
+                  },
+                  "direction": "forward"
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Server",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                }
+              },
+              "background": {
+                "color": {
+                  "fixed": "#161b22"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "States 15s",
+                  "fixed": "#30363d"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 42.45,
+                "top": 5.88,
+                "bottom": 50.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "InfluxDB",
+                  "path": "straight",
+                  "color": {
+                    "fixed": "#9aa0aa"
+                  },
+                  "size": {
+                    "fixed": 2
+                  },
+                  "direction": "forward"
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "InfluxDB",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                }
+              },
+              "background": {
+                "color": {
+                  "fixed": "#161b22"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "States 15s",
+                  "fixed": "#30363d"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "placement": {
+                "left": 62.59,
+                "right": 22.3,
+                "top": 5.88,
+                "bottom": 50.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "Grafana",
+                  "path": "straight",
+                  "color": {
+                    "fixed": "#9aa0aa"
+                  },
+                  "size": {
+                    "fixed": 2
+                  },
+                  "direction": "forward"
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Grafana",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                }
+              },
+              "background": {
+                "color": {
+                  "fixed": "#161b22"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "#30363d"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "placement": {
+                "left": 82.73,
+                "right": 2.16,
+                "top": 5.88,
+                "bottom": 50.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "connections": []
+            },
+            {
+              "type": "text",
+              "name": "Node title",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "ESP32 node-01"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 18,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 2.16,
+                "right": 82.73,
+                "top": 8.82,
+                "bottom": 80.15
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Node sub",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "signs readings in its ATECC608A"
+                },
+                "color": {
+                  "fixed": "#8b949e"
+                },
+                "size": 12,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 2.16,
+                "right": 82.73,
+                "top": 19.12,
+                "bottom": 72.79
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Broker title",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Mosquitto"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 18,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 22.3,
+                "right": 62.59,
+                "top": 8.82,
+                "bottom": 80.15
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Broker sub",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "MQTT over TLS, port 8883"
+                },
+                "color": {
+                  "fixed": "#8b949e"
+                },
+                "size": 12,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 22.3,
+                "right": 62.59,
+                "top": 19.12,
+                "bottom": 72.79
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Server title",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Heimdall server"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 18,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 42.45,
+                "top": 8.82,
+                "bottom": 80.15
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Server sub",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "verifies, stores, signs the ack"
+                },
+                "color": {
+                  "fixed": "#8b949e"
+                },
+                "size": 12,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 42.45,
+                "top": 19.12,
+                "bottom": 72.79
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "InfluxDB title",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "InfluxDB"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 18,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 62.59,
+                "right": 22.3,
+                "top": 8.82,
+                "bottom": 80.15
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "InfluxDB sub",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "30 days of readings"
+                },
+                "color": {
+                  "fixed": "#8b949e"
+                },
+                "size": 12,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 62.59,
+                "right": 22.3,
+                "top": 19.12,
+                "bottom": 72.79
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Grafana title",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Grafana"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 18,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 82.73,
+                "right": 2.16,
+                "top": 8.82,
+                "bottom": 80.15
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Grafana sub",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "this dashboard"
+                },
+                "color": {
+                  "fixed": "#8b949e"
+                },
+                "size": 12,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 82.73,
+                "right": 2.16,
+                "top": 19.12,
+                "bottom": 72.79
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "metric-value",
+              "name": "Node value",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "Pressure",
+                  "fixed": ""
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 22,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 2.16,
+                "right": 82.73,
+                "top": 28.68,
+                "bottom": 52.94
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "metric-value",
+              "name": "Broker value",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "Readings 15s",
+                  "fixed": ""
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 16,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 22.3,
+                "right": 62.59,
+                "top": 28.68,
+                "bottom": 52.94
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "metric-value",
+              "name": "Server value",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "State",
+                  "fixed": ""
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 20,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 42.45,
+                "top": 28.68,
+                "bottom": 52.94
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "metric-value",
+              "name": "Influx value",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "States 15s",
+                  "fixed": ""
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 16,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 62.59,
+                "right": 22.3,
+                "top": 28.68,
+                "bottom": 52.94
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "rectangle",
+              "name": "Drone",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                }
+              },
+              "background": {
+                "color": {
+                  "fixed": "#161b22"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "Drone 15s",
+                  "fixed": "#30363d"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 22.3,
+                "top": 61.03,
+                "bottom": 5.88
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": -0.6,
+                    "y": 1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "Server",
+                  "path": "straight",
+                  "color": {
+                    "fixed": "#9aa0aa"
+                  },
+                  "size": {
+                    "fixed": 2
+                  },
+                  "direction": "forward"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "name": "Drone title",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Tello drone via Gjallarhorn: last height, corrected"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 22.3,
+                "top": 63.24,
+                "bottom": 27.21
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "metric-value",
+              "name": "Drone value",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "Altitude",
+                  "fixed": ""
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 20,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 42.45,
+                "right": 22.3,
+                "top": 74.26,
+                "bottom": 8.82
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            }
+          ],
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "border": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "placement": {
+            "left": 0,
+            "top": 0,
+            "width": 100,
+            "height": 100
+          }
+        }
+      },
+      "transparent": true
+    },
     {
       "id": 1,
       "type": "stat",
@@ -22,9 +1352,9 @@
       "description": "The node's newest reading. Blank once no reading has arrived for 15 s, when the server calls the node stale.",
       "gridPos": {
         "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 6
+        "y": 11,
+        "w": 6,
+        "h": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -62,14 +1392,19 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "none",
-        "graphMode": "none",
+        "colorMode": "value",
+        "graphMode": "area",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 2,
@@ -77,10 +1412,10 @@
       "title": "Node state",
       "description": "The server's state for the node, set every 5 s. REF OK means the reference can be used.",
       "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 12,
-        "h": 6
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 5
       },
       "datasource": {
         "type": "influxdb",
@@ -156,14 +1491,508 @@
           "fields": "/State$/",
           "values": false
         },
-        "colorMode": "background",
+        "colorMode": "value",
         "graphMode": "none",
         "textMode": "value",
-        "justifyMode": "center",
+        "justifyMode": "auto",
         "orientation": "auto",
         "wideLayout": true,
-        "showPercentChange": false
-      }
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Last reading age",
+      "description": "How old the newest accepted reading was when the server last wrote the node's state (node_state.age_s). Green under 15 s, orange under 60 s, red above. \"No state\" once the server has written none for 15 s.",
+      "gridPos": {
+        "x": 12,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"age_s\") AS \"Age\" FROM \"node_state\" WHERE \"node\" = 'node-01' AND time > now() - 15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "noValue": "No state",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 15
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Signatures verified",
+      "description": "Accepted readings as a percentage of accepted readings plus rejected messages (node_reject) in the time shown. 100 % means the server dropped nothing. Worked out by Grafana from the two counts. \"No rejects\" while there is no reject to count.",
+      "gridPos": {
+        "x": 18,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"seq\") FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter",
+          "alias": "Count",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"count\") FROM \"node_reject\" WHERE $timeFilter",
+          "alias": "Count",
+          "hide": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "reduce",
+          "expression": "A",
+          "reducer": "sum",
+          "settings": {
+            "mode": "dropNN"
+          },
+          "hide": true
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "reduce",
+          "expression": "B",
+          "reducer": "sum",
+          "settings": {
+            "mode": "dropNN"
+          },
+          "hide": true
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "math",
+          "expression": "$C / ($C + $D) * 100"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "No rejects",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 95
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 22,
+      "type": "row",
+      "title": "72 h run",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Readings received",
+      "description": "Readings received as a percentage of the 1 every 5 s the node should send between the first and the last reading in the time shown. Under 100 % is a gap or readings the server dropped. A node that was off before the first reading or after the last is not counted here; Readings per hour shows that.",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"c\") FROM (SELECT count(\"seq\") AS \"c\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter)",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"e\") FROM (SELECT elapsed(\"seq\", 1ms) AS \"e\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter)",
+          "hide": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "reduce",
+          "expression": "A",
+          "reducer": "sum",
+          "settings": {
+            "mode": "dropNN"
+          },
+          "hide": true
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "reduce",
+          "expression": "B",
+          "reducer": "sum",
+          "settings": {
+            "mode": "dropNN"
+          },
+          "hide": true
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "math",
+          "expression": "$C / ($D / 5000 + 1) * 100"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "noValue": "No readings",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 95
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Reboots",
+      "description": "How many times the node rebooted in the time shown: its highest boot number minus its lowest. A reset after a flash erase starts the count again.",
+      "gridPos": {
+        "x": 8,
+        "y": 17,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT spread(\"boot\") AS \"Reboots\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "noValue": "No readings",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Rejected messages",
+      "description": "Messages the server dropped in the time shown, all reasons (node_reject). Green at 0.",
+      "gridPos": {
+        "x": 16,
+        "y": 17,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"count\") AS \"Rejected\" FROM \"node_reject\" WHERE $timeFilter"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     },
     {
       "id": 3,
@@ -172,9 +2001,9 @@
       "description": "Every reading. The line breaks wherever readings stop for more than 15 s, so a gap is never drawn as a flat line.",
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 21,
         "w": 24,
-        "h": 9
+        "h": 7
       },
       "datasource": {
         "type": "influxdb",
@@ -201,12 +2030,15 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 15000,
-            "axisWidth": 80
+            "axisWidth": 80,
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
           }
         },
         "overrides": []
@@ -222,7 +2054,645 @@
           "mode": "single",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Reference drift as height error",
+      "description": "How much the weather moved the reference, as the height error a drone would get if it used a stale reference. Each point is the change in mean pressure since the previous 10 min, times -8.43 m per hPa (the near sea level approximation). Positive means the drone would read too high: a falling pressure lifts an uncorrected barometer.",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT difference(mean(\"p_hpa\")) * -8.43 AS \"Height error\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter GROUP BY time(10m) fill(none)",
+          "alias": "Height error"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "lengthm",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 1200000,
+            "axisWidth": 80,
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Data freshness",
+      "description": "Age of the newest accepted reading each time the server wrote the node's state, in seconds. Above the dashed line at 15 s the server calls the node stale. A break in the line means the server wrote no state for more than 15 s.",
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"age_s\" AS \"Age\" FROM \"node_state\" WHERE \"node\" = 'node-01' AND $timeFilter",
+          "alias": "Age"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 15
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 15000,
+            "axisWidth": 80,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 20,
+            "axisGridShow": true,
+            "axisBorderShow": false,
+            "gradientMode": "opacity"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Temperature history",
+      "description": "Every reading's temperature. The line breaks wherever readings stop for more than 15 s.",
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"temp_c\" AS \"Temperature\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 15000,
+            "axisWidth": 80,
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Tilt history",
+      "description": "The angle between gravity now and at arming, in degrees, from every reading. No line while the node is not armed, and the line breaks wherever readings stop for more than 15 s.",
+      "gridPos": {
+        "x": 12,
+        "y": 38,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"tilt_deg\" AS \"Tilt\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "degree",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 15000,
+            "axisWidth": 80,
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Uptime",
+      "description": "Hours since the node last booted, from each reading. A drop to zero is a reboot; a break in the line is a gap with no readings.",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"up_ms\" / 3600000 AS \"Uptime\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: h",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 15000,
+            "axisWidth": 80,
+            "gradientMode": "opacity",
+            "axisGridShow": true,
+            "axisBorderShow": false
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Readings per hour",
+      "description": "Readings accepted in each hour, against the 720 the node should send (1 every 5 s), the dashed line. The first and last hour of the time shown are partial, so they count low.",
+      "gridPos": {
+        "x": 12,
+        "y": 46,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"seq\") AS \"Readings\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter GROUP BY time(1h) fill(0)",
+          "alias": "Readings"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "text",
+                "value": 720
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "axisSoftMin": 0,
+            "axisSoftMax": 800,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "barAlignment": 1,
+            "barWidthFactor": 0.9,
+            "axisGridShow": true,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Readings accepted and rejected",
+      "description": "Readings the server accepted in each interval, against the messages it dropped, one series per reason (docs/data-schema.md, Server checks). An interval with no accepted readings shows as zero, so an outage is never hidden.",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "interval": "1m",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"seq\") AS \"Accepted\" FROM \"node_reading\" WHERE \"node\" = 'node-01' AND $timeFilter GROUP BY time($__interval) fill(0)",
+          "alias": "Accepted"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT sum(\"count\") FROM \"node_reject\" WHERE $timeFilter GROUP BY time($__interval), \"reason\" fill(0)",
+          "alias": "$tag_reason"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisWidth": 80,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisGridShow": true,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Accepted"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 10,
+      "type": "state-timeline",
+      "title": "Node state history",
+      "description": "The server's state for the node over time, with the same colors as Node state. A blank stretch means the server wrote no state for more than 15 s.",
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 24,
+        "h": 5
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"state\" AS \"State\" FROM \"node_state\" WHERE \"node\" = 'node-01' AND $timeFilter"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "ok": {
+                  "index": 0,
+                  "text": "REF OK",
+                  "color": "green"
+                },
+                "unarmed": {
+                  "index": 1,
+                  "text": "Unarmed",
+                  "color": "blue"
+                },
+                "stale": {
+                  "index": 2,
+                  "text": "Stale",
+                  "color": "orange"
+                },
+                "tamper": {
+                  "index": 3,
+                  "text": "Tamper",
+                  "color": "red"
+                },
+                "rejecting": {
+                  "index": 4,
+                  "text": "Rejecting",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "spanNulls": false,
+            "insertNulls": 15000,
+            "axisGridShow": true,
+            "axisBorderShow": false
+          },
+          "displayName": "node-01"
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "left",
+        "rowHeight": 0.9,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 23,
+      "type": "row",
+      "title": "Drone (ungraded demo)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     },
     {
       "id": 4,
@@ -231,9 +2701,9 @@
       "description": "The server's drone altitude, corrected with the node's reference, against the ceiling. Orange where the server fell back to the drone's own height because the node was not ok. The ceiling alert's state shows by the title.",
       "gridPos": {
         "x": 0,
-        "y": 15,
+        "y": 69,
         "w": 24,
-        "h": 9
+        "h": 7
       },
       "datasource": {
         "type": "influxdb",
@@ -281,12 +2751,15 @@
           "custom": {
             "axisSoftMin": 0,
             "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
+            "lineWidth": 1,
+            "fillOpacity": 10,
             "showPoints": "auto",
             "spanNulls": false,
             "insertNulls": 2000,
-            "axisWidth": 80
+            "axisWidth": 80,
+            "axisGridShow": true,
+            "axisBorderShow": false,
+            "gradientMode": "opacity"
           }
         },
         "overrides": [
@@ -354,15 +2827,266 @@
       "options": {
         "legend": {
           "showLegend": true,
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": []
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ]
         },
         "tooltip": {
           "mode": "multi",
           "sort": "none"
         }
-      }
+      },
+      "transparent": true
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Drone heights compared",
+      "description": "The four heights Heimdall has for the drone, in meters: the Tello's barometer reading, the Tello's own height above takeoff, its downward distance sensor (10 cm means on the floor), and the server's corrected height, which cancels the weather with the node's reference.",
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 16,
+        "h": 7
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"baro_m\" AS \"Tello barometer\" FROM \"drone_state\" WHERE \"drone\" = 'tello-01' AND $timeFilter",
+          "alias": "Tello barometer"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"h_cm\" / 100 AS \"Tello height\" FROM \"drone_state\" WHERE \"drone\" = 'tello-01' AND $timeFilter",
+          "alias": "Tello height"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"tof_cm\" / 100 AS \"Distance to floor\" FROM \"drone_state\" WHERE \"drone\" = 'tello-01' AND $timeFilter",
+          "alias": "Distance to floor"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"alt_m\" AS \"Corrected height\" FROM \"drone_altitude\" WHERE \"drone\" = 'tello-01' AND $timeFilter",
+          "alias": "Corrected height"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:m",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 2000,
+            "axisWidth": 80,
+            "axisGridShow": true,
+            "axisBorderShow": false,
+            "gradientMode": "opacity"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tello barometer"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tello height"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Distance to floor"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Corrected height"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "transparent": true
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Drone battery",
+      "description": "The Tello's battery charge, from its state packets. Orange under 40 %, red under 20 %.",
+      "gridPos": {
+        "x": 16,
+        "y": 78,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "heimdall-influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "heimdall-influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT mean(\"bat_pct\") AS \"Battery\" FROM \"drone_state\" WHERE \"drone\" = 'tello-01' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 100,
+          "noValue": "No drone data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 20
+              },
+              {
+                "color": "green",
+                "value": 40
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      },
+      "transparent": true
     }
   ]
 }
