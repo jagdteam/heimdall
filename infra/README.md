@@ -6,7 +6,7 @@ Filled in by step:
 
 - Step 3: Mosquitto, the MQTT broker, with TLS on port 8883.
 - Step 5: InfluxDB and Grafana, on this machine's loopback only.
-- Step 7: FreeTAKServer (TCP 8087) for the ungraded drone demo.
+- Step 7: FreeTAKServer, over TLS only (HMDL-17), for the ungraded drone demo.
 
 These services run on a team machine, not on hosted services (ADR 0005). That machine stays on through the 72 h run, on a network the node can join.
 

@@ -1,6 +1,6 @@
 # Data schema v1
 
-This is the format of every message between the node, the server, and the drone laptop, so each side can be built and tested against the same rules. Status: draft for review (HMDL-4). Owner: giuseppi.
+This is the format of every message between the node, the server, and the drone laptop, so each side can be built and tested against the same rules. Status: v1, in use by the node and the server. Owner: giuseppi.
 
 ## Messages at a glance
 
@@ -10,7 +10,7 @@ This is the format of every message between the node, the server, and the drone 
 | Ack | `heimdall/v1/node/<node>/ack` | server to node | 0, no | the server's key |
 | Drone state | `heimdall/v1/drone/<drone>/state` | drone laptop to server | 0, no | the laptop's key |
 
-- Transport: MQTT 3.1.1 over TLS on port 8883 ([ADR 0002](adr/0002-wifi-mqtt-over-lora-and-ble.md)). No MQTT 5 features are used.
+- Transport: MQTT over TLS on port 8883 ([ADR 0002](adr/0002-wifi-mqtt-over-lora-and-ble.md)). The node uses MQTT 3.1.1. The server uses MQTT 5 for two features: a session that never expires, so the broker keeps readings for it while it is down, and Receive Maximum, so the broker sends it at most 20 readings it has not yet confirmed. No message format depends on MQTT 5.
 - Messages from the server to the drone laptop (node state, corrected height, and the ceiling alert, for the TAK map and GJ) come with the drone code as new v1 topics. Until then Grafana raises the ceiling alert from the server's `ceiling_alert` field (see Drone altitude).
 - Every message is signed the same way (see Signing), and the server drops and counts every message that fails a check.
 - The node subscribes only to its own ack topic and acts on nothing else it receives. Arming and re-arming stay on the physical button.
