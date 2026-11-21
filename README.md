@@ -26,7 +26,7 @@ The node, its server, and its dashboard are our CS244P IoT project at UC Irvine.
 
 ## Status
 
-As of 2026-11-18:
+As of 2026-11-21:
 
 | Step | What | State |
 |---|---|---|
@@ -34,9 +34,9 @@ As of 2026-11-18:
 | 2 | Node reads pressure, temperature, and tilt; arm button and tamper flag saved in flash | Done |
 | 3 | Node sets its clock and publishes each reading to the broker over TLS; server receives it | Done (bench test 2026-11-13) |
 | 4 | ATECC608A signs every reading; server verifies it and drops anything unsigned | Done (bench test 2026-11-14) |
-| 5 | Vertical slice: InfluxDB, Grafana, signed ack on the node's OLED and LED, tamper alarm, drone altitude | Ran end to end on the bench 2026-11-16; the node's ack display and tamper alarm are in review |
-| 6 | Flash buffering during outages, reconnect, watchdog, power measurement, then a 72 h run on a 10,000 mAh power bank | In progress; the run starts by 2026-11-20 |
-| 7 | Drone demo (ungraded): video relay and recording, people count, map | In progress |
+| 5 | Vertical slice: InfluxDB, Grafana, signed ack on the node's OLED and LED, tamper alarm, drone altitude | Done (ran end to end on the bench 2026-11-16; ack display and tamper alarm merged 2026-11-19) |
+| 6 | Flash buffering during outages, reconnect, watchdog, power measurement, then a 72 h run | Buffering, reconnect, and watchdog merged 2026-11-20. The 72 h run started 2026-11-20 at 1:55 PM PT and ends 2026-11-23, with the node powered from the server machine's USB for steady power as the course asks. Power measurement in progress |
+| 7 | Drone demo (ungraded): video relay and recording, people count, map | People count merged 2026-11-21; video relay and map in progress |
 
 Each folder's guide refers to these steps by number. Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
 
