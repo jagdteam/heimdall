@@ -27,7 +27,10 @@ def write_marked_log(path: Path, marks: tuple[float, ...] = (1.0, 5.0)) -> Path:
     lines += [state(tenth / 10, 0) for tenth in range(61)]
     lines += [entry(0.2, "phase", phase="takingoff", basePhase="takingoff")]
     lines += [entry(0.3, "phase", phase="flying", basePhase="flying")]
-    lines += [entry(0.4, "rc", count=30, last="rc 0 0 0 0")]
+    # 30 rc frames a second: the change at 0.4 s, then the unchanged frames each second.
+    lines += [entry(0.4, "rc", count=1, last="rc 0 0 0 0")]
+    lines += [entry(1.4, "rc", count=29, last="rc 0 0 0 0")]
+    lines += [entry(2.4, "rc", count=30, last="rc 0 0 0 0")]
     lines += [mark(offset, number) for number, offset in enumerate(marks, start=1)]
     lines += [entry(5.9, "phase", phase="landing", basePhase="landing")]
     return write_flight_log(path, sorted(lines, key=lambda line: line["t"]))
