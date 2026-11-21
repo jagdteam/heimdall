@@ -92,8 +92,10 @@ export HEIMDALL_TRACKER_KEY=$(.venv/bin/python -c "import secrets,base64;print(b
 **Run.** The relay is on 127.0.0.1:11112 and Gjallarhorn listens on 127.0.0.1:11113 by default. The tracker never opens 8890 or 11111.
 
 ```
-.venv/bin/python -m heimdall_drone.drift.live --relay-port 11112 --gj-port 11113
+.venv/bin/python -m heimdall_drone.drift.live --relay-port 11112 --gj-port 11113 --record live.csv
 ```
+
+**Record.** `--record PATH` (optional, off by default) saves every message the tracker sends as one row of a CSV file, so a flight's live numbers can be checked afterwards. The header is `seq,ts,sent,dx,dy,ok`; each row has the same values as that message's body (`ts` and `sent` in UTC milliseconds, `ok` as `true` or `false`). A row is written after its message is sent and flushed at once, so recording never changes what is sent or when, and a crash keeps what was written. An existing file is replaced. If the file cannot be opened the tracker exits with code 2 before reading any video.
 
 **Message.** One datagram per frame: the body, a dot, and the signature, which is the unpadded base64url of HMAC-SHA256 of the body's bytes.
 
