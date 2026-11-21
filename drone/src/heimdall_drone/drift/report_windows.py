@@ -46,7 +46,8 @@ def hover_windows(log: FlightLog, min_hover_s: float) -> HoverWindows:
 
 def rc_nonzero_inside(log: FlightLog, window: Stretch) -> bool:
     """Whether any stick was off center inside the window: an rc line other
-    than all zeros inside it, or the one in force when it starts."""
+    than all zeros inside it (the one ending it does not count), or the one in
+    force when it starts."""
     in_force_nonzero = False
     for line in log.lines:
         if line["type"] != "rc":
@@ -54,6 +55,6 @@ def rc_nonzero_inside(log: FlightLog, window: Stretch) -> bool:
         when, nonzero = line_seconds(line), line["last"] != STICKS_AT_ZERO
         if when <= window.start_s:
             in_force_nonzero = nonzero
-        elif when <= window.end_s and nonzero:
+        elif when < window.end_s and nonzero:
             return True
     return in_force_nonzero
