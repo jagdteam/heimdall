@@ -35,7 +35,7 @@ class Stretch:
         return self.end_s - self.start_s
 
 
-def _seconds(line: dict) -> float:
+def line_seconds(line: dict) -> float:
     """A log line's time ("t", ISO 8601 in UTC) in seconds since 1970."""
     return datetime.fromisoformat(line["t"]).timestamp()
 
@@ -48,7 +48,7 @@ class FlightLog:
         """Keeps the log's lines, in the order they were written."""
         self._lines = lines
         states = [line for line in lines if line["type"] == "state"]
-        self._state_s = np.array([_seconds(line) for line in states])
+        self._state_s = np.array([line_seconds(line) for line in states])
         # The Tello reports yaw from -180 to 180; unwrapping keeps a turn past
         # 180 counting on instead of jumping by 360.
         self._yaw = np.degrees(np.unwrap(np.radians([line["yaw"] for line in states])))
@@ -68,6 +68,11 @@ class FlightLog:
             except json.JSONDecodeError as error:
                 raise FlightLogError(f"{path} line {number}: not JSON: {error}") from error
         return cls(lines)
+
+    @property
+    def lines(self) -> list[dict]:
+        """Every line of the log, in the order written (read only: do not change them)."""
+        return self._lines
 
     @property
     def first_frame_s(self) -> float:
@@ -103,14 +108,14 @@ class FlightLog:
             if line["type"] == "phase":
                 flying = line["basePhase"] == "flying"
                 if not flying and start is not None:
-                    stretches.append((start, _seconds(line)))
+                    stretches.append((start, line_seconds(line)))
                     start = None
             elif line["type"] == "rc" and flying:
                 centered = line["last"] == STICKS_AT_ZERO
                 if centered and start is None:
-                    start = _seconds(line)
+                    start = line_seconds(line)
                 elif not centered and start is not None:
-                    stretches.append((start, _seconds(line)))
+                    stretches.append((start, line_seconds(line)))
                     start = None
         return stretches
 
@@ -120,5 +125,5 @@ class FlightLog:
         FlightLogError when the log has no takeoff."""
         for line in self._lines:
             if line["type"] == "phase" and line["basePhase"] == "takingoff":
-                return Stretch(self.first_frame_s, _seconds(line))
+                return Stretch(self.first_frame_s, line_seconds(line))
         raise FlightLogError("the log has no takeoff")

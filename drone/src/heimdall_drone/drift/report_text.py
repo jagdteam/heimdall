@@ -1,0 +1,128 @@
+"""The words of a flight report: the data checks at the top, and one block per
+hover with tilt, speed, acceleration and the camera side by side."""
+
+import math
+from datetime import UTC, datetime
+
+import numpy as np
+
+from heimdall_drone.drift.camera_turn import CameraTurn
+from heimdall_drone.drift.flight_log import FlightLog, Stretch, line_seconds
+from heimdall_drone.drift.hover_camera import forward_cm, sideways_cm
+from heimdall_drone.drift.hover_stats import (
+    GroundBias,
+    StatePackets,
+    accel_stats,
+    speed_stats,
+    tilt_stats,
+)
+from heimdall_drone.drift.live_csv import LiveRow, live_sum, percent_difference
+from heimdall_drone.drift.shift_series import Shift, ShiftSeries
+
+# A gap between state packets longer than this (the drone sends about 10 a second) is counted.
+GAP_S = 0.25
+
+
+def clock(seconds: float) -> str:
+    """A time in seconds since 1970 as hours, minutes, and seconds in UTC."""
+    return datetime.fromtimestamp(seconds, UTC).strftime("%H:%M:%S")
+
+
+def data_checks(
+    log: FlightLog, packets: StatePackets, series: ShiftSeries, mark_count: int
+) -> list[str]:
+    """The checks that say whether the recording can be trusted: state rate and
+    gaps, video frames, first frame against video-start, marks, rc rate."""
+    span = packets.t_s[-1] - packets.t_s[0] if len(packets) > 1 else 0.0
+    rate = (len(packets) - 1) / span if span > 0 else 0.0
+    gaps = np.diff(packets.t_s)
+    gaps = gaps[gaps > GAP_S]
+    longest = f" (longest {gaps.max():.2f} s)" if len(gaps) else ""
+    counts = [line["count"] for line in log.lines if line["type"] == "rc" and "count" in line]
+    rc_rate = f"{np.mean(counts):.1f}" if counts else "n/a"
+    return [
+        "data checks",
+        f"  state packets: {rate:.1f} a second",
+        f"  gaps over {GAP_S * 1000:.0f} ms: {len(gaps)}{longest}",
+        f"  video frames: {len(series) + 1}, {int(np.isnan(series.dx).sum())} not followed",
+        f"  {_first_frame_line(log)}",
+        f"  marks found: {mark_count}",
+        f"  rc frames a second: {rc_rate}",
+    ]
+
+
+def _first_frame_line(log: FlightLog) -> str:
+    """When the video's first frame came, against the video-start line."""
+    starts = [line_seconds(line) for line in log.lines if line["type"] == "video-start"]
+    if not starts:
+        return "first frame: no video-start line to compare with"
+    return f"first frame {log.first_frame_s - starts[0]:.1f} s after video-start"
+
+
+def percent(value: float) -> str:
+    """A signed percent, or n/a when it is not a number."""
+    return "n/a" if math.isnan(value) else f"{value:+.1f}%"
+
+
+def state_lines(hover: StatePackets, bias: GroundBias) -> list[str]:
+    """Height, turn, tilt, speed and acceleration of a hover from its state packets."""
+    if len(hover) == 0:
+        return ["  no state packets inside this hover"]
+    tilt, speed, accel = tilt_stats(hover), speed_stats(hover), accel_stats(hover, bias)
+    return [
+        f"  height: tof mean {hover.tof.mean():.1f} cm, h {hover.h[0]} to {hover.h[-1]} cm",
+        f"  turn: yaw {hover.yaw[0]} to {hover.yaw[-1]} deg",
+        f"  tilt: pitch {tilt.pitches}, roll {tilt.rolls}, "
+        f"{tilt.nonzero_share:.0%} of packets nonzero (whole degrees only)",
+        f"  speed: {speed.nonzero_share:.0%} of packets with vgx or vgy nonzero, "
+        f"max abs {speed.max_abs} (almost always 0 on this drone)",
+        f"  accel: agx mean {accel.mean_x:+.1f} sd {accel.std_x:.1f}, "
+        f"agy mean {accel.mean_y:+.1f} sd {accel.std_y:.1f} milli-g after the ground bias "
+        f"({bias.x:+.1f}, {bias.y:+.1f}; {bias.source}); integrated "
+        f"x {accel.position_x_m:+.2f} m, y {accel.position_y_m:+.2f} m "
+        "(bias and noise, not position)",
+    ]
+
+
+def camera_lines(
+    shift: Shift, turn: CameraTurn, wall_cm: float | None, px_per_deg: float
+) -> list[str]:
+    """The camera's slide and scale over a hover, and cm if the wall is known."""
+    length = shift.end_s - shift.start_s
+    drift = shift.drift_dx(turn)
+    unread = f", {shift.unread} of {shift.frames} frames not followed" if shift.unread else ""
+    lines = [
+        f"  camera: raw slide dx {shift.dx:+.1f} px, dy {shift.dy:+.1f} px; "
+        f"drift dx {drift:+.1f} px after turn removal; "
+        f"{math.hypot(drift, shift.dy) / length:.1f} px per second; "
+        f"scale x{shift.scale:.3f}{unread}"
+    ]
+    if wall_cm is not None:
+        lines.append(
+            f"  camera cm (wall {wall_cm:g} cm, {px_per_deg:.1f} px per degree): "
+            f"sideways {sideways_cm(drift, wall_cm, px_per_deg):+.1f} cm, "
+            f"up/down {sideways_cm(shift.dy, wall_cm, px_per_deg):+.1f} cm, "
+            f"forward/back {forward_cm(shift.scale, wall_cm):+.1f} cm "
+            "(positive = toward the wall)"
+        )
+    return lines
+
+
+def live_line(rows: list[LiveRow], window: Stretch, shift: Shift) -> str:
+    """The live tracker's slide over a hover and how it differs from the offline one."""
+    total = live_sum(rows, window.start_s, window.end_s)
+    dx_diff = percent(percent_difference(total.dx, shift.dx))
+    dy_diff = percent(percent_difference(total.dy, shift.dy))
+    return (
+        f"  live tracker: {total.rows} rows, "
+        f"dx {total.dx:+.1f} px ({dx_diff} vs the camera slide), "
+        f"dy {total.dy:+.1f} px ({dy_diff} vs the camera slide)"
+    )
+
+
+def hover_header(number: int, window: Stretch, flagged: bool) -> list[str]:
+    """The block's first line, and a flag line when sticks moved inside the hover."""
+    lines = [f"hover {number}: {clock(window.start_s)} UTC, {window.duration_s:.1f} s"]
+    if flagged:
+        lines.append("  FLAG: a stick was off center inside this hover (nonzero rc)")
+    return lines

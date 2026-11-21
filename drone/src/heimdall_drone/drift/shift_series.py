@@ -81,8 +81,7 @@ class ShiftSeries:
         """How far the picture moved from the last frame at or before start_s
         to the last frame at or before end_s, and how far the drone turned
         between those same two frames."""
-        first = int(np.searchsorted(self.times_s, start_s, side="right")) - 1
-        last = int(np.searchsorted(self.times_s, end_s, side="right")) - 1
+        first, last = self._frames_at(start_s, end_s)
         rows = slice(first + 1, last + 1)
         unread = int(np.isnan(self.dx[rows]).sum())
         dx, dy = float(np.nansum(self.dx[rows])), float(np.nansum(self.dy[rows]))
@@ -91,6 +90,19 @@ class ShiftSeries:
         scales = self.scale[rows]
         scale = float(np.prod(scales[~np.isnan(scales)]))  # Unread frames add nothing.
         return Shift(start_s, end_s, max(last - first, 0), unread, dx, dy, yaw_change, scale)
+
+    def _frames_at(self, start_s: float, end_s: float) -> tuple[int, int]:
+        """The index of the last frame at or before start_s and of the last at
+        or before end_s (-1 when none is)."""
+        first = int(np.searchsorted(self.times_s, start_s, side="right")) - 1
+        last = int(np.searchsorted(self.times_s, end_s, side="right")) - 1
+        return first, last
+
+    def rows_between(self, start_s: float, end_s: float) -> slice:
+        """The rows between() adds up for the same stretch, so a chart of the
+        build-up ends at the same numbers as the stretch's totals."""
+        first, last = self._frames_at(start_s, end_s)
+        return slice(first + 1, last + 1)
 
     def windows(self, start_s: float, end_s: float, length_s: float, step_s: float) -> list[Shift]:
         """Shifts over windows length_s long, one every step_s, that fit
