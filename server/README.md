@@ -42,6 +42,13 @@ The server also needs the InfluxDB keys, refused the same way. The `reset-node` 
 | `INFLUXDB_ORG` | `heimdall` |
 | `INFLUXDB_BUCKET` | `heimdall` |
 
+Replaying a flight (below) also needs:
+
+| Key | Value |
+|---|---|
+| `CEILING_M` | The room's ceiling in metres above the takeoff point: measure it |
+| `CEILING_ALERT_MARGIN_M` | `0.5`: the ceiling alert is on while the drone is closer to the ceiling than this |
+
 ## Run
 
 Start the broker and InfluxDB first (`infra/README.md`), then from this folder:
@@ -82,6 +89,8 @@ Until the node's key is exported from its chip in step 4, the server has no key 
 
 2. Run that command in a second terminal, in this folder. Once the server logs `subscribed to heimdall/v1/node/+/reading`, press Enter in the first.
 
+   Turn the real node off first. The broker allows one connection per login, so the stand-in and the board, both logging in as `node-01`, would push each other off.
+
 3. The stand-in sends three readings 5 s apart, the last one again, and a copy of the first with its pressure changed, and prints what the server should do with each. The server prints the three as `accepted`, drops the resend as `duplicate` and the changed copy as `bad_signature`, and stores all five outcomes in InfluxDB, where Grafana shows them.
 
 The keys work only for that run: the stand-in makes new ones each time, so start the server again with the new keys on each run. Its readings are stored as `node-01`'s, and its boot number is the time it started in seconds, higher than any real boot. So before the real node sends to the same InfluxDB, record a reset (Reset a node after a flash erase, below) with `--reason "stand-in run"`, or the server drops the node's readings as `replay`.
@@ -111,6 +120,36 @@ A node is `stale` once its newest accepted reading is more than 15 s old (`docs/
 | `dropped a message from node-01: <reason>` in the server log, and `node_reject` points | The server dropped its messages for that reason | The reason in `docs/data-schema.md` (Server checks) |
 | `trying again in 5 s` in the server log | InfluxDB is down, so nothing is stored or confirmed | `infra/README.md` (InfluxDB) |
 | The server stopped with `could not handle a reading` | A bug in the server's checks. That reading and every one after it wait at the broker, so nothing is lost | The error it printed; fix it, then start the server again |
+
+## Replay a recorded flight
+
+Until step 7 brings Gjallarhorn's live drone state, the drone altitude and the ceiling alert run on flights Johnny recorded with Gjallarhorn (decision 0010). The logs are in the team's "Heimdall flight logs" Drive folder and stay out of git (decision 0009). With the broker, InfluxDB, and the node running, from this folder:
+
+```
+.venv/bin/python -m heimdall_server --replay-flight ~/flight-logs/flight-20261106-131410.jsonl --replay-from 15 --replay-to 95
+```
+
+The server runs as usual and also replays the log's Tello states at real speed as `tello-01`, stamped now and spaced as recorded. `--replay-from` and `--replay-to` pick one flight out of a session, in seconds into the log. Each state is stored as a `drone_state` point. From takeoff to landing, each also gets a `drone_altitude` point (`docs/data-schema.md`, Drone altitude):
+
+- Takeoff is the motor timer (`motor_s`) counting again after 2.5 s or more frozen; landing is it frozen for 2.5 s. The server keeps the drone's barometer as `b0` and the node's pressure as `p0` at takeoff.
+- `alt_m = (baro_m - b0) - (H(p) - H(p0))`, with `p` the node's newest pressure, while the node is `ok`. Otherwise, or if the node was not `ok` at takeoff, `alt_m` is the drone's own `h_cm / 100` and `corrected` is false.
+- `ceiling_margin_m = CEILING_M - alt_m`, and `ceiling_alert` is true while it is below `CEILING_ALERT_MARGIN_M`.
+
+The log shows `tello-01 took off`, `tello-01 landed`, and at the end how many altitudes were stored, corrected, and over the alert line. When the replay ends, the server keeps running. If InfluxDB cannot take a point, the replay stops the server with that error, since the drone state is live and cannot wait. A broken log line stops it before it starts, naming the line.
+
+The good replay flights, and what the server's code gives for them with the node's pressure held steady (the real node does not publish yet), against the Tello's own distance sensor `tof_cm` while more than 30 cm over the flat floor:
+
+| Flight | Log and window | Altitudes | Peak | `alt_m - tof` over the floor |
+|---|---|---|---|---|
+| 6 | `flight-20261106-131410.jsonl`, 15 to 95 s | 722 | 2.44 m | mean +0.07 m, spread 0.44 m |
+| 14 | `flight-20261106-150747.jsonl`, 25 to 160 s | 1160 | 1.84 m | mean -0.56 m, spread 0.20 m |
+
+What these show:
+
+- Once the motors spin, the barometer reads about 0.5 m high. `b0` is taken at the first motor tick, with the motors already on, which cancels most of that in flight 6.
+- In flight 14 the link dropped during takeoff, so the first state after it, which becomes `b0`, has the drone already 70 cm up. Every height in that flight reads about 0.6 m low.
+- At touchdown, with `tof_cm` already 10, the barometer dips by 2 to 3 m for under a second, and the frozen motor timer calls the landing only 2 s later. Flight 6 stores 5 altitudes below -0.5 m there, down to -3.1 m; flight 14 stores 40, down to -3.9 m (its 0.6 m offset adds to the dip).
+- Flight 8 is the bad-data case: its motor timer freezes in flight while `h` keeps swinging, so the server calls it landed 2.5 s later and stores no altitude after that.
 
 ## Make the server's key
 

@@ -4,8 +4,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPacket, parsePacket } from "./packet";
 import { neutralStickPayload } from "./stick";
-import { decodeFlightStatus, type FlightStatus } from "./flight-status";
-import { decodeImu, decodeLogData, decodeMvo, LOG_IMU_ID, LOG_MVO_ID, type Imu, type Mvo } from "./log";
+import { decodeFlightStatus } from "./flight-status";
+import { decodeImu, decodeLogData, decodeMvo, LOG_IMU_ID, LOG_MVO_ID } from "./log";
+import { emptyRange, type Probe, type ProbeOptions, type ProbeState, type ProbeSummary } from "./probe-types";
+import { h, hex, renderView } from "./probe-view";
+
+export type { Probe, ProbeOptions, ProbeState, ProbeSummary } from "./probe-types";
+export { renderView } from "./probe-view";
 
 /**
  * SAFETY: the only packet ids this probe may ever send after connecting.
@@ -13,100 +18,27 @@ import { decodeImu, decodeLogData, decodeMvo, LOG_IMU_ID, LOG_MVO_ID, type Imu, 
  */
 export const ALLOWED_SEND_IDS: ReadonlySet<number> = new Set([0x50, 0x1050]);
 
+/** Packet type byte of the neutral stick heartbeat. */
 const STICK_TYPE = 0x60;
 
-export interface ProbeOptions {
-  droneIp?: string;
-  dronePort?: number;
-  localPort?: number;
-  videoPort?: number;
-  sticks?: boolean;
-  logFile?: string;
-  /** type byte for the log header ack; spec: 0x50 (TelloPy) or 0x70 (TelloLib), unconfirmed */
-  logAckType?: number;
-  /** wait for log data after acking before retrying once with the other type byte */
-  ackRetryMs?: number;
-  connectRetryMs?: number;
-  stickIntervalMs?: number;
-  viewIntervalMs?: number;
-  onView?: (lines: string[]) => void;
-  print?: (line: string) => void;
-}
-
-type Range = { min: number; max: number };
-const emptyRange = (): Range => ({ min: Infinity, max: -Infinity });
-
-export interface ProbeState {
-  connected: boolean;
-  flight?: FlightStatus;
-  light?: { value: number; raw_hex: string };
-  wifi?: number;
-  mvo?: Mvo;
-  imu?: Imu;
-  counts: Record<string, number>;
-  recordCounts: Record<string, number>;
-  unknownIds: number[];
-  badPackets: number;
-  mvoRange: { pos_a: Range; pos_b: Range; pos_c: Range };
-  logAck: { sent: number[]; workedType?: number };
-}
-
-export interface ProbeSummary {
-  counts: Record<string, number>;
-  recordCounts: Record<string, number>;
-  unknownIds: string[];
-  badPackets: number;
-  mvoRange: ProbeState["mvoRange"];
-  logFile: string;
-}
-
-export interface Probe {
-  state: ProbeState;
-  localPort: number;
-  logFile: string;
-  stop(): Promise<ProbeSummary>;
-}
-
+/** A log file name under ../logs that carries the current local date and time. */
 function defaultLogFile(): string {
   const d = new Date();
+  /** Two-digit zero padding for the date parts. */
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   const here = path.dirname(fileURLToPath(import.meta.url));
   return path.join(here, "..", "logs", `probe-${stamp}.jsonl`);
 }
 
-const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
-const h = (n: number) => "0x" + n.toString(16).padStart(2, "0");
-const f = (n: number | undefined, d = 3) => (n === undefined ? "-" : n.toFixed(d));
+/** Add one to the counter for key. */
+const bump = (rec: Record<string, number>, key: string) => {
+  rec[key] = (rec[key] ?? 0) + 1;
+};
 
-export function renderView(s: ProbeState): string[] {
-  const fl = s.flight;
-  const lines: string[] = [];
-  lines.push(`connected: ${s.connected ? "yes" : "no"}   log ack: ${s.logAck.workedType === undefined ? (s.logAck.sent.length ? "sent " + s.logAck.sent.map(h).join(",") + ", waiting" : "-") : "worked with type " + h(s.logAck.workedType)}`);
-  lines.push(`height: ${fl ? fl.height_dm + " dm" : "-"}   battery: ${fl ? fl.battery_pct + " %" : "-"}   down_visual: ${fl ? fl.flags.down_visual : "-"}   light: ${s.light ? s.light.value : "-"}   wifi: ${s.wifi ?? "-"}`);
-  const m = s.mvo;
-  lines.push(m ? `MVO count ${m.count}  vel raw (${m.vx}, ${m.vy}, ${m.vz})` : "MVO: no data yet");
-  lines.push(m ? `    pos_a ${f(m.pos_a)}  pos_b ${f(m.pos_b)}  pos_c ${f(m.pos_c)}  uncertainty ${f(m.uncertainty, 4)}` : "");
-  const i = s.imu;
-  lines.push(i ? `IMU quat w,x,y,z (${i.quat.map((v) => f(v)).join(", ")})  temp ${f(i.temperature, 2)}` : "IMU: no data yet");
-  lines.push("packets by id: " + (Object.entries(s.counts).map(([k, v]) => `${k}=${v}`).join(" ") || "-"));
-  lines.push("unknown ids: " + (s.unknownIds.map(h).join(" ") || "-"));
-  return lines.filter((l) => l !== "");
-}
-
-export async function startProbe(opts: ProbeOptions = {}): Promise<Probe> {
-  const droneIp = opts.droneIp ?? "192.168.10.1";
-  const dronePort = opts.dronePort ?? 8889;
-  const videoPort = opts.videoPort ?? 6038;
-  const sticks = opts.sticks ?? true;
-  const logFile = opts.logFile ?? defaultLogFile();
-  const ackRetryMs = opts.ackRetryMs ?? 3000;
-  const print = opts.print ?? ((l: string) => console.log(l));
-  const firstAckType = opts.logAckType ?? 0x50;
-
-  fs.mkdirSync(path.dirname(logFile), { recursive: true });
-
-  const state: ProbeState = {
+/** One probe run: owns the UDP socket, the state it learns, the JSONL log and the timers. */
+class ProbeRun {
+  readonly state: ProbeState = {
     connected: false,
     counts: {},
     recordCounts: {},
@@ -115,180 +47,233 @@ export async function startProbe(opts: ProbeOptions = {}): Promise<Probe> {
     mvoRange: { pos_a: emptyRange(), pos_b: emptyRange(), pos_c: emptyRange() },
     logAck: { sent: [] },
   };
+  readonly logFile: string;
+  localPort = 0;
+  private readonly droneIp: string;
+  private readonly dronePort: number;
+  private readonly videoPort: number;
+  private readonly ackRetryMs: number;
+  private readonly firstAckType: number;
+  private readonly print: (line: string) => void;
+  private readonly sock = dgram.createSocket("udp4");
+  private readonly timers: NodeJS.Timeout[] = [];
+  private seq = 0;
+  private stopped = false;
+  private headerId: [number, number] | undefined;
+  private gotLogData = false;
+  private summary: ProbeSummary | undefined;
 
-  const sock = dgram.createSocket("udp4");
-  const timers: NodeJS.Timeout[] = [];
-  let seq = 0;
-  let stopped = false;
-  let headerId: [number, number] | undefined;
-  let gotLogData = false;
+  /** Fill in defaults and make sure the log folder exists. */
+  constructor(private readonly opts: ProbeOptions) {
+    this.droneIp = opts.droneIp ?? "192.168.10.1";
+    this.dronePort = opts.dronePort ?? 8889;
+    this.videoPort = opts.videoPort ?? 6038;
+    this.logFile = opts.logFile ?? defaultLogFile();
+    this.ackRetryMs = opts.ackRetryMs ?? 3000;
+    this.print = opts.print ?? ((l: string) => console.log(l));
+    this.firstAckType = opts.logAckType ?? 0x50;
+    fs.mkdirSync(path.dirname(this.logFile), { recursive: true });
+    this.sock.on("message", (msg) => this.onMessage(msg));
+  }
 
-  const event = (kind: string, data: Record<string, unknown> = {}) => {
-    if (stopped) return;
-    fs.appendFileSync(logFile, JSON.stringify({ t: new Date().toISOString(), kind, ...data }) + "\n");
-  };
+  /** Bind the socket, send the first connection request and start the retry and view timers. */
+  async start(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.sock.once("error", reject);
+      this.sock.bind(this.opts.localPort ?? 8800, () => resolve());
+    });
+    this.localPort = this.sock.address().port;
+    this.sendConnReq();
+    this.timers.push(
+      setInterval(() => {
+        if (!this.state.connected) this.sendConnReq();
+      }, this.opts.connectRetryMs ?? 2000),
+    );
+    if (this.opts.onView) {
+      const onView = this.opts.onView;
+      this.timers.push(setInterval(() => onView(renderView(this.state)), this.opts.viewIntervalMs ?? 200));
+    }
+  }
 
-  /** the single exit for everything sent after connect; refuses anything off the allow-list */
-  const sendPacket = (type: number, id: number, payload: Uint8Array) => {
+  /** Append one event line to the JSONL log (nothing after stop). */
+  private event(kind: string, data: Record<string, unknown> = {}): void {
+    if (this.stopped) return;
+    fs.appendFileSync(this.logFile, JSON.stringify({ t: new Date().toISOString(), kind, ...data }) + "\n");
+  }
+
+  /** The single exit for everything sent after connect; refuses anything off the allow-list. */
+  private sendPacket(type: number, id: number, payload: Uint8Array): void {
     if (!ALLOWED_SEND_IDS.has(id)) throw new Error(`refusing to send disallowed id ${h(id)}`);
-    seq = (seq + 1) & 0xffff;
-    sock.send(buildPacket({ type, id, seq, payload }), dronePort, droneIp);
-  };
+    this.seq = (this.seq + 1) & 0xffff;
+    this.sock.send(buildPacket({ type, id, seq: this.seq, payload }), this.dronePort, this.droneIp);
+  }
 
-  const sendConnReq = () => {
+  /** The text handshake that starts the binary session: "conn_req:" plus our video port. */
+  private sendConnReq(): void {
     const b = Buffer.alloc(11);
     b.write("conn_req:", 0, "latin1");
-    b.writeUInt16LE(videoPort, 9);
-    sock.send(b, dronePort, droneIp);
-  };
+    b.writeUInt16LE(this.videoPort, 9);
+    this.sock.send(b, this.dronePort, this.droneIp);
+  }
 
-  const sendAck = (type: number) => {
-    if (!headerId) return;
-    sendPacket(type, 0x1050, Uint8Array.of(0, headerId[0], headerId[1]));
-    state.logAck.sent.push(type);
-    event("log_ack_sent", { type });
-    print(`log header acked with type byte ${h(type)}`);
-  };
+  /** Acknowledge the log header with the given type byte (the spec is unsure which byte is right). */
+  private sendAck(type: number): void {
+    if (!this.headerId) return;
+    this.sendPacket(type, 0x1050, Uint8Array.of(0, this.headerId[0], this.headerId[1]));
+    this.state.logAck.sent.push(type);
+    this.event("log_ack_sent", { type });
+    this.print(`log header acked with type byte ${h(type)}`);
+  }
 
-  const bump = (rec: Record<string, number>, key: string) => {
-    rec[key] = (rec[key] ?? 0) + 1;
-  };
-
-  const onLogData = (payload: Uint8Array) => {
-    if (!gotLogData) {
-      gotLogData = true;
-      state.logAck.workedType = state.logAck.sent[state.logAck.sent.length - 1];
-      event("log_ack_worked", { type: state.logAck.workedType });
-      print(`log data is flowing; ack type byte that worked: ${state.logAck.workedType === undefined ? "?" : h(state.logAck.workedType)}`);
+  /** The first log data tells us which ack type byte worked; then every record in it is handled. */
+  private onLogData(payload: Uint8Array): void {
+    if (!this.gotLogData) {
+      this.gotLogData = true;
+      const sent = this.state.logAck.sent;
+      this.state.logAck.workedType = sent[sent.length - 1];
+      this.event("log_ack_worked", { type: this.state.logAck.workedType });
+      const worked = this.state.logAck.workedType;
+      this.print(`log data is flowing; ack type byte that worked: ${worked === undefined ? "?" : h(worked)}`);
     }
     for (const r of decodeLogData(payload)) {
-      if (r.id === LOG_MVO_ID) {
-        bump(state.recordCounts, "mvo");
-        const m = decodeMvo(r.payload);
-        if (!m) continue;
-        state.mvo = m;
-        for (const k of ["pos_a", "pos_b", "pos_c"] as const) {
-          const v = m[k];
-          if (Number.isFinite(v)) {
-            state.mvoRange[k].min = Math.min(state.mvoRange[k].min, v);
-            state.mvoRange[k].max = Math.max(state.mvoRange[k].max, v);
-          }
-        }
-        event("mvo", { tick: r.tick, ...m, raw_hex: hex(r.payload) });
-      } else if (r.id === LOG_IMU_ID) {
-        bump(state.recordCounts, "imu");
-        const i = decodeImu(r.payload);
-        if (!i) continue;
-        state.imu = i;
-        event("imu", { tick: r.tick, ...i, raw_hex: hex(r.payload) });
-      } else {
-        bump(state.recordCounts, h(r.id));
+      if (r.id === LOG_MVO_ID) this.onMvo(r.tick, r.payload);
+      else if (r.id === LOG_IMU_ID) this.onImu(r.tick, r.payload);
+      else bump(this.state.recordCounts, h(r.id));
+    }
+  }
+
+  /** Decode an MVO record, keep it, widen the position ranges and log it. */
+  private onMvo(tick: number, payload: Uint8Array): void {
+    bump(this.state.recordCounts, "mvo");
+    const m = decodeMvo(payload);
+    if (!m) return;
+    this.state.mvo = m;
+    for (const k of ["pos_a", "pos_b", "pos_c"] as const) {
+      const v = m[k];
+      if (Number.isFinite(v)) {
+        this.state.mvoRange[k].min = Math.min(this.state.mvoRange[k].min, v);
+        this.state.mvoRange[k].max = Math.max(this.state.mvoRange[k].max, v);
       }
     }
-  };
+    this.event("mvo", { tick, ...m, raw_hex: hex(payload) });
+  }
 
-  sock.on("message", (msg) => {
-    if (stopped) return;
+  /** Decode an IMU record, keep it and log it. */
+  private onImu(tick: number, payload: Uint8Array): void {
+    bump(this.state.recordCounts, "imu");
+    const i = decodeImu(payload);
+    if (!i) return;
+    this.state.imu = i;
+    this.event("imu", { tick, ...i, raw_hex: hex(payload) });
+  }
+
+  /** Handle one datagram: the connection ack first, otherwise a parsed packet. */
+  private onMessage(msg: Buffer): void {
+    if (this.stopped) return;
     if (msg.subarray(0, 9).toString("latin1") === "conn_ack:") {
-      if (!state.connected) {
-        state.connected = true;
-        print("connected");
-        event("connected", { raw_hex: hex(msg) });
-        if (sticks) {
-          timers.push(
-            setInterval(() => sendPacket(STICK_TYPE, 0x50, neutralStickPayload(new Date())), opts.stickIntervalMs ?? 50),
-          );
-        }
-      }
+      this.onConnAck(msg);
       return;
     }
     const p = parsePacket(msg);
     if (!p.ok) {
-      state.badPackets++;
-      event("bad_packet", { reason: p.reason, raw_hex: hex(msg.subarray(0, 64)) });
+      this.state.badPackets++;
+      this.event("bad_packet", { reason: p.reason, raw_hex: hex(msg.subarray(0, 64)) });
       return;
     }
-    bump(state.counts, h(p.id));
+    bump(this.state.counts, h(p.id));
+    this.onPacket(p);
+  }
+
+  /** The first connection ack marks us connected and starts the neutral stick heartbeat (unless sticks are off). */
+  private onConnAck(msg: Buffer): void {
+    if (this.state.connected) return;
+    this.state.connected = true;
+    this.print("connected");
+    this.event("connected", { raw_hex: hex(msg) });
+    if (this.opts.sticks ?? true) {
+      this.timers.push(
+        setInterval(
+          () => this.sendPacket(STICK_TYPE, 0x50, neutralStickPayload(new Date())),
+          this.opts.stickIntervalMs ?? 50,
+        ),
+      );
+    }
+  }
+
+  /** Route a parsed packet by its id: flight status, light, wifi, log header, log data, or unknown. */
+  private onPacket(p: { id: number; type: number; payload: Uint8Array }): void {
     switch (p.id) {
       case 0x56: {
         const s = decodeFlightStatus(p.payload);
         if (s) {
-          state.flight = s;
-          event("flight_status", { ...s });
+          this.state.flight = s;
+          this.event("flight_status", { ...s });
         }
         break;
       }
       case 0x35:
         // payload layout is not in the spec: value = first byte (interpretation), raw kept alongside
-        state.light = { value: p.payload[0] ?? 0, raw_hex: hex(p.payload) };
-        event("light", { ...state.light });
+        this.state.light = { value: p.payload[0] ?? 0, raw_hex: hex(p.payload) };
+        this.event("light", { ...this.state.light });
         break;
       case 0x1a:
-        state.wifi = p.payload[0];
-        event("wifi", { value: p.payload[0], raw_hex: hex(p.payload) });
+        this.state.wifi = p.payload[0];
+        this.event("wifi", { value: p.payload[0], raw_hex: hex(p.payload) });
         break;
       case 0x1050:
-        if (p.payload.length >= 2) {
-          headerId = [p.payload[0]!, p.payload[1]!];
-          event("log_header", { raw_hex: hex(p.payload) });
-          sendAck(firstAckType);
-          timers.push(
-            setTimeout(() => {
-              if (!gotLogData && state.logAck.sent.length === 1) {
-                const other = firstAckType === 0x50 ? 0x70 : 0x50;
-                print(`no log data within ${ackRetryMs} ms; retrying ack with type byte ${h(other)}`);
-                sendAck(other);
-              }
-            }, ackRetryMs),
-          );
-        }
+        this.onLogHeader(p.payload);
         break;
       case 0x1051:
-        onLogData(p.payload);
+        this.onLogData(p.payload);
         break;
       default:
-        if (!state.unknownIds.includes(p.id)) state.unknownIds.push(p.id);
-        event("unknown", { id: p.id, type: p.type, payload_hex: hex(p.payload.subarray(0, 64)) });
+        if (!this.state.unknownIds.includes(p.id)) this.state.unknownIds.push(p.id);
+        this.event("unknown", { id: p.id, type: p.type, payload_hex: hex(p.payload.subarray(0, 64)) });
     }
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    sock.once("error", reject);
-    sock.bind(opts.localPort ?? 8800, () => resolve());
-  });
-  const localPort = sock.address().port;
-
-  sendConnReq();
-  timers.push(
-    setInterval(() => {
-      if (!state.connected) sendConnReq();
-    }, opts.connectRetryMs ?? 2000),
-  );
-  if (opts.onView) {
-    const onView = opts.onView;
-    timers.push(setInterval(() => onView(renderView(state)), opts.viewIntervalMs ?? 200));
   }
 
-  let summary: ProbeSummary | undefined;
-  const stop = async (): Promise<ProbeSummary> => {
-    if (summary) return summary;
-    stopped = true;
-    for (const t of timers) {
+  /** Remember the log header id, ack it, and retry once with the other type byte if no log data follows. */
+  private onLogHeader(payload: Uint8Array): void {
+    if (payload.length < 2) return;
+    this.headerId = [payload[0]!, payload[1]!];
+    this.event("log_header", { raw_hex: hex(payload) });
+    this.sendAck(this.firstAckType);
+    this.timers.push(
+      setTimeout(() => {
+        if (!this.gotLogData && this.state.logAck.sent.length === 1) {
+          const other = this.firstAckType === 0x50 ? 0x70 : 0x50;
+          this.print(`no log data within ${this.ackRetryMs} ms; retrying ack with type byte ${h(other)}`);
+          this.sendAck(other);
+        }
+      }, this.ackRetryMs),
+    );
+  }
+
+  /** Stop the timers, close the socket and return the totals; calling it again returns the same summary. */
+  async stop(): Promise<ProbeSummary> {
+    if (this.summary) return this.summary;
+    this.stopped = true;
+    for (const t of this.timers) {
       clearInterval(t);
       clearTimeout(t);
     }
-    timers.length = 0;
-    await new Promise<void>((r) => sock.close(() => r()));
-    summary = {
-      counts: state.counts,
-      recordCounts: state.recordCounts,
-      unknownIds: state.unknownIds.map(h),
-      badPackets: state.badPackets,
-      mvoRange: state.mvoRange,
-      logFile,
+    this.timers.length = 0;
+    await new Promise<void>((r) => this.sock.close(() => r()));
+    this.summary = {
+      counts: this.state.counts,
+      recordCounts: this.state.recordCounts,
+      unknownIds: this.state.unknownIds.map(h),
+      badPackets: this.state.badPackets,
+      mvoRange: this.state.mvoRange,
+      logFile: this.logFile,
     };
-    return summary;
-  };
+    return this.summary;
+  }
+}
 
-  return { state, localPort, logFile, stop };
+/** Start a probe run: bind, send the connection request, and return a handle with the live state. */
+export async function startProbe(opts: ProbeOptions = {}): Promise<Probe> {
+  const run = new ProbeRun(opts);
+  await run.start();
+  return { state: run.state, localPort: run.localPort, logFile: run.logFile, stop: () => run.stop() };
 }

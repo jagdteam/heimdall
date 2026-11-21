@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { StickArming } from "../src/renderer/sticks";
 
-describe("StickArming", () => {
-  const rest = [0, 0, 0, 0];
-  const keysW = new Set(["KeyW"]);
-  const none = new Set<string>();
+const rest = [0, 0, 0, 0];
 
+const keysW = new Set(["KeyW"]);
+
+const none = new Set<string>();
+
+describe("StickArming (part 1)", () => {
   it("is armed with nothing held, on the ground and in the air", () => {
     const a = new StickArming();
     expect(a.update(false, none, rest)).toEqual({ keys: none, padOk: true, armed: true });
@@ -46,7 +48,9 @@ describe("StickArming", () => {
     r = a.update(true, none, [0, 0, 0, 0.8]);
     expect(r.padOk).toBe(true);
   });
+});
 
+describe("StickArming (part 2)", () => {
   it("disarms again on every later entry into flying", () => {
     const a = new StickArming();
     a.update(true, none, rest);
@@ -89,7 +93,9 @@ describe("StickArming", () => {
     expect(a.update(true, none, rest, 0.15, "1:Xbox").padOk).toBe(true);
     expect(a.update(true, none, [0.8, 0, 0, 0], 0.15, "1:Other").padOk).toBe(false);
   });
+});
 
+describe("StickArming (part 3)", () => {
   it("R9: on the ground a pad change does not disarm", () => {
     const a = new StickArming();
     a.update(false, none, rest, 0.15, "0:Xbox");

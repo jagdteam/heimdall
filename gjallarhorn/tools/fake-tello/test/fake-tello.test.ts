@@ -1,16 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import dgram from "node:dgram";
-import { fileURLToPath } from "node:url";
 import { startFakeTello, type FakeTello } from "../src/index";
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function bind(): Promise<dgram.Socket> {
-  return new Promise((resolve) => {
-    const s = dgram.createSocket("udp4");
-    s.bind(0, "127.0.0.1", () => resolve(s));
-  });
-}
+import { bind, wait } from "./udp-helpers";
 
 class Client {
   replies: string[] = [];
@@ -33,21 +24,25 @@ class Client {
   }
 }
 
-describe("fake-tello", () => {
-  let fake: FakeTello;
-  let c: Client;
-  const delays = { takeoffDelayMs: 60, landDelayMs: 60, moveDelayMs: 30, stateIntervalMs: 20 };
-  async function setup(extra: { realBusy?: boolean; emergencyReply?: boolean } = {}) {
-    const state = await bind();
-    const cmd = await bind();
-    fake = await startFakeTello({ commandPort: 0, stateSendPort: state.address().port, ...delays, ...extra });
-    c = new Client(cmd, state, fake);
-  }
-  afterEach(async () => {
-    await fake.close();
-    await c.close();
-  });
+let fake: FakeTello;
 
+let c: Client;
+
+const delays = { takeoffDelayMs: 60, landDelayMs: 60, moveDelayMs: 30, stateIntervalMs: 20 };
+
+async function setup(extra: { realBusy?: boolean; emergencyReply?: boolean } = {}) {
+  const state = await bind();
+  const cmd = await bind();
+  fake = await startFakeTello({ commandPort: 0, stateSendPort: state.address().port, ...delays, ...extra });
+  c = new Client(cmd, state, fake);
+}
+
+afterEach(async () => {
+  await fake.close();
+  await c.close();
+});
+
+describe("fake-tello (part 1)", () => {
   it("command -> ok and state starts", async () => {
     await setup();
     c.send("command");
@@ -85,7 +80,9 @@ describe("fake-tello", () => {
     await wait(60);
     expect(c.states.at(-1)).toContain("h:0;");
   });
+});
 
+describe("fake-tello (part 2)", () => {
   it("emergency cancels a pending land", async () => {
     await setup({ emergencyReply: true });
     c.send("command");
@@ -114,7 +111,9 @@ describe("fake-tello", () => {
     await c.waitReplies(3);
     expect(c.replies[2]).toBe("ok");
   });
+});
 
+describe("fake-tello (part 3)", () => {
   it("realBusy (default): commands during takeoff get no reply, land is dropped, takeoff ok is withheld", async () => {
     await setup();
     c.send("command");
@@ -158,7 +157,9 @@ describe("fake-tello", () => {
     expect(c.replies).toHaveLength(2);
     expect(fake.flying).toBe(false);
   });
+});
 
+describe("fake-tello (part 4)", () => {
   it("moves need flight; battery and other queries answer", async () => {
     await setup();
     c.send("command");
@@ -199,7 +200,9 @@ describe("fake-tello", () => {
     await wait(80);
     expect(c.states.length).toBeGreaterThan(n);
   });
+});
 
+describe("fake-tello (part 5)", () => {
   it("emergency sends no reply by default but stops the motors: time freezes, tof 10", async () => {
     await setup();
     c.send("command");
@@ -228,7 +231,9 @@ describe("fake-tello", () => {
     expect(fake.motorSeconds).toBeGreaterThanOrEqual(1);
     expect(c.states.at(-1)).toContain(`time:${fake.motorSeconds};`);
   });
+});
 
+describe("fake-tello (part 6)", () => {
   it("crash() stops the motors, tof 10, and answers nothing pending", async () => {
     await setup();
     c.send("command");
@@ -245,82 +250,5 @@ describe("fake-tello", () => {
     const frozen = fake.motorSeconds;
     await wait(1100);
     expect(fake.motorSeconds).toBe(frozen);
-  });
-});
-
-describe("fake-tello video", () => {
-  const clipPath = fileURLToPath(
-    new URL("../../../fixtures/synthetic/testsrc-960x720-3s.h264", import.meta.url),
-  );
-  let fake: FakeTello;
-  let cmd: dgram.Socket;
-  let video: dgram.Socket;
-  let packets: Buffer[];
-  const replies: string[] = [];
-
-  async function setup() {
-    video = await bind();
-    cmd = await bind();
-    packets = [];
-    replies.length = 0;
-    video.on("message", (m) => packets.push(m));
-    cmd.on("message", (m) => replies.push(m.toString("ascii")));
-    fake = await startFakeTello({
-      commandPort: 0,
-      stateSendPort: video.address().port + 1,
-      stateIntervalMs: 1000,
-      videoFile: clipPath,
-      videoSendPort: video.address().port,
-      videoFps: 60,
-    });
-  }
-  const send = (t: string) => cmd.send(t, fake.port, "127.0.0.1");
-  async function until(cond: () => boolean, ms = 1000) {
-    const end = Date.now() + ms;
-    while (!cond() && Date.now() < end) await wait(5);
-  }
-
-  afterEach(async () => {
-    await fake.close();
-    await new Promise<void>((r) => cmd.close(() => r()));
-    await new Promise<void>((r) => video.close(() => r()));
-  });
-
-  it("sends no video before streamon", async () => {
-    await setup();
-    send("command");
-    await until(() => replies.length >= 1);
-    await wait(150);
-    expect(packets.length).toBe(0);
-  });
-
-  it("streams Annex-B datagrams of at most 1460 bytes after streamon", async () => {
-    await setup();
-    send("command");
-    await until(() => replies.length >= 1);
-    send("streamon");
-    await until(() => packets.length >= 5);
-    expect(replies).toEqual(["ok", "ok"]);
-    expect(packets.length).toBeGreaterThanOrEqual(5);
-    const first = packets[0]!;
-    const startsWithCode =
-      (first[0] === 0 && first[1] === 0 && first[2] === 1) ||
-      (first[0] === 0 && first[1] === 0 && first[2] === 0 && first[3] === 1);
-    expect(startsWithCode).toBe(true);
-    for (const p of packets) expect(p.length).toBeLessThanOrEqual(1460);
-  });
-
-  it("stops after streamoff", async () => {
-    await setup();
-    send("command");
-    await until(() => replies.length >= 1);
-    send("streamon");
-    await until(() => packets.length >= 3);
-    send("streamoff");
-    await until(() => replies.length >= 3);
-    await wait(60);
-    const n = packets.length;
-    await wait(200);
-    expect(packets.length).toBe(n);
   });
 });

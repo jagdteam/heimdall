@@ -12,7 +12,7 @@ Vision work here started once the Progress Report was in (2026-11-13). The rest 
 
 ## Set up
 
-Python 3.11 or newer, in this folder's own virtualenv. From `drone/`:
+Python 3.12 or newer (PyAV 19 needs it), in this folder's own virtualenv. From `drone/`:
 
 ```
 python3 -m venv .venv

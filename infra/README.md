@@ -22,6 +22,10 @@ Mosquitto 2.1 in Docker, listening only on TLS port 8883. Every client logs in, 
 
 The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts. It refuses any message over 4 KiB (`max_packet_size` in `mosquitto/mosquitto.conf`), so no login can fill that queue with huge messages.
 
+One login means one session: the broker names each client's session after its login, whatever client id the client sends (`use_username_as_clientid`). So no login can take over another's session, such as the server's with its queued readings. It also means each login has one connection at a time: a second connection as the same login pushes the first off, and one that starts clean throws away that login's queued messages. Never log in as `server` by hand while the server's readings matter.
+
+Updating a broker that ran before this rule (HMDL-62): the server's old session, `heimdall-server`, can no longer be reached and keeps collecting readings. Once the server has stored everything (its log goes quiet), run `docker compose --env-file ../.env down` from `infra/`, then `docker volume rm heimdall_mosquitto-data`, then start it again. This deletes only the broker's queued messages; readings in InfluxDB and Grafana's settings stay.
+
 ## InfluxDB and Grafana
 
 InfluxDB 2 keeps every reading in the bucket `heimdall` for 30 days, in the layout `docs/data-schema.md` gives. Grafana shows them. Its InfluxDB data source and its dashboards load from `dashboard/` at every start, so a fresh start needs no clicking.
@@ -72,6 +76,15 @@ To stop it, run `docker compose --env-file ../.env down` from `infra/`; queued m
 Every clone names this stack `heimdall`, so on one machine all clones share one stack and its data: `down -v` in any of them deletes the readings of all. To rehearse from a second clone on the stack's machine, stop the stack first (both use the same ports), then run `export COMPOSE_PROJECT_NAME=heimdall-rehearsal` in that clone's terminal before its `docker compose` commands. It then gets a stack and data of its own.
 
 When this machine's address changes, run `make-certs.sh` again with the new address, then `docker compose --env-file ../.env restart mosquitto`. It keeps the CA, so the node needs no new firmware.
+
+## The 72 h run machine
+
+The run needs the stack and the server up for 72 h straight, with every gap explained (HMDL-39, HMDL-40). On the run's machine, after Start it above:
+
+1. On Windows, keep it awake and reachable: in PowerShell opened with "Run as administrator", from the repo root, run `powershell -ExecutionPolicy Bypass -File infra\prep-windows-run-machine.ps1`. It turns off sleep and hibernate on mains power, makes closing the lid do nothing, and lets the node reach the broker (TCP 8883) and find the PC by name (UDP 5353) on any network profile. `-Undo` puts it back after the run. On a Mac, `caffeinate -s` in a terminal left open does the same for sleep.
+2. Pause Windows Update for the run (Settings, Windows Update, Pause updates), so it never restarts the PC on its own.
+3. In Docker Desktop, turn on "Start Docker Desktop when you sign in". Each service has `restart: unless-stopped`, so once Docker is up after a reboot the stack comes back by itself. Docker Desktop starts only after someone signs in, so a reboot still needs a sign-in: log the time as a gap.
+4. Start the server with `nohup bash server/run-forever.sh &` from the repo root (Git Bash on Windows). It starts the server again 5 s after any exit and writes everything to `server/logs/` (gitignored), with a `run-forever:` line for each start and exit, so each restart has a time and a reason.
 
 ## Test it
 

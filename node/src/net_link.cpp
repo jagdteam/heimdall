@@ -27,8 +27,16 @@ void NetLink::begin() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);  // the core gives up after some failure reasons; poll() retries instead
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);  // returns at once; the link comes up in the background
-  joinStartMs_ = millis();
+  scheduleRetry(millis());  // if the first join fails, the first retry comes 1 s from now
   configTime(0, 0, "pool.ntp.org", "time.google.com");
+}
+
+// Plans the next rejoin and says when it is. The wait starts at 1 s, doubles after each retry
+// (1, 2, 4, 8, 16, 32 s) and stops growing at 60 s.
+void NetLink::scheduleRetry(uint32_t now) {
+  nextRetryMs_ = now + retryDelayS_ * 1000UL;
+  Serial.printf("WIFI: retry in %lu s\n", (unsigned long)retryDelayS_);
+  retryDelayS_ = retryDelayS_ * 2 > kMaxRetryS ? kMaxRetryS : retryDelayS_ * 2;
 }
 
 void NetLink::poll() {
@@ -38,10 +46,11 @@ void NetLink::poll() {
     if (up) {
       Serial.printf("WIFI: connected %s\n", WiFi.localIP().toString().c_str());
       reasonPrinted_ = 0;
+      retryDelayS_ = 1;  // connected: the next drop starts again at 1 s
     } else {
       Serial.println("WIFI: lost");
-      WiFi.reconnect();  // returns at once
-      joinStartMs_ = millis();
+      retryDelayS_ = 1;
+      scheduleRetry(millis());
     }
   }
   uint8_t reason = lastReason;
@@ -49,9 +58,10 @@ void NetLink::poll() {
     reasonPrinted_ = reason;
     Serial.printf("WARNING: Wi-Fi join failed, reason %u\n", reason);
   }
-  if (!up && millis() - joinStartMs_ >= kRetryMs) {
+  uint32_t now = millis();
+  if (!up && (int32_t)(now - nextRetryMs_) >= 0) {
     WiFi.reconnect();  // returns at once; same network and password
-    joinStartMs_ = millis();
+    scheduleRetry(now);
   }
   if (!clockSet_ && time(nullptr) >= kClockSetEpoch) {
     clockSet_ = true;

@@ -54,12 +54,13 @@ const btns = (lt = 0, rt = 0) => {
 };
 const NOB = btns();
 
-describe("gamepadSticks", () => {
+describe("gamepadSticks (part 1)", () => {
   it("is neutral at rest and with missing axes or buttons", () => {
     expect(gamepadSticks([0, 0, 0, 0], NOB, 100)).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
     expect(gamepadSticks([], [], 100)).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
     expect(gamepadSticks([1], [], 100)).toEqual({ lr: 100, fb: 0, ud: 0, yaw: 0 });
   });
+
   it("maps the new layout: left X = lr, left Y = fb (up = forward), right X = yaw, right Y unused", () => {
     expect(gamepadSticks([1, 0, 0, 0], NOB, 100).lr).toBe(100);
     expect(gamepadSticks([-1, 0, 0, 0], NOB, 100).lr).toBe(-100);
@@ -70,56 +71,68 @@ describe("gamepadSticks", () => {
     expect(gamepadSticks([0, 0, 0, 1], NOB, 100)).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
     expect(gamepadSticks([0, 0, 0, -1], NOB, 100)).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
   });
+
   it("triggers: RT only = up, LT only = down, both = cancel", () => {
     expect(gamepadSticks([0, 0, 0, 0], btns(0, 1), 100).ud).toBe(100);
     expect(gamepadSticks([0, 0, 0, 0], btns(1, 0), 100).ud).toBe(-100);
     expect(gamepadSticks([0, 0, 0, 0], btns(1, 1), 100).ud).toBe(0);
     expect(gamepadSticks([0, 0, 0, 0], btns(0, 0.5), 100).ud).toBeGreaterThan(0);
   });
+
   it("trigger deadzone 0.05, rescaled above it", () => {
     expect(gamepadSticks([0, 0, 0, 0], btns(0, 0.05), 100).ud).toBe(0);
     expect(gamepadSticks([0, 0, 0, 0], btns(0.05, 0), 100).ud).toBe(0);
     expect(gamepadSticks([0, 0, 0, 0], btns(0, 0.525), 100).ud).toBe(50);
     expect(gamepadSticks([0, 0, 0, 0], btns(0, 1), 100).ud).toBe(100);
   });
+
   it("applies the stick deadzone edge", () => {
     expect(gamepadSticks([0.15, 0, 0, 0], NOB, 100).lr).toBe(0);
     expect(gamepadSticks([-0.15, 0, 0, 0], NOB, 100).lr).toBe(0);
     expect(gamepadSticks([0.16, 0, 0, 0], NOB, 100).lr).toBeLessThanOrEqual(2);
     expect(gamepadSticks([0.3, 0, 0, 0], NOB, 100).lr).toBeGreaterThan(0);
   });
+
   it("default expo is 0 (linear): full stick at maxPct 100 gives 100", () => {
     expect(gamepadSticks([1, 0, 0, 0], NOB, 100).lr).toBe(100);
     expect(gamepadSticks([0.575, 0, 0, 0], NOB, 100).lr).toBe(50);
     expect(gamepadSticks([-0.575, 0, 0, 0], NOB, 100).lr).toBe(-50);
   });
+});
+
+describe("gamepadSticks (part 2)", () => {
   it("expo can still be passed: softer in the middle, full at the end", () => {
     expect(gamepadSticks([0.575, 0, 0, 0], NOB, 100, 0.15, 0.3).lr).toBe(39);
     expect(gamepadSticks([1, 0, 0, 0], NOB, 100, 0.15, 0.3).lr).toBe(100);
   });
+
   it("scales by maxPct", () => {
     expect(gamepadSticks([1, 0, 0, 0], NOB, 50).lr).toBe(50);
     expect(gamepadSticks([1, 0, 0, 0], NOB, 10).lr).toBe(10);
     expect(gamepadSticks([0, 0, 0, 0], btns(0, 1), 50).ud).toBe(50);
   });
+
   it("clamps out-of-range axes", () => {
     expect(gamepadSticks([5, 0, 0, 0], NOB, 100).lr).toBe(100);
     expect(gamepadSticks([-5, 0, 0, 0], NOB, 100).lr).toBe(-100);
   });
+
   it("never returns -0", () => {
     const s = gamepadSticks([-0.01, 0.01, -0.01, 0.01], NOB, 100);
     for (const v of [s.lr, s.fb, s.ud, s.yaw]) expect(Object.is(v, -0)).toBe(false);
   });
 });
 
-describe("speed limit", () => {
+describe("speed limit (part 1)", () => {
   const store = (init: Record<string, string> = {}) => {
     const m = new Map(Object.entries(init));
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
   };
+
   it("defaults to 100 when nothing is stored", () => {
     expect(loadSpeed(store())).toBe(100);
   });
+
   it("migrates a stored 50 to 100 once", () => {
     const s = store({ "gj.maxPct": "50" });
     expect(loadSpeed(s)).toBe(100);
@@ -129,6 +142,7 @@ describe("speed limit", () => {
     s.setItem("gj.maxPct", "50");
     expect(loadSpeed(s)).toBe(50);
   });
+
   it("a 50 set on purpose after a fresh start survives the next load", () => {
     const s = store();
     expect(loadSpeed(s)).toBe(100);
@@ -137,15 +151,25 @@ describe("speed limit", () => {
     expect(loadSpeed(s)).toBe(50);
     expect(loadSpeed(s)).toBe(50);
   });
+
   it("an old 50 with no marker becomes 100, then a deliberate 50 stays", () => {
     const s = store({ "gj.maxPct": "50" });
     expect(loadSpeed(s)).toBe(100);
     s.setItem("gj.maxPct", "50");
     expect(loadSpeed(s)).toBe(50);
   });
+
   it("keeps other stored values", () => {
     expect(loadSpeed(store({ "gj.maxPct": "70" }))).toBe(70);
   });
+});
+
+describe("speed limit (part 2)", () => {
+  const store = (init: Record<string, string> = {}) => {
+    const m = new Map(Object.entries(init));
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+  };
+
   it("D-pad steps by 10 and clamps at 10 and 100", () => {
     expect(stepSpeed(50, 1)).toBe(60);
     expect(stepSpeed(50, -1)).toBe(40);
@@ -154,6 +178,7 @@ describe("speed limit", () => {
     expect(stepSpeed(95, 1)).toBe(100);
     expect(stepSpeed(15, -1)).toBe(10);
   });
+
   it("one press = one step, holding does not repeat", () => {
     let cur = 50;
     let prev: boolean[] = [];

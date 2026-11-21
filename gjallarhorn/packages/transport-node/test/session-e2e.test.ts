@@ -5,37 +5,40 @@ import { createNodeUdpTransport } from "../src/index";
 
 const STATE_PORT = 18990;
 
-describe("TelloSession over real UDP against fake-tello", () => {
-  let fake: FakeTello;
-  let session: TelloSession;
+let fake: FakeTello;
 
-  async function setup() {
-    fake = await startFakeTello({
-      host: "127.0.0.1",
-      commandPort: 0,
-      stateSendPort: STATE_PORT,
-      takeoffDelayMs: 100,
-      landDelayMs: 100,
-      moveDelayMs: 50,
-    });
-    const transport = await createNodeUdpTransport({
-      droneIp: "127.0.0.1",
-      commandPort: fake.port,
-      statePort: STATE_PORT,
-      bindAddress: "127.0.0.1",
-    });
-    session = new TelloSession(transport, { commandPort: fake.port, statePort: STATE_PORT, link: { degradedMs: 150, lostMs: 300 } });
-  }
-  /** Connect, then wait for the first state packet: takeoff is refused while the link is "lost". */
-  async function connected() {
-    await session.connect();
-    await vi.waitFor(() => expect(session.link).toBe("ok"), { timeout: 1000 });
-  }
-  afterEach(async () => {
-    await session.close();
-    await fake.close();
+let session: TelloSession;
+
+async function setup() {
+  fake = await startFakeTello({
+    host: "127.0.0.1",
+    commandPort: 0,
+    stateSendPort: STATE_PORT,
+    takeoffDelayMs: 100,
+    landDelayMs: 100,
+    moveDelayMs: 50,
   });
+  const transport = await createNodeUdpTransport({
+    droneIp: "127.0.0.1",
+    commandPort: fake.port,
+    statePort: STATE_PORT,
+    bindAddress: "127.0.0.1",
+  });
+  session = new TelloSession(transport, { commandPort: fake.port, statePort: STATE_PORT, link: { degradedMs: 150, lostMs: 300 } });
+}
 
+/** Connect, then wait for the first state packet: takeoff is refused while the link is "lost". */
+async function connected() {
+  await session.connect();
+  await vi.waitFor(() => expect(session.link).toBe("ok"), { timeout: 1000 });
+}
+
+afterEach(async () => {
+  await session.close();
+  await fake.close();
+});
+
+describe("TelloSession over real UDP against fake-tello (part 1)", () => {
   it("connects, receives state, link ok", async () => {
     await setup();
     const states: number[] = [];
@@ -69,7 +72,9 @@ describe("TelloSession over real UDP against fake-tello", () => {
     expect(session.phase).toBe("sdk");
     expect(fake.flying).toBe(false);
   });
+});
 
+describe("TelloSession over real UDP against fake-tello (part 2)", () => {
   it("goes lost when state stops; land still goes out", async () => {
     await setup();
     await connected();

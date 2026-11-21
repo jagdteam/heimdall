@@ -1,0 +1,87 @@
+/* Stage panel: phase label and tones, readouts, link dot and the log list. */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.label {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+.stage {
+  font-size: 48px;
+  font-weight: 700;
+  margin: 6px 0 20px;
+}
+
+.tone-neutral {
+  color: var(--muted);
+}
+.tone-busy {
+  color: var(--busy);
+}
+.tone-good {
+  color: var(--good);
+}
+.tone-bad {
+  color: var(--bad);
+}
+
+.readouts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 0 0 24px;
+}
+
+.readouts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.readouts dd {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: var(--muted);
+}
+.dot.link-good {
+  background: var(--good);
+}
+.dot.link-weak {
+  background: var(--busy);
+}
+.dot.link-lost {
+  background: var(--bad);
+}
+
+.log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.log li {
+  padding: 3px 0;
+}
+
+.log li:first-child {
+  color: var(--text);
+}

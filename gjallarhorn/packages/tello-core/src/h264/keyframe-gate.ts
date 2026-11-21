@@ -10,10 +10,12 @@ export class KeyframeGate {
   private pps: Uint8Array | null = null;
   private isOpen = false;
 
+  /** True once the first keyframe with SPS and PPS has passed; from then on every unit goes through. */
   get open(): boolean {
     return this.isOpen;
   }
 
+  /** Remember SPS and PPS; open at the first keyframe once both are known (adding remembered ones in front if the unit lacks them), and pass everything on after that. Returns null while closed. */
   push(au: AccessUnit): AccessUnit | null {
     if (this.isOpen) return au;
     let hasSps = false;

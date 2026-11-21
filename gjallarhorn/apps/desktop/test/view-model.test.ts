@@ -27,7 +27,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   ...o,
 });
 
-describe("viewModel", () => {
+describe("viewModel (part 1)", () => {
   it("maps phase to label and tone", () => {
     const table: Array<[Phase, string, string]> = [
       ["idle", "Not connected", "neutral"],
@@ -71,7 +71,9 @@ describe("viewModel", () => {
     expect(pend).toMatchObject({ landEnabled: false, landLabel: "Landing after takeoff…", emergencyEnabled: true });
     expect(viewModel(snap({ phase: "flying", basePhase: "flying", link: "ok" })).landLabel).toBe("Land");
   });
+});
 
+describe("viewModel (part 2)", () => {
   it("enables land and emergency by base phase", () => {
     const at = (basePhase: Phase) => viewModel(snap({ phase: basePhase, basePhase, link: "ok" }));
     expect(at("takingoff").landEnabled).toBe(true);
@@ -113,7 +115,9 @@ describe("viewModel", () => {
     expect(vm.emergencyEnabled).toBe(true);
     expect(vm.takeoffEnabled).toBe(false);
   });
+});
 
+describe("viewModel (part 3)", () => {
   it("marks old readouts", () => {
     const vm = viewModel(snap({ battery: 87, heightCm: 80, stale: true }));
     expect(vm.batteryText).toBe("87% (old)");
@@ -146,7 +150,9 @@ describe("viewModel", () => {
     expect(viewModel(snap({ phase: "sdk", basePhase: "sdk" })).connectLabel).toBe("✓ Connected");
     expect(viewModel(snap({ phase: "flying", basePhase: "flying" })).connectLabel).toBe("✓ Connected");
   });
+});
 
+describe("viewModel (part 4)", () => {
   it("flags connected tone, disconnect and mode switch availability", () => {
     const at = (basePhase: Phase) => viewModel(snap({ phase: basePhase, basePhase }));
     expect(at("idle").connectedTone).toBe(false);
@@ -190,7 +196,9 @@ describe("viewModel", () => {
     expect(none.wifiText).toBe("Wi-Fi: not connected");
     expect(none.wifiTone).toBe("bad");
   });
+});
 
+describe("viewModel (part 5)", () => {
   it("shows the join button only for real, supported, off-Tello, idle", () => {
     const w = { supported: true, connected: false, ssid: null, onTello: false, signalPct: null };
     expect(viewModel(snap({ mode: "real", wifi: w })).showJoinWifi).toBe(true);

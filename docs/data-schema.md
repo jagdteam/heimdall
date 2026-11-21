@@ -103,7 +103,7 @@ One ack per accepted reading, signed like a reading but with the server's own P-
 {"v":1,"node":"node-01","boot":3,"seq":51204,"state":"ok"}
 ```
 
-The node shows REF OK (green LED and OLED) only while it holds a valid ack for its own `node` and current `boot`, with `state` equal to `ok` and a `seq` within 3 of its current `seq` (the last 15 s). That way the green LED means the same as the server's `ok`, including when the server is `rejecting`. The ack is signed because otherwise anyone who can publish to the broker could turn the green LED on without the server checking anything.
+The node shows REF OK (green LED and OLED) only while it holds a valid ack for its own `node` and current `boot`, with `state` equal to `ok` and a `seq` at most 2 behind its current `seq` (its own reading and the next two, so REF OK goes off within 15 s of the last ok ack). That way the green LED means the same as the server's `ok`, including when the server is `rejecting`. The ack is signed because otherwise anyone who can publish to the broker could turn the green LED on without the server checking anything.
 
 ## Drone state (drone laptop to server)
 

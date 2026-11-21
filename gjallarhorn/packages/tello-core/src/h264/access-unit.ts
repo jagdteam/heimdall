@@ -10,6 +10,7 @@ export interface AccessUnit {
 
 const START_CODE = [0, 0, 0, 1];
 
+/** Join NAL units into one access unit, each preceded by a 4-byte start code. */
 export function makeAccessUnit(nals: Uint8Array[]): AccessUnit {
   let size = 0;
   for (const n of nals) size += 4 + n.length;
@@ -28,6 +29,7 @@ export class AccessUnitAssembler {
   private current: Uint8Array[] = [];
   private hasSlice = false;
 
+  /** Add a NAL unit; when it starts a new picture, return the finished access unit before it. */
   push(nal: Uint8Array): AccessUnit[] {
     const t = nalType(nal);
     const isSlice = t === 1 || t === 5;
@@ -48,6 +50,7 @@ export class AccessUnitAssembler {
     return out;
   }
 
+  /** Return what is left as a last access unit, or nothing. */
   flush(): AccessUnit[] {
     if (this.current.length === 0) return [];
     const au = makeAccessUnit(this.current);

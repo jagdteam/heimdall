@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { LinkMonitor, type LinkStatus } from "../src/link";
 
-describe("LinkMonitor", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+beforeEach(() => vi.useFakeTimers());
 
+afterEach(() => vi.useRealTimers());
+
+describe("LinkMonitor (part 1)", () => {
   it("is lost before the first heartbeat", () => {
     const m = new LinkMonitor();
     m.start();
@@ -44,7 +45,9 @@ describe("LinkMonitor", () => {
     expect(seen).toEqual(["ok", "degraded", "lost", "ok"]);
     m.stop();
   });
+});
 
+describe("LinkMonitor (part 2)", () => {
   it("unsubscribe works", () => {
     const m = new LinkMonitor();
     const seen: LinkStatus[] = [];

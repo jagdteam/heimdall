@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoldToConfirm } from "../src/renderer/hold-to-confirm";
 
-describe("HoldToConfirm", () => {
+describe("HoldToConfirm (part 1)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -43,6 +44,16 @@ describe("HoldToConfirm", () => {
     expect(p).toBeGreaterThan(0.4);
     expect(p).toBeLessThan(0.6);
   });
+});
+
+describe("HoldToConfirm (part 2)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("cancels on early end and never confirms", () => {
     const onConfirm = vi.fn();
@@ -69,6 +80,16 @@ describe("HoldToConfirm", () => {
     h.end();
     expect(onCancel).not.toHaveBeenCalled();
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HoldToConfirm (part 3)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("ignores repeated begin", () => {
@@ -124,7 +145,16 @@ describe("emergency hold", () => {
 
   it("the button, Esc (both share `hold`) and LB+RB (`padEmergency`) all use it; other holds stay 1 s", async () => {
     const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("../src/renderer/App.tsx", import.meta.url), "utf8");
+    // App.tsx was split by responsibility; the checks below scan all the files that hold its former code
+    const files = [
+      "App.tsx",
+      "app-constants.ts",
+      "hooks/use-hold-buttons.ts",
+      "components/hold-buttons.tsx",
+      "components/controls-panel.tsx",
+      "components/input-panel.tsx",
+    ];
+    const src = files.map((f) => readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), "utf8")).join("\n");
     const use = (name: string) => new RegExp(String.raw`const ${name} = useMemo\(\s*\(\) =>\s*createEmergencyHold\(`).test(src);
     expect(use("hold")).toBe(true);
     expect(use("padEmergency")).toBe(true);

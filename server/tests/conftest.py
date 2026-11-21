@@ -107,7 +107,7 @@ class Broker:
     def wait_until_ready(self) -> None:
         """Waits up to 30 s for the broker to take a login over TLS."""
         deadline = time.monotonic() + 30
-        while not accepts_server_login(self):
+        while not accepts_a_login(self):
             if time.monotonic() > deadline:
                 pytest.fail("the test broker took no login within 30 s")
             time.sleep(0.5)
@@ -120,11 +120,14 @@ def docker_is_running() -> bool:
     return subprocess.run(["docker", "info"], capture_output=True).returncode == 0
 
 
-def accepts_server_login(broker: Broker) -> bool:
-    """True when the broker completes a TLS login as server right now."""
+def accepts_a_login(broker: Broker) -> bool:
+    """True when the broker completes a TLS login right now. It logs in as
+    tello-01, which no server test uses: the broker names each session after
+    its login, so a check as server would share the running server's session,
+    push it off, and, starting clean, throw away the readings queued for it."""
     client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
     client.tls_set(ca_certs=str(broker.ca_file), tls_version=ssl.PROTOCOL_TLS_CLIENT)
-    client.username_pw_set("server", broker.passwords["server"])
+    client.username_pw_set("tello-01", broker.passwords["tello-01"])
     try:
         return client.connect(broker.host, broker.port) == mqtt.MQTT_ERR_SUCCESS
     except OSError:
@@ -141,11 +144,12 @@ def running_broker(root: Path, project: str, port: int):
     if not docker_is_running():
         pytest.skip("needs Docker running: these tests start the broker from infra/")
     certs = make_certs(root / "make-certs")
-    passwords = {"server": secrets.token_hex(16), "node-01": secrets.token_hex(16)}
+    passwords = {login: secrets.token_hex(16) for login in ("server", "node-01", "tello-01")}
     (root / "broker.env").write_text(
         f"MQTT_PORT={port}\n"
         f"MQTT_PASSWORD={passwords['server']}\n"
         f"MQTT_NODE_01_PASSWORD={passwords['node-01']}\n"
+        f"MQTT_TELLO_01_PASSWORD={passwords['tello-01']}\n"
     )
     broker = Broker("localhost", port, certs / "ca.crt", passwords, project, root)
     try:
@@ -177,14 +181,16 @@ class ServerProcess:
     """The server started as python -m heimdall_server --env-file <file>, with
     every line it prints (output and log) collected as it arrives."""
 
-    def __init__(self, env_file: Path, output_closed: bool = False) -> None:
-        """Starts the server with the given env file. Settings from the test's
-        own shell are left out, so a developer's MQTT_* variables cannot leak in.
-        With output_closed, its standard output is closed from the start, as
-        when it runs into | head -1 after the first line, and only its log is collected."""
+    def __init__(self, env_file: Path, *options: str, output_closed: bool = False) -> None:
+        """Starts the server with the given env file and any other options.
+        Settings from the test's own shell are left out, so a developer's
+        MQTT_* variables cannot leak in. With output_closed, its standard
+        output is closed from the start, as when it runs into | head -1 after
+        the first line, and only its log is collected."""
         env = {key: value for key, value in os.environ.items() if not key.startswith("MQTT_")}
+        command = [sys.executable, "-u", "-m", "heimdall_server", "--env-file", str(env_file)]
         self._process = subprocess.Popen(
-            [sys.executable, "-u", "-m", "heimdall_server", "--env-file", str(env_file)],
+            [*command, *options],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if output_closed else subprocess.STDOUT,
             text=True,

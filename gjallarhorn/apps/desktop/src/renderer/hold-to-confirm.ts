@@ -16,14 +16,17 @@ export class HoldToConfirm {
   private confirmTimer: ReturnType<typeof setTimeout> | undefined;
   private active = false;
 
+  /** Use the given hold time, or 1000 ms when none is given. */
   constructor(private readonly opts: HoldToConfirmOptions) {
     this.holdMs = opts.holdMs ?? 1000;
   }
 
+  /** True from begin() until the hold confirms or is cancelled. */
   get holding(): boolean {
     return this.active;
   }
 
+  /** Start the hold: report progress every 16 ms and confirm once holdMs has passed. Does nothing if already holding. */
   begin(): void {
     if (this.active) return;
     this.active = true;
@@ -40,6 +43,7 @@ export class HoldToConfirm {
     }, this.holdMs);
   }
 
+  /** Let go early: stop the timers, report the cancel and reset progress to 0. Does nothing if not holding. */
   end(): void {
     if (!this.active) return;
     this.stopTimers();
@@ -48,6 +52,7 @@ export class HoldToConfirm {
     this.opts.onProgress?.(0);
   }
 
+  /** Stop the progress and confirm timers. */
   private stopTimers(): void {
     if (this.tick !== undefined) clearInterval(this.tick);
     if (this.confirmTimer !== undefined) clearTimeout(this.confirmTimer);

@@ -12,6 +12,7 @@ export type ParseResult = ({ ok: true } & PacketFields) | { ok: false; reason: s
 const HEADER = 9;
 const MIN_LEN = 11;
 
+/** Build a binary packet: start byte, length, header CRC8, type, id, sequence, payload and a trailing CRC16. */
 export function buildPacket(p: PacketFields): Uint8Array {
   const total = MIN_LEN + p.payload.length;
   const out = new Uint8Array(total);
@@ -27,6 +28,7 @@ export function buildPacket(p: PacketFields): Uint8Array {
   return out;
 }
 
+/** Check a packet's start byte, length and both CRCs; return its fields, or the reason it was rejected. */
 export function parsePacket(buf: Uint8Array): ParseResult {
   if (buf.length < MIN_LEN) return { ok: false, reason: `too short (${buf.length} bytes)` };
   if (buf[0] !== 0xcc) return { ok: false, reason: `bad start byte 0x${buf[0]!.toString(16)}` };

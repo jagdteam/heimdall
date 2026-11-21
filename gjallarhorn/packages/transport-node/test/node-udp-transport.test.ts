@@ -34,25 +34,28 @@ const text = (d: Uint8Array) => Buffer.from(d).toString("ascii");
 const sendTo = (s: dgram.Socket, port: number, msg: string) =>
   new Promise<void>((res, rej) => s.send(msg, port, "127.0.0.1", (e) => (e ? rej(e) : res())));
 
-describe("NodeUdpTransport", () => {
-  let drone: dgram.Socket;
-  let t: NodeUdpTransport | undefined;
-  beforeEach(async () => {
-    [STATE, VIDEO, BLOCK] = (await freePorts(3)) as [number, number, number];
-  });
-  afterEach(async () => {
-    await t?.close();
-    t = undefined;
-    await closeSock(drone);
-  });
+let drone: dgram.Socket;
 
-  async function setup(extra: Parameters<typeof createNodeUdpTransport>[0] = {}) {
-    drone = await bindDrone();
-    const port = drone.address().port;
-    t = await createNodeUdpTransport({ droneIp: "127.0.0.1", commandPort: port, bindAddress: "127.0.0.1", statePort: STATE, videoPort: VIDEO, ...extra });
-    return port;
-  }
+let t: NodeUdpTransport | undefined;
 
+beforeEach(async () => {
+  [STATE, VIDEO, BLOCK] = (await freePorts(3)) as [number, number, number];
+});
+
+afterEach(async () => {
+  await t?.close();
+  t = undefined;
+  await closeSock(drone);
+});
+
+async function setup(extra: Parameters<typeof createNodeUdpTransport>[0] = {}) {
+  drone = await bindDrone();
+  const port = drone.address().port;
+  t = await createNodeUdpTransport({ droneIp: "127.0.0.1", commandPort: port, bindAddress: "127.0.0.1", statePort: STATE, videoPort: VIDEO, ...extra });
+  return port;
+}
+
+describe("NodeUdpTransport (part 1)", () => {
   it("send reaches the drone socket", async () => {
     const port = await setup();
     const got = new Promise<string>((r) => drone.once("message", (m) => r(m.toString())));
@@ -94,7 +97,9 @@ describe("NodeUdpTransport", () => {
     await wait(100);
     expect(seen).toEqual([]);
   });
+});
 
+describe("NodeUdpTransport (part 2)", () => {
   it("drops datagrams whose source is not the drone ip", async () => {
     await setup({ droneIp: "10.255.255.1" });
     const seen: string[] = [];
