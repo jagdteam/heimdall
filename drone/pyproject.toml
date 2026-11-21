@@ -26,6 +26,10 @@ dev = [
   "pytest>=9.2,<10",
   "ruff>=0.17,<0.18",
 ]
+# Only for the flight report's charts: the report's text and CSV files need no extra.
+report = [
+  "matplotlib>=3.11,<4",  # draws each hover's chart (hover-N.png)
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
