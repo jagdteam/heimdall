@@ -21,7 +21,7 @@
 # every restart in the run has a time and a reason.
 set -uo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 if [ -x .venv/Scripts/python.exe ]; then
   python=.venv/Scripts/python.exe   # Windows virtualenv
