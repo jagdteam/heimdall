@@ -28,6 +28,19 @@ def clock(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).strftime("%H:%M:%S")
 
 
+def rc_frames_per_second(lines: list[dict]) -> float | None:
+    """The rc frames Gjallarhorn sent a second. It logs an rc event with count 1
+    whenever the stick text changes and, once a second, one whose count is the
+    unchanged frames since the last event, so every frame is counted once: the
+    total is the sum of all counts, over the time from the first rc event to
+    the last. None with under two events (or all at one instant)."""
+    events = [line for line in lines if line["type"] == "rc" and "count" in line]
+    if len(events) < 2:
+        return None
+    span = line_seconds(events[-1]) - line_seconds(events[0])
+    return sum(event["count"] for event in events) / span if span > 0 else None
+
+
 def data_checks(
     log: FlightLog, packets: StatePackets, series: ShiftSeries, mark_count: int
 ) -> list[str]:
@@ -38,8 +51,8 @@ def data_checks(
     gaps = np.diff(packets.t_s)
     gaps = gaps[gaps > GAP_S]
     longest = f" (longest {gaps.max():.2f} s)" if len(gaps) else ""
-    counts = [line["count"] for line in log.lines if line["type"] == "rc" and "count" in line]
-    rc_rate = f"{np.mean(counts):.1f}" if counts else "n/a"
+    rate_rc = rc_frames_per_second(log.lines)
+    rc_rate = "n/a" if rate_rc is None else f"{rate_rc:.1f}"
     return [
         "data checks",
         f"  state packets: {rate:.1f} a second",
