@@ -13,6 +13,7 @@ What works now:
 - A fake drone for testing without flying.
 - A JSONL flight log per flight (every command, reply, state packet at about 10 Hz, stick frame and pilot action) and an HTML flight report.
 - Video (HMDL-45): the Video button relays the drone's raw H.264 to `127.0.0.1:11112` for the vision code and records it as an MP4 next to the flight log. See "Video" below.
+- Mark (HMDL-78, drift check): the Mark button, the M key or the Xbox Y button writes `{"type":"mark","n":1}` (then 2, 3 and so on) to the current flight log and shows "Mark n" for 1 s. One mark per press, so holding Y gives one mark. The count starts at 1 for each new flight log, Mark works only while a flight is being recorded, and it never sends anything to the drone. The HTML flight report lists the marks with their times.
 - A binary probe tool in `tools/tello-binary-probe/`.
 
 The Android and iOS apps from the old plan are not built.
