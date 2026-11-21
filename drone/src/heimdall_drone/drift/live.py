@@ -5,6 +5,7 @@ Gjallarhorn as one signed UDP datagram on this machine. It only sends
 measurements; it sends the drone nothing."""
 
 import argparse
+import json
 import logging
 import os
 import socket
@@ -12,6 +13,8 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
+from typing import TextIO
 
 import cv2
 
@@ -107,11 +110,40 @@ class LiveTracker:
         return sign_datagram(body, self._key)
 
 
-def run(key: bytes, relay_port: int, gj_port: int) -> int:
+class Recorder:
+    """Saves each message the tracker sends as one CSV row, so a flight's live
+    numbers can be checked afterwards. Each row is read back from the message's
+    own body, so it always matches what was sent."""
+
+    HEADER = "seq,ts,sent,dx,dy,ok"
+
+    def __init__(self, path: str | Path) -> None:
+        """Opens the file (replacing any old one) and writes the header; raises
+        OSError when it cannot be opened."""
+        self._file: TextIO = open(path, "w", encoding="ascii", newline="")  # noqa: SIM115
+        self._file.write(self.HEADER + "\n")
+        self._file.flush()
+
+    def write(self, datagram: bytes) -> None:
+        """Writes the row for a datagram that was sent, and flushes it so a
+        crash keeps it."""
+        body = json.loads(datagram.rsplit(b".", 1)[0])
+        ok = "true" if body["ok"] else "false"
+        row = [body["seq"], body["ts"], body["sent"], body["dx"], body["dy"], ok]
+        self._file.write(",".join(str(value) for value in row) + "\n")
+        self._file.flush()
+
+    def close(self) -> None:
+        """Closes the file."""
+        self._file.close()
+
+
+def run(key: bytes, relay_port: int, gj_port: int, record: Recorder | None = None) -> int:
     """Listens on relay_port and sends a datagram per measured frame to
     gj_port until the relay stops for IDLE_S seconds or Ctrl-C. Frames are
     decoded on a thread of their own and the tracker always takes the newest,
-    skipping any it is behind on. Returns 0."""
+    skipping any it is behind on. Each message sent is then written to record, if
+    given. Returns 0."""
     tracker = LiveTracker(key)
     out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     newest = NewestFrame()
@@ -133,13 +165,17 @@ def run(key: bytes, relay_port: int, gj_port: int) -> int:
 
             threading.Thread(target=decode, name="decode", daemon=True).start()
             while (frame := newest.get()) is not None:
+                datagram = tracker.datagram_for(frame)
                 try:
-                    out.sendto(tracker.datagram_for(frame), ("127.0.0.1", gj_port))
-                    sent += 1
+                    out.sendto(datagram, ("127.0.0.1", gj_port))
                 except OSError as error:
                     if not failed:
                         log.warning("a datagram to port %d failed: %s", gj_port, error)
                     failed += 1
+                else:
+                    sent += 1
+                    if record:  # after the send, so recording never delays it
+                        record.write(datagram)
     except KeyboardInterrupt:
         pass
     finally:
@@ -162,12 +198,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--relay-port", type=int, default=RELAY_PORT, help="Gjallarhorn's relay")
     parser.add_argument("--gj-port", type=int, default=GJ_PORT, help="where Gjallarhorn listens")
+    parser.add_argument("--record", help="save every message sent as a row of this CSV file")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
-    """Starts the tracker. Returns 2, with the reason on stderr, when the key
-    or a port cannot be used."""
+    """Starts the tracker. Returns 2, with the reason on stderr, when the key,
+    a port or the record file cannot be used."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args = parse_args(argv)
     try:
@@ -180,10 +217,18 @@ def main(argv: list[str]) -> int:
         log.error("%s", error)
         return 2
     try:
-        return run(key, args.relay_port, args.gj_port)
+        record = Recorder(args.record) if args.record else None
+    except OSError as error:
+        log.error("cannot open the record file %s: %s", args.record, error)
+        return 2
+    try:
+        return run(key, args.relay_port, args.gj_port, record)
     except OSError as error:
         log.error("cannot listen on port %d: %s", args.relay_port, error)
         return 1
+    finally:
+        if record:
+            record.close()
 
 
 if __name__ == "__main__":

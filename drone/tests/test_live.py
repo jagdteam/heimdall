@@ -9,7 +9,7 @@ import av
 import numpy as np
 import pytest
 
-from heimdall_drone.drift.live import LiveTracker, NewestFrame
+from heimdall_drone.drift.live import LiveTracker, NewestFrame, Recorder, parse_args
 from heimdall_drone.drift.tracker_message import KEY_ENV, verify_datagram
 from heimdall_drone.frames import Frame
 from tests.test_picture_shift import moved, texture
@@ -137,3 +137,59 @@ def test_the_shift_across_skipped_frames_is_the_sum_across_the_gap():
     assert message["ts"] == round((START_S + 4 / 30) * 1000)
     assert message["dx"] == pytest.approx(24.0, abs=1.0)
     assert message["dy"] == pytest.approx(16.0, abs=1.0)
+
+
+def sent_messages(count: int) -> list[bytes]:
+    """Datagrams for a slid scene with a blank third frame (it and the next read ok false)."""
+    scene = texture(WIDTH, HEIGHT)
+    tracker = LiveTracker(KEY, clock=lambda: START_S + 0.02)
+    pictures = [moved(scene, 6.0 * i, 4.0 * i) for i in range(count)]
+    if count > 2:
+        pictures[2] = np.full((HEIGHT, WIDTH), 128, np.uint8)
+    return [tracker.datagram_for(frame_of(i, p, START_S + i / 30)) for i, p in enumerate(pictures)]
+
+
+def test_the_record_has_a_header_and_one_row_per_message_matching_its_body(tmp_path):
+    """Each row carries the sent message's seq, ts, sent, dx, dy and ok."""
+    path = tmp_path / "live.csv"
+    recorder = Recorder(path)
+    datagrams = sent_messages(4)
+    for data in datagrams:
+        recorder.write(data)
+    recorder.close()
+    lines = path.read_text().splitlines()
+    assert lines[0] == "seq,ts,sent,dx,dy,ok"
+    assert len(lines) == 5
+    for line, data in zip(lines[1:], datagrams, strict=True):
+        body = verify_datagram(data, KEY, round(START_S * 1000))
+        seq, ts, sent, dx, dy, ok = line.split(",")
+        assert (int(seq), int(ts), int(sent)) == (body["seq"], body["ts"], body["sent"])
+        assert (float(dx), float(dy)) == (body["dx"], body["dy"])
+        assert ok == ("true" if body["ok"] else "false")
+    assert [line.split(",")[0] for line in lines[1:]] == ["0", "1", "2", "3"]
+    assert [line.split(",")[5] for line in lines[1:]] == ["false", "true", "false", "false"]
+
+
+def test_a_row_can_be_read_before_the_file_is_closed(tmp_path):
+    """Every row is flushed, so a crash keeps what was written."""
+    path = tmp_path / "live.csv"
+    recorder = Recorder(path)
+    assert path.read_text() == "seq,ts,sent,dx,dy,ok\n"
+    recorder.write(sent_messages(1)[0])
+    assert len(path.read_text().splitlines()) == 2
+    recorder.close()
+
+
+def test_nothing_is_recorded_unless_asked():
+    """The option is off by default."""
+    assert parse_args([]).record is None
+    assert parse_args(["--record", "x.csv"]).record == "x.csv"
+
+
+def test_an_unopenable_record_path_exits_2_with_a_clear_error(tmp_path):
+    """The folder does not exist: exit 2 naming the path, before any video is read."""
+    path = tmp_path / "missing" / "live.csv"
+    result = run_module(["--record", str(path)], {KEY_ENV: "A" * 43})
+    assert result.returncode == 2
+    assert "live.csv" in result.stderr
+    assert not path.exists()
