@@ -11,7 +11,7 @@ from PIL import Image
 from heimdall_drone.clips import ClipsError, LabeledClip, check_clips, needed, read_manifest
 from heimdall_drone.people import Person
 from tests.samples import write_image_mp4
-from tests.test_people import BUS_PHOTO
+from tests.test_people import BUS_PHOTO, needs_model
 
 
 class FixedFinder:
@@ -140,6 +140,7 @@ def test_a_clip_with_no_frames_is_refused_by_name(tmp_path):
         check([LabeledClip(clip, 0)], 0)
 
 
+@needs_model
 def test_the_command_counts_a_clip_with_the_real_model(tmp_path):
     """python -m heimdall_drone.clips --file prints the clip's count."""
     photo = np.asarray(Image.open(BUS_PHOTO).convert("RGB"))
@@ -147,12 +148,13 @@ def test_the_command_counts_a_clip_with_the_real_model(tmp_path):
     command = [sys.executable, "-m", "heimdall_drone.clips", "--file", str(clip)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
     assert result.returncode == 0, result.stderr
-    # The last line: the first run also prints the model's download progress.
     assert result.stdout.strip().splitlines()[-1] == "bus.mp4: counted 4 (4 in 100% of 5 frames)"
 
 
+@needs_model
 def test_the_command_exits_1_when_the_check_fails(tmp_path):
-    """A failed check exits 1, so a script can tell."""
+    """A failed check exits 1, so a script can tell. It loads the real model, so it
+    is skipped when drone/models/yolov8s.pt is missing."""
     image = np.zeros((120, 160, 3), np.uint8)
     write_image_mp4(tmp_path / "empty.mp4", image, 2)
     manifest = write_manifest(tmp_path, "empty.mp4,3\n")

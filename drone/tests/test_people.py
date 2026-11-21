@@ -17,6 +17,13 @@ from tests.samples import write_image_mp4
 # Ultralytics' own photo of a street with 4 people in it, which ships with the package.
 BUS_PHOTO = ASSETS / "bus.jpg"
 
+# Tests that run the real model skip when its weights are not in drone/models/, so
+# pytest never downloads them and passes offline.
+needs_model = pytest.mark.skipif(
+    not (MODELS / "yolov8s.pt").exists(),
+    reason="drone/models/yolov8s.pt is missing; run heimdall_drone.clips once online to fetch it",
+)
+
 
 class ScriptedFinder:
     """Stands in for PeopleFinder: gives each frame the next number of people
@@ -52,9 +59,10 @@ def test_count_clip_asks_the_finder_about_every_frame():
     assert count_clip(range(5), ScriptedFinder([1, 2, 2, 2, 0])).people == 2
 
 
+@needs_model
 def test_the_real_model_counts_the_4_people_in_ultralytics_bus_photo(tmp_path):
     """YOLOv8s with ByteTrack, on 10 frames of the bus photo as a clip, counts
-    4 people. The first run downloads the model into drone/models/."""
+    4 people. Skipped when drone/models/yolov8s.pt is missing."""
     photo = np.asarray(Image.open(BUS_PHOTO).convert("RGB"))
     clip = write_image_mp4(tmp_path / "bus.mp4", photo, 10)
     finder = PeopleFinder(MODELS / "yolov8s.pt")

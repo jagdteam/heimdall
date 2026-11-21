@@ -89,7 +89,7 @@ Ultralytics sends anonymous usage reports online by default; loading the people 
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
 
-The tests make their own video with PyAV, so they need no drone and no recordings: H.264 sent over UDP as Gjallarhorn relays it, and MP4 files as a recording is saved. Two tests run the real model on Ultralytics' own photo of a street with 4 people in it (`bus.jpg`, shipped with the package), so the first run needs the internet to download the model.
+The tests make their own video with PyAV, so they need no drone and no recordings: H.264 sent over UDP as Gjallarhorn relays it, and MP4 files as a recording is saved. Three tests run the real model, two of them on Ultralytics' own photo of a street with 4 people in it (`bus.jpg`, shipped with the package). They skip when `drone/models/yolov8s.pt` is missing, so `pytest` passes offline and never downloads the model; run `python -m heimdall_drone.clips --file clip.mp4` once online to fetch it, then they run.
 
 ## Checked so far
 
