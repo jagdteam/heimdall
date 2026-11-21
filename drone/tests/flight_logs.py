@@ -19,9 +19,17 @@ def entry(offset_s: float, kind: str, **fields: object) -> dict:
     }
 
 
-def state(offset_s: float, yaw: int) -> dict:
-    """A state packet line with the drone facing yaw degrees."""
-    return entry(offset_s, "state", pitch=0, roll=0, yaw=yaw, tof=120, h=100)
+def state(offset_s: float, yaw: int, **fields: object) -> dict:
+    """A state packet line with the drone facing yaw degrees, level and still;
+    fields (pitch, agx, tof, and so on) replace any of the other values."""
+    values = {"pitch": 0, "roll": 0, "tof": 120, "h": 100, "vgx": 0, "vgy": 0, "vgz": 0}
+    values |= {"agx": 0.0, "agy": 0.0, "agz": -1000.0} | fields
+    return entry(offset_s, "state", yaw=yaw, **values)
+
+
+def mark(offset_s: float, number: int) -> dict:
+    """A Mark button press line, the number-th of the flight."""
+    return entry(offset_s, "mark", n=number)
 
 
 def flight_log_lines(yaws: list[int] | None = None) -> list[dict]:
