@@ -27,19 +27,36 @@ class Frame:
     video: av.VideoFrame
 
     @property
+    def _quarter_turns(self) -> int:
+        """How many quarter turns counterclockwise the frame is shown turned by:
+        its video's rotation flag, in degrees, as a phone flags a portrait clip."""
+        return round(self.video.rotation / 90)
+
+    @property
     def width(self) -> int:
-        """The frame's width in pixels."""
-        return self.video.width
+        """The frame's width in pixels, upright."""
+        return self.video.height if self._quarter_turns % 2 else self.video.width
 
     @property
     def height(self) -> int:
-        """The frame's height in pixels."""
-        return self.video.height
+        """The frame's height in pixels, upright."""
+        return self.video.width if self._quarter_turns % 2 else self.video.height
 
-    def bgr(self) -> np.ndarray:
-        """The frame as a height x width x 3 array of blue, green, red bytes,
-        the layout OpenCV and the vision steps after this one take."""
-        return self.video.to_ndarray(format="bgr24")
+    def bgr(self, max_side: int | None = None) -> np.ndarray:
+        """The frame upright as a height x width x 3 array of blue, green, red
+        bytes, the layout OpenCV and the vision steps after this one take. With
+        max_side, it is first shrunk so its longer side is at most that many
+        pixels; a frame already that small is left its own size."""
+        width, height = self.video.width, self.video.height
+        longest = max(width, height)
+        if max_side is not None and longest > max_side:
+            scale = max_side / longest
+            # Even sizes, which every pixel format FFmpeg converts through accepts.
+            width = max(2, 2 * int(width * scale / 2))
+            height = max(2, 2 * int(height * scale / 2))
+        image = self.video.reformat(width=width, height=height, format="bgr24").to_ndarray()
+        # np.rot90 turns counterclockwise by 90 per step, as the flag counts.
+        return np.ascontiguousarray(np.rot90(image, self._quarter_turns))
 
 
 class H264Frames:
