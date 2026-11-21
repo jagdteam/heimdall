@@ -21,11 +21,11 @@ Grafana cannot save over or delete these dashboards, so the files here stay the 
 | Reference pressure | The node's newest pressure, in hPa. Blank ("No reading") once no reading has arrived for 15 s, when the server calls the node stale. | `node_reading.p_hpa` |
 | Node state | The server's state for the node: REF OK (green), Unarmed (blue), Stale (orange), Tamper or Rejecting (red). "No state" (orange) once the server has written none for 15 s. | `node_state.state` |
 | Last reading age | How old the newest reading was at the server's last state write: green under 15 s, orange under 60 s, red above. | `node_state.age_s` |
-| Signatures verified | Accepted readings as a percentage of accepted plus rejected messages in the time shown. 100 % means nothing was dropped. "No rejects" while there is nothing rejected to count. | `node_reading.seq`, `node_reject.count` |
+| Signatures verified | Accepted readings as a percentage of accepted plus rejected messages in the time shown, leaving out duplicate resends. 100 % means nothing was dropped. "No rejects" while there is nothing rejected to count. | `node_reading.seq`, `node_reject.count` |
 | **72 h run** | | |
 | Readings received | Readings as a percentage of one every 5 s between the first and last reading in the time shown, so a node that was off before the first or after the last is not counted (Readings per hour shows that). | `node_reading.seq` |
 | Reboots | How many times the node rebooted in the time shown: its highest boot number minus its lowest. | `node_reading.boot` |
-| Rejected messages | Messages the server dropped in the time shown. Green at 0. | `node_reject.count` |
+| Rejected messages | Messages the server dropped in the time shown, every reason except `duplicate` (a QoS 1 resend of a reading already stored). Green at 0. | `node_reject.count` |
 | Reference pressure history | Every reading. The line breaks wherever readings stop for more than 15 s, so a stopped node shows as a gap, never a flat line. | `node_reading.p_hpa` |
 | Reference drift as height error | The change in mean pressure each 10 min as the height error a drone would get from a stale reference, at 8.43 m per hPa near sea level. Positive means the drone would read too high. | `node_reading.p_hpa` |
 | Data freshness | The age of the newest reading at each state write, with a dashed line at 15 s, where the server calls the node stale. Breaks at a gap. | `node_state.age_s` |

@@ -1590,7 +1590,7 @@
       "id": 13,
       "type": "stat",
       "title": "Signatures verified",
-      "description": "Accepted readings as a percentage of accepted readings plus rejected messages (node_reject) in the time shown. 100 % means the server dropped nothing. Worked out by Grafana from the two counts. \"No rejects\" while there is no reject to count.",
+      "description": "Accepted readings as a percentage of accepted readings plus rejected messages (node_reject, leaving out duplicate resends) in the time shown. 100 % means the server dropped nothing. Worked out by Grafana from the two counts. \"No rejects\" while there is no reject to count.",
       "gridPos": {
         "x": 18,
         "y": 11,
@@ -1622,7 +1622,7 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") FROM \"node_reject\" WHERE $timeFilter",
+          "query": "SELECT sum(\"count\") FROM \"node_reject\" WHERE \"reason\" != 'duplicate' AND $timeFilter",
           "alias": "Count",
           "hide": true
         },
@@ -1925,7 +1925,7 @@
       "id": 15,
       "type": "stat",
       "title": "Rejected messages",
-      "description": "Messages the server dropped in the time shown, all reasons (node_reject). Green at 0.",
+      "description": "Messages the server dropped in the time shown, every reason except duplicate (node_reject). A duplicate is a QoS 1 resend of a reading already stored, not a failure; Readings accepted and rejected still shows it. Green at 0.",
       "gridPos": {
         "x": 16,
         "y": 17,
@@ -1945,7 +1945,7 @@
           },
           "rawQuery": true,
           "resultFormat": "time_series",
-          "query": "SELECT sum(\"count\") AS \"Rejected\" FROM \"node_reject\" WHERE $timeFilter"
+          "query": "SELECT sum(\"count\") AS \"Rejected\" FROM \"node_reject\" WHERE \"reason\" != 'duplicate' AND $timeFilter"
         }
       ],
       "fieldConfig": {

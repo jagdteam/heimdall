@@ -476,7 +476,7 @@ test_signatures_verified_is_accepted_over_accepted_plus_rejected() {
   write_now 'node_reading,node=node-01 p_hpa=1010.0,seq=70i'
   write_now 'node_reject,node=node-01,reason=bad_signature count=1i'
   influxql_number accepted "SELECT count(\"seq\") FROM \"node_reading\" WHERE \"node\" = 'node-01' AND time > now() - 1h"
-  influxql_number rejected 'SELECT sum("count") FROM "node_reject" WHERE time > now() - 1h'
+  influxql_number rejected "SELECT sum(\"count\") FROM \"node_reject\" WHERE \"reason\" != 'duplicate' AND time > now() - 1h"
   query_panel "Signatures verified"
   assert_status 200
   query_values E
@@ -486,10 +486,13 @@ test_signatures_verified_is_accepted_over_accepted_plus_rejected() {
 
 # With no reject to count, Rejected messages has no number and shows its "0",
 # Signatures verified has none and says "No rejects", and once a reject is
-# written Rejected messages counts it. Tests run in name order, and none
-# before this one writes a reject, so this is the one place a stack has none.
+# written Rejected messages counts it. A duplicate is a QoS 1 resend of a
+# reading already stored, not a failure, so neither tile counts it. Tests run
+# in name order, and none before this one writes a reject, so this is the one
+# place a stack has none.
 test_rejected_messages_is_zero_without_rejects_then_counts_them() {
   write_now 'node_reading,node=node-01 p_hpa=1010.0,seq=20i'
+  write_now 'node_reject,node=node-01,reason=duplicate count=3i'
   query_panel "Rejected messages"
   assert_status 200
   query_values A
