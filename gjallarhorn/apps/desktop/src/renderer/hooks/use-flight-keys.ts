@@ -28,6 +28,7 @@ function useKeyListeners(
   holdSource: MutableRefObject<UiSource>,
   deps: InputDeps,
   holds: HoldButtons,
+  markNow: () => void,
 ): void {
   const { hold } = holds;
   const takeoffBtn = holds.takeoff.btn;
@@ -41,6 +42,7 @@ function useKeyListeners(
         holdSource.current = "key";
         ui("emergency-hold-start", "key");
       }
+      if (e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && vmRef.current.markEnabled) markNow();
       onKeyDown(e, deps);
     };
     /** Key release goes to the shared key handler. */
@@ -67,11 +69,11 @@ function useKeyListeners(
       window.removeEventListener("blur", bl);
       document.removeEventListener("visibilitychange", vis);
     };
-  }, [deps, hold, takeoffBtn, hopBtn, resetBtn, groundBtn]);
+  }, [deps, hold, takeoffBtn, hopBtn, resetBtn, groundBtn, markNow]);
 }
 
 /**
- * Wire the keyboard (Space lands, Esc holds for emergency) and window focus to the flight input logic.
+ * Wire the keyboard (Space lands, Esc holds for emergency, M marks) and window focus to the flight input logic.
  * Returns the shared input deps, which the Emergency button uses too.
  */
 export function useFlightKeys(
@@ -80,6 +82,7 @@ export function useFlightKeys(
   holdSource: MutableRefObject<UiSource>,
   holds: HoldButtons,
   landNow: (source: UiSource) => void,
+  markNow: () => void,
 ): InputDeps {
   const { hold } = holds;
   const deps = useMemo<InputDeps>(
@@ -93,6 +96,6 @@ export function useFlightKeys(
     [hold],
   );
   useEndHoldsWhenBlocked(vm, deps, holds);
-  useKeyListeners(vmRef, holdSource, deps, holds);
+  useKeyListeners(vmRef, holdSource, deps, holds, markNow);
   return deps;
 }

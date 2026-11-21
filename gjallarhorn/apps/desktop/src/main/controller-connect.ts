@@ -86,6 +86,7 @@ export class ControllerConnect extends ControllerActions {
       appVersion: this.opts.appVersion ?? "dev",
     });
     this.recording = true;
+    this.markCount = 0;
     this.lastHint = this.netHint ?? this.hint;
     this.lastAlert = this.alert;
     if (this.wifi.supported) this.recordWifi();

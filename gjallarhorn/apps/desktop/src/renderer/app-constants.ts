@@ -25,6 +25,7 @@ export const INITIAL: Snapshot = {
   motorsDown: false,
   videoOn: false,
   relayPort: 11112,
+  recording: false,
 };
 
 /** All four sticks centred: the drone hovers. */
@@ -42,7 +43,11 @@ export const LIGHTS: Array<[string, number]> = [
   ["RB", 5],
   ["D-up", 12],
   ["D-down", 13],
+  ["Y", 3],
 ];
+
+/** The gamepad button that writes a mark (Y, standard mapping index 3). */
+export const MARK_BUTTON = 3;
 
 /** The help table: action, keyboard key, Xbox controller control. */
 export const MAPPING: Array<[string, string, string]> = [
@@ -55,4 +60,5 @@ export const MAPPING: Array<[string, string, string]> = [
   ["Take off", "Hold the button 1 s", "Hold A 1 s"],
   ["Land", "Space", "B"],
   ["Emergency", "Hold Esc 0.5 s", "Hold LB + RB 0.5 s"],
+  ["Mark (drift check)", "M", "Y"],
 ];

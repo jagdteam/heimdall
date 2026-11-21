@@ -15,6 +15,8 @@ export interface ViewModel {
   /** True when the Land control should call retryLand() instead of land(). */
   landIsRetry: boolean;
   emergencyEnabled: boolean;
+  /** Mark works only while a flight log is open. */
+  markEnabled: boolean;
   showLostBanner: boolean;
   batteryText: string;
   heightText: string;
@@ -121,6 +123,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     landIsRetry,
     emergencyEnabled:
       base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft) || s.mayBeAirborne,
+    markEnabled: s.recording,
     showLostBanner: s.phase === "lost",
     batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
     heightText: s.heightCm === null ? "–" : `${s.heightCm} cm${old}`,
