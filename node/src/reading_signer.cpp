@@ -30,35 +30,29 @@ bool ReadingSigner::begin() {
   return true;
 }
 
-const char* ReadingSigner::sign(const char* body, uint32_t seq) {
+bool ReadingSigner::sign(const char* body, uint32_t seq, uint8_t signature[64]) {
   if (!ready_) {
-    Serial.printf("ERROR: reading seq=%lu not sent: the ATECC608A did not start\n",
+    Serial.printf("ERROR: reading seq=%lu not queued: the ATECC608A did not start\n",
                   (unsigned long)seq);
-    return nullptr;
+    return false;
   }
   size_t inputLen = jwsSigningInput(body, strlen(body), input_, sizeof(input_));
   uint8_t digest[32];
   // is224 = 0 selects SHA-256.
   if (inputLen == 0 || mbedtls_sha256_ret((const unsigned char*)input_, inputLen, digest, 0) != 0) {
-    Serial.printf("ERROR: reading seq=%lu not sent: could not hash the signing input\n",
+    Serial.printf("ERROR: reading seq=%lu not queued: could not hash the signing input\n",
                   (unsigned long)seq);
-    return nullptr;
+    return false;
   }
-  uint8_t signature[64];  // r || s, 32 bytes each, as the JWS needs
   uint32_t start = millis();
   ATCA_STATUS status = atcab_sign(kKeySlot, digest, signature);
   lastSignMs_ = millis() - start;
   if (status != ATCA_SUCCESS) {
-    Serial.printf("ERROR: reading seq=%lu not sent: the ATECC608A refused to sign (status %d)\n",
+    Serial.printf("ERROR: reading seq=%lu not queued: the ATECC608A refused to sign (status %d)\n",
                   (unsigned long)seq, (int)status);
-    return nullptr;
+    return false;
   }
-  if (jwsCompact(input_, inputLen, signature, message_, sizeof(message_)) == 0) {
-    Serial.printf("ERROR: reading seq=%lu not sent: the signed message did not fit\n",
-                  (unsigned long)seq);
-    return nullptr;
-  }
-  return message_;
+  return true;
 }
 
 uint32_t ReadingSigner::lastSignMs() const { return lastSignMs_; }

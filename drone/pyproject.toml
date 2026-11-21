@@ -1,6 +1,6 @@
 # heimdall's drone vision: reads the Tello's video from Gjallarhorn's relay or
 # from a recorded flight, never from the Tello itself.
-# Install in its own virtualenv with Python 3.11 or newer, from this folder (see drone/README.md):
+# Install in its own virtualenv with Python 3.12 or newer (PyAV 19 needs it), from this folder:
 #   python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 [build-system]
@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 name = "heimdall-drone"
 version = "0.1.0"
 description = "Reads the Tello's video from Gjallarhorn's relay or a recording, with each frame's time"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 # Each dependency is held to its current major version, so an upgrade that
 # could break the vision code is a choice, never a surprise on a fresh install.
 dependencies = [
@@ -36,7 +36,7 @@ addopts = "-rs"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 # E, W: style errors. F: likely bugs. I: import order. B: common bug patterns.

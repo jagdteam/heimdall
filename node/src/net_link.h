@@ -13,8 +13,9 @@ class NetLink {
 
   // Prints "WIFI: connected <ip>" or "WIFI: lost" once per change, "WARNING: Wi-Fi join failed,
   // reason <n>" when the failure reason changes, and "TIME: set" the first time the clock reads
-  // 2026-01-01 or later. Rejoins at once when the link drops, and again every kRetryMs while it
-  // stays down. The core's own auto reconnect is off because it gives up after some failure
+  // 2026-01-01 or later. Rejoins 1 s after the link drops, then waits 2, 4, 8, 16, 32 and at
+  // most 60 s between tries while it stays down; a successful join resets the wait to 1 s. Each
+  // try prints "WIFI: retry in <s> s" when it is scheduled. The core's own auto reconnect is off because it gives up after some failure
   // reasons. Cheap; call it every loop pass.
   void poll();
 
@@ -30,11 +31,14 @@ class NetLink {
   uint64_t nowEpochMs() const;
 
  private:
-  static const uint32_t kRetryMs = 8000;  // retry the join after this long without Wi-Fi
+  static const uint32_t kMaxRetryS = 60;  // the longest wait between rejoin tries
+
+  void scheduleRetry(uint32_t now);
 
   bool wifiUp_ = false;          // last Wi-Fi state printed
   bool clockSet_ = false;        // true once the clock reads 2026 or later
-  uint32_t joinStartMs_ = 0;     // millis() of the last WiFi.begin
+  uint32_t retryDelayS_ = 1;     // wait before the next rejoin try, in seconds
+  uint32_t nextRetryMs_ = 0;     // millis() when the next rejoin try is due
   uint8_t reasonPrinted_ = 0;    // last failure reason printed, 0 for none
 };
 
