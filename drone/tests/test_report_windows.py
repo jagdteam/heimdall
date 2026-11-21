@@ -66,3 +66,11 @@ def test_an_rc_in_force_at_the_start_counts_as_inside():
     lines = hand_made_lines() + [entry(11.5, "rc", count=1, last="rc 0 20 0 0")]
     log = FlightLog(sorted(lines, key=lambda line: line["t"]))
     assert rc_nonzero_inside(log, Stretch(EPOCH + 12, EPOCH + 15))
+
+
+def test_the_nonzero_rc_that_ends_a_window_is_not_inside_it():
+    """A zero-stick hover ends at the stick move that ends it (found on the
+    11-16 flight): that rc, stamped at the window's end, is not inside it."""
+    lines = hand_made_lines() + [entry(16, "rc", count=1, last="rc 0 0 0 61")]
+    log = FlightLog(sorted(lines, key=lambda line: line["t"]))
+    assert not rc_nonzero_inside(log, Stretch(EPOCH + 12, EPOCH + 16))
