@@ -22,6 +22,8 @@ from heimdall_drone.drift.shift_series import Shift, ShiftSeries
 
 # A gap between state packets longer than this (the drone sends about 10 a second) is counted.
 GAP_S = 0.25
+# A camera slide smaller than this is compared with the live one in px, not percent.
+SMALL_SLIDE_PX = 5.0
 
 
 def clock(seconds: float) -> str:
@@ -134,15 +136,24 @@ def _direct(scale: float) -> str:
     return "n/a" if math.isnan(scale) else f"x{scale:.3f}"
 
 
+def _live_difference(live: float, camera: float) -> str:
+    """How far the live slide is from the camera slide on one axis: a percent
+    of the camera slide, or in pixels when that slide is under SMALL_SLIDE_PX
+    (a percent of almost nothing swings wildly and says little)."""
+    if abs(camera) < SMALL_SLIDE_PX:
+        return f"{abs(live - camera):.1f} px off the camera slide"
+    return f"{percent(percent_difference(live, camera))} vs the camera slide"
+
+
 def live_line(rows: list[LiveRow], window: Stretch, shift: Shift) -> str:
     """The live tracker's slide over a hover and how it differs from the offline one."""
     total = live_sum(rows, window.start_s, window.end_s)
-    dx_diff = percent(percent_difference(total.dx, shift.dx))
-    dy_diff = percent(percent_difference(total.dy, shift.dy))
+    dx_diff = _live_difference(total.dx, shift.dx)
+    dy_diff = _live_difference(total.dy, shift.dy)
     return (
         f"  live tracker: {total.rows} rows, "
-        f"dx {total.dx:+.1f} px ({dx_diff} vs the camera slide), "
-        f"dy {total.dy:+.1f} px ({dy_diff} vs the camera slide)"
+        f"dx {total.dx:+.1f} px ({dx_diff}), "
+        f"dy {total.dy:+.1f} px ({dy_diff})"
     )
 
 
