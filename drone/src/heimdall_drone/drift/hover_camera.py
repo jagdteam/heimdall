@@ -45,12 +45,16 @@ def cumulative(
     series: ShiftSeries, start_s: float, end_s: float, at_s: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The picture's slide dx, dy (px) and scale since start_s, at each time in
-    at_s (seconds since 1970), read between frames by a straight line. Frames
-    that could not be followed add nothing. Ends at the same totals as
-    ShiftSeries.between for the same stretch."""
+    at_s (seconds since 1970), read between frames (slide) or 0.5 s steps (scale)
+    by a straight line. Frames and steps that could not be followed add nothing.
+    Ends at the same totals as ShiftSeries.between for the same stretch."""
     rows = series.rows_between(start_s, end_s)
     times = np.concatenate([[start_s], series.times_s[rows]])
     dx = np.concatenate([[0.0], np.cumsum(np.nan_to_num(series.dx[rows]))])
     dy = np.concatenate([[0.0], np.cumsum(np.nan_to_num(series.dy[rows]))])
-    scale = np.concatenate([[1.0], np.cumprod(np.nan_to_num(series.scale[rows], nan=1.0))])
-    return tuple(np.interp(at_s, times, column) for column in (dx, dy, scale))  # type: ignore[return-value]
+    scale_times, scale = series.scale_build_up(start_s, end_s)
+    return (
+        np.interp(at_s, times, dx),
+        np.interp(at_s, times, dy),
+        np.interp(at_s, scale_times, scale),
+    )

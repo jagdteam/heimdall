@@ -9,7 +9,7 @@ import numpy as np
 
 from heimdall_drone.drift.camera_turn import CameraTurn
 from heimdall_drone.drift.flight_log import FlightLog
-from heimdall_drone.drift.picture_shift import PictureShift
+from heimdall_drone.drift.picture_shift import ANCHOR_FRAMES, AnchorScale, PictureShift
 from heimdall_drone.recording import read_recording
 
 
@@ -19,7 +19,8 @@ class Shift:
     since 1970: frames counted (unread of them could not be followed and add
     nothing), the slide dx and dy in pixels, how far the drone turned, and the
     picture's scale change (above 1: it grew, the drone moved toward the scene;
-    1.0 when no frame could be fitted)."""
+    1.0 when no step could be fitted), the product of 0.5 s steps (see
+    ShiftSeries.step_rows)."""
 
     start_s: float
     end_s: float
@@ -39,7 +40,8 @@ class ShiftSeries:
     """One row per video frame after the first: its time in seconds since
     1970, how far the picture moved since the frame before (dx, dy in pixels,
     NaN when it could not be followed), the drone's yaw then in degrees, and the
-    picture's scale change since the frame before (NaN when unread)."""
+    picture's scale change over the ANCHOR_FRAMES frames up to this one (scale_15;
+    NaN for the first rows and when it could not be measured)."""
 
     def __init__(
         self,
@@ -47,31 +49,32 @@ class ShiftSeries:
         dx: np.ndarray,
         dy: np.ndarray,
         yaw_deg: np.ndarray,
-        scale: np.ndarray | None = None,
+        scale_15: np.ndarray | None = None,
     ):
-        """Keeps the rows, which must be in time order. With no scale given,
-        every frame reads as 1.0 (no zoom)."""
+        """Keeps the rows, which must be in time order. With no scale_15 given,
+        every row reads as 1.0 (no zoom)."""
         self.times_s, self.dx, self.dy, self.yaw_deg = times_s, dx, dy, yaw_deg
-        self.scale = np.ones(len(times_s)) if scale is None else scale
+        self.scale_15 = np.ones(len(times_s)) if scale_15 is None else scale_15
 
     @classmethod
     def from_recording(cls, log: FlightLog, video: Path) -> "ShiftSeries":
         """Follows the picture through every frame of a recorded flight's
         video, timing each frame from the log's first frame. Raises
         RecordingError when the video cannot be read."""
-        tracker = PictureShift()
+        tracker, anchor = PictureShift(), AnchorScale()
         first = log.first_frame_s
-        times, dx, dy, scale = [], [], [], []
+        times, dx, dy, scale_15 = [], [], [], []
         for frame in read_recording(video):
-            shift = tracker.measure(frame.video.to_ndarray(format="gray"))
+            gray = frame.video.to_ndarray(format="gray")
+            shift, anchored = tracker.measure(gray), anchor.step(gray)
             if frame.index == 0:
                 continue  # Nothing to compare the first frame with.
             times.append(first + frame.time_s)
             dx.append(shift.dx if shift else np.nan)
             dy.append(shift.dy if shift else np.nan)
-            scale.append(shift.scale if shift else np.nan)
+            scale_15.append(anchored)
         times_s = np.array(times)
-        return cls(times_s, np.array(dx), np.array(dy), log.yaw_at(times_s), np.array(scale))
+        return cls(times_s, np.array(dx), np.array(dy), log.yaw_at(times_s), np.array(scale_15))
 
     def __len__(self) -> int:
         """How many rows (frames after the first) the series holds."""
@@ -87,9 +90,28 @@ class ShiftSeries:
         dx, dy = float(np.nansum(self.dx[rows])), float(np.nansum(self.dy[rows]))
         # A stretch starting before the series takes the yaw at its first row.
         yaw_change = float(self.yaw_deg[last] - self.yaw_deg[max(first, 0)]) if last >= 0 else 0.0
-        scales = self.scale[rows]
-        scale = float(np.prod(scales[~np.isnan(scales)]))  # Unread frames add nothing.
+        steps = self.scale_15[self.step_rows(start_s, end_s)]
+        scale = float(np.prod(steps[~np.isnan(steps)]))  # A step not measured adds nothing.
         return Shift(start_s, end_s, max(last - first, 0), unread, dx, dy, yaw_change, scale)
+
+    def step_rows(self, start_s: float, end_s: float) -> np.ndarray:
+        """The rows whose scale_15 add up to a stretch's scale: the stretch's
+        start frame plus 15, 30, 45 frames and so on, up to its end frame. Any
+        frames left after the last full step (under 0.5 s) are not counted: the
+        ring buffer keeps only the last 15 frames, so a scale from a step's end
+        to a stretch's end frame cannot be measured after the video has passed."""
+        first, last = self._frames_at(start_s, end_s)
+        return np.arange(first + ANCHOR_FRAMES, last + 1, ANCHOR_FRAMES, dtype=int)
+
+    def scale_build_up(self, start_s: float, end_s: float) -> tuple[np.ndarray, np.ndarray]:
+        """The times (seconds since 1970) and the running scale at the start of
+        a stretch (x1.0) and after each of its steps; ends at between()'s scale."""
+        rows = self.step_rows(start_s, end_s)
+        steps = np.nan_to_num(self.scale_15[rows], nan=1.0)
+        return (
+            np.concatenate([[start_s], self.times_s[rows]]),
+            np.concatenate([[1.0], np.cumprod(steps)]),
+        )
 
     def _frames_at(self, start_s: float, end_s: float) -> tuple[int, int]:
         """The index of the last frame at or before start_s and of the last at
@@ -97,6 +119,13 @@ class ShiftSeries:
         first = int(np.searchsorted(self.times_s, start_s, side="right")) - 1
         last = int(np.searchsorted(self.times_s, end_s, side="right")) - 1
         return first, last
+
+    def frame_range(self, start_s: float, end_s: float) -> tuple[int, int]:
+        """The video frame numbers (counted from 0; row r is frame r + 1) of
+        the last frame at or before start_s and of the last at or before end_s,
+        the two frames between() compares (frame 0 when none is that early)."""
+        first, last = self._frames_at(start_s, end_s)
+        return first + 1, last + 1
 
     def rows_between(self, start_s: float, end_s: float) -> slice:
         """The rows between() adds up for the same stretch, so a chart of the
