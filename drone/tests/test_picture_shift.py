@@ -57,3 +57,40 @@ def test_a_blank_picture_has_no_shift():
     shift.step(texture())
     assert shift.step(np.full((240, 320), 128, np.uint8)) is None
     assert shift.step(np.full((240, 320), 128, np.uint8)) is None
+
+
+def zoomed(picture: np.ndarray, factor: float) -> np.ndarray:
+    """picture enlarged by factor about its centre, edges filled by mirroring."""
+    height, width = picture.shape
+    matrix = cv2.getRotationMatrix2D((width / 2, height / 2), 0, factor)
+    return cv2.warpAffine(
+        picture, matrix, (width, height), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT
+    )
+
+
+def test_a_five_percent_zoom_reads_a_scale_near_1_05():
+    """A picture that grows 5% (the drone moved toward the scene) reads scale
+    about 1.05 and, being a zoom about the centre, no slide."""
+    tracker = PictureShift()
+    tracker.measure(texture())
+    move = tracker.measure(zoomed(texture(), 1.05))
+    assert move is not None
+    assert move.scale == pytest.approx(1.05, abs=0.01)
+    assert (move.dx, move.dy) == pytest.approx((0.0, 0.0), abs=0.3)
+
+
+def test_a_pure_slide_reads_a_scale_of_1():
+    """Sliding the picture changes its position, not its size."""
+    tracker = PictureShift()
+    tracker.measure(texture())
+    move = tracker.measure(moved(texture(), 4.0, -2.0))
+    assert move is not None
+    assert move.scale == pytest.approx(1.0, abs=0.005)
+    assert (move.dx, move.dy) == pytest.approx((4.0, -2.0), abs=0.1)
+
+
+def test_step_still_returns_only_the_slide():
+    """step() keeps its two-number answer for the live tracker."""
+    tracker = PictureShift()
+    tracker.step(texture())
+    assert len(tracker.step(moved(texture(), 3.0, 0.0))) == 2

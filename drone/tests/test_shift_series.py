@@ -48,3 +48,12 @@ def test_frames_with_no_shift_add_nothing_and_are_counted():
     is counted so a stretch full of them is not mistaken for a still one."""
     shift = series([0, 1, float("nan"), 3]).between(0, 0.375)
     assert (shift.dx, shift.unread) == (pytest.approx(4.0), 1)
+
+
+def test_a_stretch_multiplies_the_frame_scales_and_skips_unread_ones():
+    """Two frames of x1.02 and one unread (NaN) frame give x1.0404; a series
+    built without scales reads x1.0 (no zoom)."""
+    scaled = series([1, 1, 1, 1])
+    scaled.scale = np.array([1.5, 1.02, float("nan"), 1.02])
+    assert scaled.between(0.05, 0.4).scale == pytest.approx(1.02 * 1.02)
+    assert series([1, 1, 1, 1]).between(0.05, 0.4).scale == 1.0
