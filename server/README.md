@@ -190,23 +190,23 @@ The 72 h run is graded on uptime, readings expected against received, and every 
 `--node` picks the node (default `node-01`); `--start` and `--end` are required, and `--end` is not part of the range. It reads the node's `node_reading`, `node_state`, `node_reject`, and `node_reset` points and prints:
 
 - the readings expected (one per 5 s of the range) against received, as counts and a percentage;
-- the uptime, the share of the range not inside a gap;
-- every gap longer than 15 s between neighbouring readings, including the one from `--start` to the first reading and from the last reading to `--end`, each with its start, end, length, and labels;
+- the uptime, the share of the range not inside a gap longer than 15 s;
+- every gap longer than 15 s between neighbouring readings, including the one from `--start` to the first reading and from the last reading to `--end`, and also every `seq` jump or boot change between neighbouring readings however short the time between them (a single missed reading, a quick reboot), each with its start, end, length, and labels. The short ones do not count against the uptime; a line says how many there are;
 - the `node_reject` totals by reason over the range.
 
 `--csv PATH` also writes one row per gap: start, end, seconds, labels, details. A gap can have several labels:
 
 | Label | Meaning |
 |---|---|
-| `reboot` | The boot number after the gap is higher than before it (shown as before -> after) |
+| `reboot` | The boot number after the gap is higher than before it (shown as before -> after). Listed even when under 15 s |
 | `server-down` | No `node_state` point for more than 15 s inside the gap. The server writes one every 5 s while it runs, so the server itself was not running |
 | `node-offline` | The server was up for more than 15 s of the gap (its `node_state` points kept arriving) but no readings came: the node or its link was down |
 | `rejects` | `node_reject` points inside the gap, with a count per reason |
 | `reset` | A `node_reset` point inside the gap, with its reason |
-| `seq-jump` | The same boot on both sides, but `seq` jumped by more than 1; shows how many readings were missed by `seq` |
+| `seq-jump` | The same boot on both sides, but `seq` jumped by more than 1; shows how many readings were missed by `seq`. Listed even when under 15 s |
 | `unknown` | None of the above was found. It is also given when the range has no `node_state` point at all, since then the server's state cannot be judged |
 
-A gap with no readings on one side, such as at the start or end of the range, gets no `reboot` or `seq-jump`. Readings are ordered by their time. If InfluxDB cannot be reached, the command prints the error and exits 1; a missing option or a bad time exits 2.
+A gap is not listed twice: a long gap that holds a seq jump or reboot is one entry with that label. A gap with no readings on one side, such as at the start or end of the range, gets no `reboot` or `seq-jump`. Readings are ordered by their time. If InfluxDB cannot be reached, the command prints the error and exits 1; a missing option or a bad time exits 2.
 
 ## Test and lint
 

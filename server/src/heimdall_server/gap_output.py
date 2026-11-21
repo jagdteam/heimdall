@@ -17,14 +17,20 @@ def iso(at_ms: int) -> str:
 def format_report(report: Report) -> str:
     """The report as short plain text for the terminal."""
     percent = "n/a" if report.percent is None else f"{report.percent:.2f} %"
-    silent = sum(gap.end_ms - gap.start_ms for gap in report.gaps)
+    long_gaps = [gap for gap in report.gaps if gap.long]
+    silent = sum(gap.end_ms - gap.start_ms for gap in long_gaps)
+    short = len(report.gaps) - len(long_gaps)
     lines = [
         f"{report.node}: {iso(report.start_ms)} to {iso(report.end_ms)} "
         f"({length_text(report.end_ms - report.start_ms)})",
         f"readings: {report.received} of {report.expected} expected ({percent})",
         f"uptime: {report.uptime_percent:.2f} % "
-        f"({len(report.gaps)} gaps over 15 s, {length_text(silent)} in all)",
+        f"({len(long_gaps)} gaps over 15 s, {length_text(silent)} in all)",
     ]
+    if short:
+        lines.append(
+            f"also listed: {short} seq jumps or reboots with 15 s or less between readings"
+        )
     for number, gap in enumerate(report.gaps, start=1):
         length = length_text(gap.end_ms - gap.start_ms)
         lines.append(f"gap {number}: {iso(gap.start_ms)} to {iso(gap.end_ms)}, {length}")

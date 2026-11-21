@@ -1,6 +1,7 @@
 """The gap report for the reliability run: of the readings a node should have
 sent in a time range, how many came, how much of the range the node was not
-silent, and every gap between readings with the evidence found for its cause.
+silent, and every gap between readings with the evidence found for its cause, and every
+seq jump or boot change between neighbours, however short the time between them.
 
 The gap finding is pure: it works on the points already read, so it is tested
 without InfluxDB (gap_reader.py reads the points, gap_output.py prints the
@@ -16,7 +17,8 @@ from itertools import pairwise
 # one expected reading for each 5 s of it.
 READING_INTERVAL_MS = 5_000
 
-# Between two readings, more than this is a gap. It is also the longest the
+# Between two readings, more than this is a gap. A shorter stretch is listed
+# only for a reboot or seq-jump between the two. It is also the longest the
 # server may go without a node_state point (written every 5 s) while it runs.
 GAP_MS = 15_000
 
@@ -61,12 +63,19 @@ class Evidence:
 
 @dataclass(frozen=True)
 class Gap:
-    """A stretch longer than 15 s with no reading, from one reading (or the
-    start of the range) to the next (or the end), and what was found in it."""
+    """A stretch with no reading, from one reading (or the start of the range)
+    to the next (or the end), and what was found in it. It is listed if it is
+    longer than 15 s, or if the readings on its two sides show a reboot or a
+    seq-jump; only the longer ones count against uptime."""
 
     start_ms: int
     end_ms: int
     evidence: list[Evidence]
+
+    @property
+    def long(self) -> bool:
+        """Whether the gap is longer than 15 s."""
+        return self.end_ms - self.start_ms > GAP_MS
 
     @property
     def seconds(self) -> float:
@@ -95,7 +104,7 @@ class Report:
     @property
     def uptime_percent(self) -> float:
         """The share of the range not inside a gap, as a percentage."""
-        silent = sum(gap.end_ms - gap.start_ms for gap in self.gaps)
+        silent = sum(gap.end_ms - gap.start_ms for gap in self.gaps if gap.long)
         return (1 - silent / (self.end_ms - self.start_ms)) * 100
 
 
@@ -182,13 +191,14 @@ def gap_ends(readings: list[Sample], start_ms: int, end_ms: int) -> Iterator[tup
 
 
 def find_gaps(data: NodeData, start_ms: int, end_ms: int) -> list[Gap]:
-    """Every stretch of more than 15 s with no reading in the range, with its
-    evidence. data holds only points in the range; start_ms and end_ms are its ends."""
+    """Every stretch of more than 15 s with no reading in the range, and every
+    shorter one between neighbours with a reboot or seq-jump, with its evidence,
+    oldest first. data holds only points in the range; start_ms and end_ms are its ends."""
     ordered = sorted(data.readings, key=lambda sample: (sample.at_ms, sample.boot, sample.seq))
     return [
         Gap(begin, finish, gap_evidence(data, begin, finish, (before, after)))
         for begin, finish, before, after in gap_ends(ordered, start_ms, end_ms)
-        if finish - begin > GAP_MS
+        if finish - begin > GAP_MS or reading_evidence(before, after)
     ]
 
 

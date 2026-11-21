@@ -77,6 +77,17 @@ def test_a_node_reboot_read_from_influxdb(store, influxdb, node_id):
     assert gap.evidence[0].detail == "boot 3 -> 4"
 
 
+def test_a_single_missed_reading_read_from_influxdb(store, influxdb, node_id):
+    """One reading missed by seq, 10 s between neighbours, is listed as a seq-jump."""
+    start = start_now()
+    samples = steady(0, 20, seq=1) + steady(30, 115, seq=7)
+    store_readings(store, node_id, shifted(samples, start))
+    write_points(influxdb, states_at(node_id, [start + at - START for at in beats(0, 115)]))
+    [gap] = influx_report(influxdb, node_id, 120, start).gaps
+    assert labels(gap) == ["seq-jump"]
+    assert gap.evidence[0].detail == "1 readings missed by seq"
+
+
 def test_a_server_outage_read_from_influxdb(store, influxdb, node_id):
     """No node_state points through a gap: the server was not running."""
     start = start_now()

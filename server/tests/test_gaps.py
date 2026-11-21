@@ -69,6 +69,58 @@ def test_a_seq_jump_in_the_same_boot_counts_the_readings_missed():
     assert gap.evidence[0].detail == "8 readings missed by seq"
 
 
+def test_a_single_missed_reading_is_listed_as_a_seq_jump_though_under_15_s():
+    """One reading missed in a boot: seq up by 2 and 10 s between neighbours, not
+    over 15 s, is still listed, labelled seq-jump with how many were missed."""
+    readings = steady(0, 20, seq=1) + steady(30, 115, seq=7)
+    result = report(NodeData(readings, beats(0, 115)))
+    [gap] = result.gaps
+    assert (gap.start_ms, gap.end_ms) == (START + 20 * S, START + 30 * S)
+    assert labels(gap) == ["seq-jump"]
+    assert gap.evidence[0].detail == "1 readings missed by seq"
+    assert (result.expected, result.received) == (24, 23)
+    assert result.uptime_percent == 100.0
+
+
+def test_a_quick_reboot_is_listed_as_a_reboot_though_under_15_s():
+    """A higher boot between neighbours 10 s apart is listed, labelled reboot."""
+    readings = steady(0, 20, boot=3, seq=10) + steady(30, 115, boot=4, seq=1)
+    result = report(NodeData(readings, beats(0, 115)))
+    [gap] = result.gaps
+    assert (gap.start_ms, gap.end_ms) == (START + 20 * S, START + 30 * S)
+    assert labels(gap) == ["reboot"]
+    assert gap.evidence[0].detail == "boot 3 -> 4"
+    assert (result.expected, result.received) == (24, 23)
+
+
+def test_short_and_long_gaps_are_listed_in_time_order_and_nothing_is_counted_twice():
+    """A short seq-jump, then a long gap holding its own seq-jump, then a short
+    reboot: three entries, the long one once, and only it counts against uptime."""
+    readings = (
+        steady(0, 10, boot=1, seq=1)  # seq 1..3
+        + steady(20, 30, boot=1, seq=5)  # one missed (seq 4), 10 s
+        + steady(70, 80, boot=1, seq=15)  # 40 s gap, seq 7 -> 15, 7 missed
+        + steady(90, 115, boot=2, seq=1)  # quick reboot, 10 s
+    )
+    result = report(NodeData(readings, beats(0, 115)))
+    assert [(g.start_ms, g.end_ms) for g in result.gaps] == [
+        (START + 10 * S, START + 20 * S),
+        (START + 30 * S, START + 70 * S),
+        (START + 80 * S, START + 90 * S),
+    ]
+    assert [labels(g)[0] for g in result.gaps] == ["seq-jump", "seq-jump", "reboot"]
+    assert result.gaps[1].evidence[0].detail == "7 readings missed by seq"
+    assert labels(result.gaps[1]) == ["seq-jump", "node-offline"]
+    assert (result.expected, result.received) == (24, len(readings))
+    assert round(result.uptime_percent, 2) == round((1 - 40 / 120) * 100, 2)
+
+
+def test_a_gap_of_15_s_or_less_with_seq_up_by_one_and_the_same_boot_is_not_listed():
+    """Slow readings with no seq jump and no boot change are not listed."""
+    readings = steady(0, 20, seq=1) + steady(30, 115, seq=6)
+    assert report(NodeData(readings, beats(0, 115))).gaps == []
+
+
 def test_a_gap_with_no_evidence_is_unknown():
     """No sign of a reboot, a seq jump, rejects, or a reset, and no node_state
     point in the range to say whether the server was up: unknown, not a guess. A
@@ -158,6 +210,16 @@ def test_the_text_names_each_gap_with_its_evidence():
     assert "gap 1: 2027-01-15T08:00:20.000Z to 2027-01-15T08:01:00.000Z, 40 s" in text
     assert "  reboot: boot 3 -> 4" in text
     assert "  rejects: bad_signature 1" in text
+
+
+def test_the_text_counts_gaps_over_15_s_and_names_the_short_ones_separately():
+    """A short seq-jump is listed as a gap but not counted among the gaps over 15 s."""
+    readings = steady(0, 20, seq=1) + steady(30, 115, seq=7)
+    text = format_report(report(NodeData(readings, beats(0, 115))))
+    assert "uptime: 100.00 % (0 gaps over 15 s, 0 s in all)" in text
+    assert "also listed: 1 seq jumps or reboots with 15 s or less between readings" in text
+    assert "gap 1: 2027-01-15T08:00:20.000Z to 2027-01-15T08:00:30.000Z, 10 s" in text
+    assert "  seq-jump: 1 readings missed by seq" in text
 
 
 def test_the_csv_has_one_row_per_gap(tmp_path):
