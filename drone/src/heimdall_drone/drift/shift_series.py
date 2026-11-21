@@ -17,7 +17,9 @@ from heimdall_drone.recording import read_recording
 class Shift:
     """How far the picture moved over a stretch, start_s to end_s in seconds
     since 1970: frames counted (unread of them could not be followed and add
-    nothing), the slide dx and dy in pixels, and how far the drone turned."""
+    nothing), the slide dx and dy in pixels, how far the drone turned, and the
+    picture's scale change (above 1: it grew, the drone moved toward the scene;
+    1.0 when no frame could be fitted)."""
 
     start_s: float
     end_s: float
@@ -26,6 +28,7 @@ class Shift:
     dx: float
     dy: float
     yaw_change_deg: float
+    scale: float = 1.0
 
     def drift_dx(self, turn: CameraTurn) -> float:
         """The sideways slide left once the turn is taken out: the drift."""
@@ -35,11 +38,21 @@ class Shift:
 class ShiftSeries:
     """One row per video frame after the first: its time in seconds since
     1970, how far the picture moved since the frame before (dx, dy in pixels,
-    NaN when it could not be followed), and the drone's yaw then in degrees."""
+    NaN when it could not be followed), the drone's yaw then in degrees, and the
+    picture's scale change since the frame before (NaN when unread)."""
 
-    def __init__(self, times_s: np.ndarray, dx: np.ndarray, dy: np.ndarray, yaw_deg: np.ndarray):
-        """Keeps the rows, which must be in time order."""
+    def __init__(
+        self,
+        times_s: np.ndarray,
+        dx: np.ndarray,
+        dy: np.ndarray,
+        yaw_deg: np.ndarray,
+        scale: np.ndarray | None = None,
+    ):
+        """Keeps the rows, which must be in time order. With no scale given,
+        every frame reads as 1.0 (no zoom)."""
         self.times_s, self.dx, self.dy, self.yaw_deg = times_s, dx, dy, yaw_deg
+        self.scale = np.ones(len(times_s)) if scale is None else scale
 
     @classmethod
     def from_recording(cls, log: FlightLog, video: Path) -> "ShiftSeries":
@@ -48,16 +61,17 @@ class ShiftSeries:
         RecordingError when the video cannot be read."""
         tracker = PictureShift()
         first = log.first_frame_s
-        times, dx, dy = [], [], []
+        times, dx, dy, scale = [], [], [], []
         for frame in read_recording(video):
-            shift = tracker.step(frame.video.to_ndarray(format="gray"))
+            shift = tracker.measure(frame.video.to_ndarray(format="gray"))
             if frame.index == 0:
                 continue  # Nothing to compare the first frame with.
             times.append(first + frame.time_s)
-            dx.append(shift[0] if shift else np.nan)
-            dy.append(shift[1] if shift else np.nan)
+            dx.append(shift.dx if shift else np.nan)
+            dy.append(shift.dy if shift else np.nan)
+            scale.append(shift.scale if shift else np.nan)
         times_s = np.array(times)
-        return cls(times_s, np.array(dx), np.array(dy), log.yaw_at(times_s))
+        return cls(times_s, np.array(dx), np.array(dy), log.yaw_at(times_s), np.array(scale))
 
     def __len__(self) -> int:
         """How many rows (frames after the first) the series holds."""
@@ -74,7 +88,9 @@ class ShiftSeries:
         dx, dy = float(np.nansum(self.dx[rows])), float(np.nansum(self.dy[rows]))
         # A stretch starting before the series takes the yaw at its first row.
         yaw_change = float(self.yaw_deg[last] - self.yaw_deg[max(first, 0)]) if last >= 0 else 0.0
-        return Shift(start_s, end_s, max(last - first, 0), unread, dx, dy, yaw_change)
+        scales = self.scale[rows]
+        scale = float(np.prod(scales[~np.isnan(scales)]))  # Unread frames add nothing.
+        return Shift(start_s, end_s, max(last - first, 0), unread, dx, dy, yaw_change, scale)
 
     def windows(self, start_s: float, end_s: float, length_s: float, step_s: float) -> list[Shift]:
         """Shifts over windows length_s long, one every step_s, that fit

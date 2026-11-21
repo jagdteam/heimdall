@@ -1,5 +1,7 @@
 """How far the picture moved from one video frame to the next."""
 
+from typing import NamedTuple
+
 import cv2
 import numpy as np
 
@@ -11,6 +13,16 @@ CORNER_SPACING_PX = 8
 MIN_FOLLOWED = 10
 # A corner followed forward then back must land this close to where it began.
 ROUND_TRIP_PX = 1.0
+
+
+class FrameMove(NamedTuple):
+    """How the picture changed between two frames: the slide dx, dy in pixels
+    (positive dx right, positive dy down) and the scale (above 1 = the picture
+    grew, the drone moved toward the scene; NaN when it could not be fitted)."""
+
+    dx: float
+    dy: float
+    scale: float
 
 
 class PictureShift:
@@ -29,6 +41,12 @@ class PictureShift:
         picture moved since the frame before, (dx, dy) in pixels: positive dx
         is right, positive dy is down. Returns None for the first frame, or when
         fewer than MIN_FOLLOWED corners could be followed (a blank or blurred view)."""
+        move = self.measure(gray)
+        return None if move is None else (move.dx, move.dy)
+
+    def measure(self, gray: np.ndarray) -> FrameMove | None:
+        """Like step(), but also gives the picture's scale change, so a drone
+        moving toward or away from the scene shows. None in the same cases as step()."""
         previous, self._previous = self._previous, gray
         if previous is None:
             return None
@@ -45,4 +63,15 @@ class PictureShift:
             return None
         moves = (found[followed] - corners[followed]).reshape(-1, 2)
         dx, dy = np.median(moves, axis=0)
-        return float(dx), float(dy)
+        return FrameMove(float(dx), float(dy), _scale(corners[followed], found[followed]))
+
+
+def _scale(before: np.ndarray, after: np.ndarray) -> float:
+    """The size change of the picture that best maps the corners before onto
+    the corners after (shift, turn and scale, RANSAC against bad matches); NaN
+    when no such fit exists."""
+    matrix, _ = cv2.estimateAffinePartial2D(before, after, method=cv2.RANSAC)
+    if matrix is None:
+        return float("nan")
+    # For a similarity matrix [[s*cos, -s*sin], [s*sin, s*cos]] the first column's length is s.
+    return float(np.hypot(matrix[0, 0], matrix[1, 0]))
