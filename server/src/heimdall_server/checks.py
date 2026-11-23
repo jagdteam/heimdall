@@ -170,10 +170,9 @@ class ReadingChecker:
         return Accepted(reading)
 
 
-def parse_body(body: bytes, topic_node: str, message: str) -> Reading:
-    """Reads a verified body as a reading, raising BodyError when it is not a
-    JSON object, v is not 1, a field is missing, of the wrong kind, or out of
-    range, or its node is not the topic's. Unknown fields are ignored."""
+def json_object(body: bytes) -> dict:
+    """Reads a verified body as a v1 JSON object, raising BodyError when it is
+    not JSON, not an object, or its v is not 1. Readings and drone states share it."""
     try:
         fields = json.loads(body)
     # ValueError covers JSONDecodeError, bad UTF-8, and a whole number of more
@@ -186,6 +185,14 @@ def parse_body(body: bytes, topic_node: str, message: str) -> Reading:
     # type() rather than isinstance(), since Python counts true as the integer 1.
     if type(version) is not int or version != 1:
         raise BodyError(f"v must be 1, not {printable(repr(version).encode())}")
+    return fields
+
+
+def parse_body(body: bytes, topic_node: str, message: str) -> Reading:
+    """Reads a verified body as a reading, raising BodyError when it is not a
+    JSON object, v is not 1, a field is missing, of the wrong kind, or out of
+    range, or its node is not the topic's. Unknown fields are ignored."""
+    fields = json_object(body)
     missing = [name for name in READING_FIELDS if name not in fields]
     if missing:
         raise BodyError(f"missing {', '.join(missing)}")
