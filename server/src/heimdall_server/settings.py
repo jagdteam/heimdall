@@ -3,10 +3,13 @@ and where InfluxDB is, read from .env at the repo root (.env.example lists
 every key)."""
 
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from dotenv import dotenv_values
 
 # The password placeholder in .env.example; a server must never run with it.
 # Ruff's S105 reads this as a hardcoded password; it is the known placeholder that is refused.
@@ -19,6 +22,21 @@ MQTT_USERNAME = "server"
 
 class SettingsError(ValueError):
     """A setting is missing, still a .env.example placeholder, or not a valid value."""
+
+
+def read_env(env_file: Path) -> dict[str, str]:
+    """Reads every value from the env file. A variable already set in the
+    shell wins over the file, as usual for .env files. Values are read as
+    written, with no ${...} filled in, so a $ in a password is seen and refused."""
+    if not env_file.is_file():
+        raise SettingsError(f"no env file at {env_file}; copy .env.example to .env (README.md)")
+    values = {
+        key: value
+        for key, value in dotenv_values(env_file, interpolate=False).items()
+        if value is not None
+    }
+    values.update(os.environ)
+    return values
 
 
 @dataclass(frozen=True)

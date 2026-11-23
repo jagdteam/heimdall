@@ -31,8 +31,6 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dotenv import dotenv_values
-
 from heimdall_server.acks import (
     AckSigner,
     load_server_key,
@@ -48,7 +46,13 @@ from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.replay import ReplayPlan
-from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
+from heimdall_server.settings import (
+    InfluxSettings,
+    Settings,
+    SettingsError,
+    read_env,
+    server_key_path,
+)
 from heimdall_server.store import Store, StoreError
 from heimdall_server.subscriber import (
     AnotherServerError,
@@ -59,21 +63,6 @@ from heimdall_server.subscriber import (
 )
 
 log = logging.getLogger("heimdall_server")
-
-
-def read_env(env_file: Path) -> dict[str, str]:
-    """Reads every value from the env file. A variable already set in the
-    shell wins over the file, as usual for .env files. Values are read as
-    written, with no ${...} filled in, so a $ in a password is seen and refused."""
-    if not env_file.is_file():
-        raise SettingsError(f"no env file at {env_file}; copy .env.example to .env (README.md)")
-    values = {
-        key: value
-        for key, value in dotenv_values(env_file, interpolate=False).items()
-        if value is not None
-    }
-    values.update(os.environ)
-    return values
 
 
 def load_settings(env_file: Path) -> Settings:

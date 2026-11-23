@@ -18,7 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from heimdall_server import jws
 from heimdall_server.nodes import Nodes
-from heimdall_server.store import INTEGER_FIELDS, NODE_ID, Reading, wanted_kind
+from heimdall_server.reading_fields import INTEGER_FIELDS, wanted_kind
+from heimdall_server.store import NODE_ID, Reading
 from heimdall_server.text import printable
 
 # Every node's reading topic; the middle level is the node id.
