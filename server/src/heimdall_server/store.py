@@ -138,6 +138,15 @@ def is_finite(value: int | float) -> bool:
         return False
 
 
+def reading_time_ns(reading: Reading) -> int:
+    """The time a reading is stored at, in UTC nanoseconds: its ts in ms, plus
+    its seq in the nanoseconds below that ms. InfluxDB keeps one point per
+    node and time, so two readings with the same ts, as after the node's clock
+    steps back, would otherwise leave only the second. Anything read at ms
+    precision still sees ts (docs/data-schema.md, InfluxDB)."""
+    return reading.ts * 1_000_000 + reading.seq % 1_000_000
+
+
 def now_ms() -> int:
     """The time now in UTC milliseconds since the epoch."""
     return time.time_ns() // 1_000_000
@@ -186,7 +195,8 @@ class Store:
         self._client.close()
 
     def write_reading(self, reading: Reading) -> None:
-        """Writes one accepted reading as a node_reading point at its ts. The
+        """Writes one accepted reading as a node_reading point at its ts, plus
+        the reading_time_ns tie-break below the millisecond. The
         decimals are written as floats even when whole, as JSON may send 1010,
         so a field never changes type and gets refused. A null tilt_deg is left
         out. Reading has already refused any value of the wrong kind."""
@@ -201,7 +211,7 @@ class Store:
             .field("seq", reading.seq)
             .field("up_ms", reading.up_ms)
             .field("jws", reading.jws)
-            .time(reading.ts, WritePrecision.MS)
+            .time(reading_time_ns(reading), WritePrecision.NS)
         )
         if reading.tilt_deg is not None:
             point.field("tilt_deg", float(reading.tilt_deg))
