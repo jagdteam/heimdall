@@ -219,9 +219,8 @@ class Store:
 
     def write_reject(self, node: str, reason: str) -> None:
         """Writes a node_reject point for one dropped message, tagged with the
-        node ("unknown" when its id has no key) and the reason, with count 1.
-        It is timed now to the nanosecond, so two drops in the same millisecond
-        stay two points and the count stays right."""
+        node ("unknown" when its id has no key) and the reason, with count 1, timed
+        now to the ns, so two drops in one millisecond stay two points and the count right."""
         point = Point("node_reject").tag("node", node).tag("reason", reason).field("count", 1)
         self._write(point.time(time.time_ns(), WritePrecision.NS), f"node_reject {node} {reason}")
 
