@@ -38,6 +38,21 @@ when the board was found in fewer than 10 views, and 2 on a bad option.
 - The whole board in view in each view you want counted; a board cut off by the
   frame edge is skipped.
 
+## Checking it by eye
+
+The error number says the fit is tight on the board; this shows whether it
+looks right. Pick a frame of a clip with straight edges in it (the board, a door
+frame, a tabletop):
+
+    python -m heimdall_drone.undistort --file clip.mp4 --model camera/tello.json \
+        --frame 120 --out check.png
+
+It saves one PNG with the frame as it came on the left and the corrected frame on
+the right, and prints `frame 120 of clip.mp4, 960x720, saved check.png`. Straight
+edges that curve outward on the left should be straight on the right. `--frame`
+counts from 0 and defaults to 0. It exits 1 when the clip or model is missing,
+the frame is past the clip's end, or the clip's frame size is not the model's.
+
 ## The file
 
 `tello.json` is plain JSON with keys always in this order:
