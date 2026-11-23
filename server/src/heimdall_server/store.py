@@ -14,10 +14,17 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from influxdb_client import InfluxDBClient, Point, WritePrecision
+from influxdb_client.client.flux_table import FluxRecord
 from influxdb_client.client.write_api import SYNCHRONOUS
 from influxdb_client.rest import ApiException
 
 from heimdall_server.altitude import Altitude, DroneState
+from heimdall_server.position_queries import (
+    FAR_FUTURE,
+    LATEST_DROP_FLUX,
+    LATEST_RESET_FLUX,
+    NEWEST_READING_FLUX,
+)
 from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
@@ -35,37 +42,6 @@ TEXT_FIELDS = ("node", "jws")
 INTEGER_FIELDS = ("boot", "seq", "ts", "up_ms")
 DECIMAL_FIELDS = ("p_hpa", "temp_c", "tilt_deg")
 FLAG_FIELDS = ("armed", "tamper")
-
-# Where every read-back stops. Flux stops at now by default, which would miss
-# a reading stamped ahead of the server's clock; the server accepts those up
-# to 60 s ahead (docs/data-schema.md, Server checks, rule 7).
-FAR_FUTURE = 'time(v: "2100-01-01T00:00:00Z")'
-
-# The newest node_reset point for a node, if it has one. InfluxDB OSS takes
-# no query parameters, so values go in as Flux string literals made by
-# flux_string(), which no value can break out of.
-LATEST_RESET_FLUX = """
-from(bucket: {bucket})
-  |> range(start: 0, stop: {far_future})
-  |> filter(fn: (r) => r._measurement == "node_reset" and r.node == {node})
-  |> filter(fn: (r) => r._field == "reason")
-  |> group()
-  |> last()
-"""
-
-# The node's reading with the highest (boot, seq) from start on: boot first,
-# then seq, the order the server accepts them in. Not the newest by time,
-# since a node's clock can jump back while its counters only go up.
-LAST_ACCEPTED_FLUX = """
-from(bucket: {bucket})
-  |> range(start: time(v: {start}), stop: {far_future})
-  |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
-  |> filter(fn: (r) => r._field == "boot" or r._field == "seq")
-  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
-  |> group()
-  |> sort(columns: ["boot", "seq"], desc: true)
-  |> limit(n: 1)
-"""
 
 
 class StoreError(RuntimeError):
@@ -106,11 +82,15 @@ class Reading:
 @dataclass(frozen=True)
 class NodePosition:
     """Where a node left off: its last accepted (boot, seq) since its latest
-    reset, or None when it has none, and that reset's time in UTC milliseconds,
-    or None when it was never reset."""
+    reset, or None when it has none; that reset's time in UTC milliseconds, or
+    None when it was never reset; the reading that (boot, seq) came in, or
+    None; and when its newest drop that counts toward rejecting was, in UTC
+    milliseconds by the server clock, or None when it never had one."""
 
     last: tuple[int, int] | None
     reset_ms: int | None
+    newest: Reading | None = None
+    last_drop_ms: int | None = None
 
 
 def wanted_kind(name: str, value: object) -> str | None:
@@ -145,6 +125,21 @@ def reading_time_ns(reading: Reading) -> int:
     steps back, would otherwise leave only the second. Anything read at ms
     precision still sees ts (docs/data-schema.md, InfluxDB)."""
     return reading.ts * 1_000_000 + reading.seq % 1_000_000
+
+
+def time_ms(record: FluxRecord) -> int:
+    """A record's time in UTC milliseconds, the nanoseconds below it dropped,
+    so a reading's comes back as its ts (reading_time_ns)."""
+    return (record.get_time() - EPOCH) // ONE_MS
+
+
+def stored_reading(node: str, record: FluxRecord) -> Reading:
+    """The reading in one node_reading record with its fields side by side,
+    as write_reading stored it, ts from its time. A missing field reads as
+    None, which Reading refuses by name, except tilt_deg, left out when null."""
+    names = INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS + ("jws",)
+    fields = {name: record.values.get(name) for name in names}
+    return Reading(node=node, **(fields | {"ts": time_ms(record)}))
 
 
 def now_ms() -> int:
@@ -262,23 +257,26 @@ class Store:
 
     def position(self, node: str) -> NodePosition:
         """Reads back where the node left off: its latest reset, then its
-        highest (boot, seq) among the readings from that reset on, or from the
-        start when it was never reset."""
+        reading with the highest (boot, seq) from that reset on, or from the
+        start when it was never reset, and its newest drop that counts."""
         quoted = {
             "bucket": flux_string(self._settings.bucket),
             "node": flux_string(node),
             "far_future": FAR_FUTURE,
         }
         reset = self._query(LATEST_RESET_FLUX.format(**quoted), f"node_reset {node}")
-        reset_ms = None
-        if reset:
-            reset_ms = (reset[0].get_time() - EPOCH) // ONE_MS
+        reset_ms = time_ms(reset[0]) if reset else None
         start = (EPOCH + (reset_ms or 0) * ONE_MS).isoformat()
-        flux = LAST_ACCEPTED_FLUX.format(start=flux_string(start), **quoted)
-        last = self._query(flux, f"the last node_reading of {node}")
-        if not last:
-            return NodePosition(last=None, reset_ms=reset_ms)
-        return NodePosition(last=(last[0]["boot"], last[0]["seq"]), reset_ms=reset_ms)
+        flux = NEWEST_READING_FLUX.format(start=flux_string(start), **quoted)
+        newest = self._query(flux, f"the last node_reading of {node}")
+        drop = self._query(LATEST_DROP_FLUX.format(**quoted), f"the newest node_reject of {node}")
+        reading = stored_reading(node, newest[0]) if newest else None
+        return NodePosition(
+            last=(reading.boot, reading.seq) if reading else None,
+            reset_ms=reset_ms,
+            newest=reading,
+            last_drop_ms=time_ms(drop[0]) if drop else None,
+        )
 
     def _write(self, point: Point, what: str) -> None:
         """Sends one point to the bucket, raising StoreError that names what it was for."""

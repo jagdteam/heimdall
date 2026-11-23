@@ -141,7 +141,7 @@ def test_position_is_the_highest_boot_and_seq(store, node_id):
     store.write_reading(reading(node_id, boot=2, seq=0, ts=start + 5_000))
     store.write_reading(reading(node_id, boot=2, seq=3, ts=start - 300_000))
     store.write_reading(reading(node_id, boot=1, seq=40, ts=start + 10_000))
-    assert store.position(node_id) == NodePosition(last=(2, 3), reset_ms=None)
+    assert store.position(node_id).last == (2, 3)
 
 
 def test_position_counts_only_readings_after_the_latest_reset(store, node_id):
@@ -153,7 +153,8 @@ def test_position_counts_only_readings_after_the_latest_reset(store, node_id):
     assert store.position(node_id) == NodePosition(last=None, reset_ms=reset_at)
     store.write_reading(reading(node_id, boot=1, seq=0, ts=reset_at + 1))
     store.write_reading(reading(node_id, boot=1, seq=1, ts=reset_at + 5_000))
-    assert store.position(node_id) == NodePosition(last=(1, 1), reset_ms=reset_at)
+    assert store.position(node_id).last == (1, 1)
+    assert store.position(node_id).reset_ms == reset_at
 
 
 def test_position_counts_a_reading_stamped_ahead_of_the_clock(store, node_id):
@@ -161,7 +162,7 @@ def test_position_counts_a_reading_stamped_ahead_of_the_clock(store, node_id):
     accepts, still counts in the read-back, so a restart cannot reopen its replay."""
     store.write_reading(reading(node_id, boot=5, seq=1, ts=now_ms() - 5_000))
     store.write_reading(reading(node_id, boot=5, seq=2, ts=now_ms() + 55_000))
-    assert store.position(node_id) == NodePosition(last=(5, 2), reset_ms=None)
+    assert store.position(node_id).last == (5, 2)
 
 
 def test_only_the_latest_reset_counts(store, node_id):
@@ -178,8 +179,27 @@ def test_positions_of_two_nodes_stay_apart(store, node_id):
     other = f"{node_id}-b"
     store.write_reading(reading(node_id, boot=2, seq=8))
     store.write_reset(other, "flash erased")
-    assert store.position(node_id) == NodePosition(last=(2, 8), reset_ms=None)
+    assert store.position(node_id).last == (2, 8)
     assert store.position(other).last is None
+
+
+def test_position_brings_back_the_newest_reading_whole(store, node_id):
+    """The reading with the highest (boot, seq) since the latest reset comes
+    back with every field and its ts to the millisecond, so a restarted server
+    knows the newest reading's age, tamper, armed, and pressure."""
+    newest = reading(node_id, boot=2, seq=3, ts=now_ms() - 300_000, tamper=True, tilt_deg=None)
+    store.write_reading(reading(node_id, boot=1, seq=9, ts=now_ms() - 5_000))
+    store.write_reading(newest)
+    position = store.position(node_id)
+    assert position.newest == newest
+    assert position.last == (2, 3)
+
+
+def test_position_has_no_newest_reading_from_before_the_latest_reset(store, node_id):
+    """A reading from before the latest reset is not the newest, as it is not the last accepted."""
+    store.write_reading(reading(node_id, boot=7, seq=500, ts=now_ms() - 120_000))
+    store.write_reset(node_id, "flash erased")
+    assert store.position(node_id).newest is None
 
 
 def test_unreachable_influxdb_raises_with_context(influxdb, node_id):

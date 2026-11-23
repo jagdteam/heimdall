@@ -1,0 +1,50 @@
+"""The Flux queries Store.position reads a node back with at start, so a
+restarted server goes on where it left off: no replay reopens, and the node's
+state is what it was (docs/data-schema.md, Server checks and Node state).
+
+InfluxDB OSS takes no query parameters, so values go in as Flux string
+literals made by store.flux_string(), which no value can break out of.
+"""
+
+# Where every read-back stops. Flux stops at now by default, which would miss
+# a reading stamped ahead of the server's clock; the server accepts those up
+# to 60 s ahead (docs/data-schema.md, Server checks, rule 7).
+FAR_FUTURE = 'time(v: "2100-01-01T00:00:00Z")'
+
+# The newest node_reset point for a node, if it has one.
+LATEST_RESET_FLUX = """
+from(bucket: {bucket})
+  |> range(start: 0, stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_reset" and r.node == {node})
+  |> filter(fn: (r) => r._field == "reason")
+  |> group()
+  |> last()
+"""
+
+# The node's reading with the highest (boot, seq) from start on, with every
+# field: boot first, then seq, the order the server accepts them in, so it is
+# both the last accepted and the newest. Not the newest by time, since a
+# node's clock can jump back while its counters only go up.
+NEWEST_READING_FLUX = """
+from(bucket: {bucket})
+  |> range(start: time(v: {start}), stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
+  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> group()
+  |> sort(columns: ["boot", "seq"], desc: true)
+  |> limit(n: 1)
+"""
+
+# The node's newest node_reject point that counts toward rejecting: any
+# reason but duplicate, a normal resend after QoS 1. Each reason is its own
+# series, so the newest of each is taken, then the newest of those.
+LATEST_DROP_FLUX = """
+from(bucket: {bucket})
+  |> range(start: 0, stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_reject" and r.node == {node})
+  |> filter(fn: (r) => r._field == "count" and r.reason != "duplicate")
+  |> last()
+  |> group()
+  |> sort(columns: ["_time"])
+  |> last()
+"""

@@ -5,7 +5,7 @@ import pytest
 
 from heimdall_server.nodes import Nodes
 from heimdall_server.state import NodeState
-from heimdall_server.store import Reading
+from heimdall_server.store import NodePosition, Reading
 
 NOW = 1_794_212_345_678
 SECOND = 1000
@@ -112,6 +112,25 @@ def test_the_newest_reading_decides(nodes):
     nodes.accepted(reading(seq=0, tamper=True))
     nodes.accepted(reading(seq=1, ts=NOW + 5 * SECOND))
     assert nodes.state("node-01", NOW + 5 * SECOND) == NodeState.OK
+
+
+def test_a_drop_just_before_a_restart_still_makes_the_node_rejecting(nodes):
+    """A drop read back at start keeps the node rejecting for its 60 s, as if
+    the server had never stopped: a good reading 15 s after it is not ok yet."""
+    restored = NodePosition(last=(1, 0), reset_ms=None, newest=reading(), last_drop_ms=NOW)
+    nodes.start_from("node-01", restored)
+    nodes.accepted(reading(seq=1, ts=NOW + 15 * SECOND))
+    assert nodes.state("node-01", NOW + 15 * SECOND) == NodeState.REJECTING
+    nodes.accepted(reading(seq=2, ts=NOW + 60 * SECOND + 1))
+    assert nodes.state("node-01", NOW + 60 * SECOND + 1) == NodeState.OK
+
+
+def test_the_newest_reading_before_a_restart_still_decides(nodes):
+    """The newest reading read back at start still gives the state, so a node
+    that said tamper before the restart still shows tamper, not stale."""
+    restored = NodePosition(last=(1, 0), reset_ms=None, newest=reading(tamper=True))
+    nodes.start_from("node-01", restored)
+    assert nodes.state("node-01", NOW + 20 * SECOND) == NodeState.TAMPER
 
 
 def test_state_names_are_the_schemas():

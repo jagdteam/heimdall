@@ -23,8 +23,9 @@ DUPLICATE = "duplicate"
 class NodeRecord:
     """One node: its last accepted (boot, seq), or None before the first; its
     latest reset in UTC milliseconds, or None if never reset; its newest
-    accepted reading since the server started; when it last had a drop that
-    counts toward rejecting, by the server clock; and its drops by reason."""
+    accepted reading since that reset; when it last had a drop that counts
+    toward rejecting, by the server clock; and its drops by reason since the
+    server started."""
 
     last: tuple[int, int] | None = None
     reset_ms: int | None = None
@@ -49,11 +50,14 @@ class Nodes:
 
     def start_from(self, node: str, position: NodePosition) -> None:
         """Sets where the node left off, as read back from InfluxDB at start
-        (Store.position), so a restart does not reopen replays."""
+        (Store.position), so a restart does not reopen replays, and its newest
+        reading and counted drop, so its state goes on as before the restart."""
         with self._lock:
             record = self.record(node)
             record.last = position.last
             record.reset_ms = position.reset_ms
+            record.newest = position.newest
+            record.last_drop_ms = position.last_drop_ms
 
     def accepted(self, reading: Reading) -> None:
         """Records a stored reading as the node's last accepted and newest."""
@@ -72,13 +76,6 @@ class Nodes:
             record.drops[reason] += 1
             return record.drops[reason]
 
-    def newest_ts(self, node: str) -> int | None:
-        """When the node's newest accepted reading was taken, in UTC ms, or
-        None before its first since the server started."""
-        with self._lock:
-            newest = self.record(node).newest
-        return newest.ts if newest else None
-
     def reference(self, node: str, at_ms: int) -> NodeReference | None:
         """The node's newest accepted pressure and whether its state is ok at
         at_ms, for the drone altitude's correction, or None with no reading yet."""
@@ -87,6 +84,13 @@ class Nodes:
             if newest is None:
                 return None
             return NodeReference(p_hpa=newest.p_hpa, ok=self.state(node, at_ms) == NodeState.OK)
+
+    def newest_ts(self, node: str) -> int | None:
+        """When the node's newest accepted reading was taken, in UTC ms, or
+        None before its first since the server started."""
+        with self._lock:
+            newest = self.record(node).newest
+        return newest.ts if newest else None
 
     def state(self, node: str, now_ms: int) -> NodeState:
         """The node's state at now_ms (docs/data-schema.md, Node state)."""
