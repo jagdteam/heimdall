@@ -40,7 +40,7 @@ One reading every 5 s.
 | `temp_c` | number | BMP280 temperature, °C, 2 decimals. |
 | `tilt_deg` | number or null | Angle between gravity now and at arming, degrees, 1 decimal; `null` while not armed. |
 | `armed` | bool | Tamper detection is armed. |
-| `tamper` | bool | Moved or bumped since arming. Stays `true` in every reading until re-armed with the button. |
+| `tamper` | bool | Moved or bumped since arming. Stays `true` in every reading until re-armed with the button. The server holds it past a re-arm until an operator clears it (Node state). |
 
 There is no battery field; `up_ms` and `boot` show uptime and reboots instead (see Considered and not chosen).
 
@@ -55,7 +55,7 @@ Rules for the node:
 - No reading is taken before NTP has set the clock after power-on, so `ts` is always real. The time from power-on to the first NTP answer shows as a gap. Step 6 checks whether the clock survives a watchdog reset; if it does, those reboots leave no gap.
 - During a Wi-Fi or broker outage, signed messages go to the flash buffer exactly as signed and are replayed byte for byte, oldest first, with live readings queued behind them.
 - One reading in flight at a time: publish the next only after the broker's PUBACK, then delete the acknowledged one from the buffer. This keeps `(boot, seq)` in order at the server. It needs an MQTT library that publishes at QoS 1 and reports the PUBACK. PubSubClient publishes only at QoS 0, so use esp-mqtt, ESP-IDF's client, which the Arduino framework can call.
-- `armed`, the gravity reference taken at arming, and `tamper` are saved in NVS, so they survive any reboot. At boot an armed node takes a fresh gravity reading; if it differs from the saved reference by more than the tamper threshold, `tamper` becomes true. Only the button clears `tamper`.
+- `armed`, the gravity reference taken at arming, and `tamper` are saved in NVS, so they survive any reboot. At boot an armed node takes a fresh gravity reading; if it differs from the saved reference by more than the tamper threshold, `tamper` becomes true. Only the button clears `tamper` on the node; the server's hold on it ends only when an operator clears it (Node state).
 
 ## Signing
 
@@ -83,7 +83,7 @@ For each message on `heimdall/v1/node/+/reading`, in this order. The first failu
 6. `replay`: `(boot, seq)` is lower than the last accepted, comparing `boot` first, then `seq`; or `ts` is earlier than the node's latest `node_reset`.
 7. `bad_time`: `ts` is more than 60 s ahead of the server clock, or more than 7 days old.
 
-Then the server writes the reading, stores `(boot, seq)` as the last accepted, and sends an ack. At start the server reads the last accepted `(boot, seq)` back from the node's `node_reading` points newer than its latest `node_reset`, so a restart does not reopen replays. It reads back that reading whole, and the time of the node's newest `node_reject` other than `duplicate` since that reset, so the node's state (Node state) goes on as before the restart.
+Then the server writes the reading, stores `(boot, seq)` as the last accepted, and sends an ack. At start the server reads the last accepted `(boot, seq)` back from the node's `node_reading` points newer than its latest `node_reset`, so a restart does not reopen replays. It reads back that reading whole, the time of the node's newest `node_reject` other than `duplicate` since that reset, and its held tamper, so the node's state (Node state) goes on as before the restart.
 
 A deliberate flash erase resets `boot`. Before the node comes back, an operator writes a `node_reset` point for it with a server command (runbook). The server then counts only readings newer than the reset, and rule 6 drops any reading taken before it, so no reading from before the erase can be replayed. The history stays in InfluxDB.
 
@@ -131,10 +131,12 @@ The server runs the same checks with two changes: drone state is live only, so `
 Every 5 s the server sets each node's state. The first match wins:
 
 1. `rejecting`: a message on this node's topic was dropped in the last 60 s for any reason except `duplicate`.
-2. `tamper`: the newest accepted reading has `tamper: true`.
+2. `tamper`: the newest accepted reading has `tamper: true`, or a tamper is held (below).
 3. `stale`: the newest accepted reading's `ts` is more than 15 s old (3 missed readings).
 4. `unarmed`: the newest accepted reading has `armed: false`.
 5. `ok`: none of the above. This is REF OK.
+
+A re-arm or a disarm sets the node's `tamper` back to `false`, so the server holds a tamper itself (ADR 0006). From the first accepted reading with `tamper: true`, the node stays `tamper` until an operator clears it with a server command (runbook), which writes a `node_tamper_clear` point. A re-arm, a disarm, a server restart, or a `node_reset` does not end the hold. At start the server reads back the node's newest `node_tamper_clear`; any `node_reading` with `tamper: true` stamped at or after it (all of them when there is none) means the node is held, from that reading's `ts`. A reading taken before the clear, such as one the node buffered while offline and sends later, does not start a new hold. While held, the ack and `node_state` say `tamper`, `age_s` is still the age of the newest accepted reading, and `rejecting` still comes first.
 
 ## Drone altitude (server)
 
@@ -157,6 +159,7 @@ The bucket keeps at least 30 days. Tags hold only ids and reasons, so the number
 | `node_reject` | `node` (`unknown` when the id has no key), `reason` | `count` = 1 | when received |
 | `node_state` | `node` | `state`, `age_s` (age of the newest accepted reading) | every 5 s |
 | `node_reset` | `node` | `reason` | when the operator reset it |
+| `node_tamper_clear` | `node` | `reason` | when the operator cleared its held tamper |
 | `drone_state` | `drone` | `baro_m`, `h_cm`, `tof_cm`, `bat_pct`, `motor_s` | `ts` |
 | `drone_altitude` | `drone` | `alt_m`, `corrected`, `ceiling_margin_m`, `ceiling_alert` | `ts` |
 
