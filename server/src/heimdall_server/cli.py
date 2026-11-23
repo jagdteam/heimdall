@@ -80,6 +80,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     reset.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
     reset.add_argument("--reason", type=reason, required=True, help="why, such as 'flash erased'")
+    clear = commands.add_parser(
+        "clear-tamper",
+        help="end a node's held tamper once it has been checked (server/README.md)",
+    )
+    clear.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
+    clear.add_argument("--reason", type=reason, required=True, help="why, such as 'mount checked'")
     commands.add_parser(
         "make-server-key",
         help="make the server's signing key, once, on the machine it runs on (server/README.md)",

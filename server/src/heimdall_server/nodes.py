@@ -1,5 +1,6 @@
 """The server's memory of each node: where it left off, its latest operator
-reset, its newest accepted reading, and its dropped messages, by reason.
+reset, its newest accepted reading, its held tamper, and its dropped
+messages, by reason.
 
 Only the caller changes it, and only once a reading or a drop is stored
 (decision 0016 in the team brain), so a reading the store could not take is
@@ -24,13 +25,17 @@ class NodeRecord:
     """One node: its last accepted (boot, seq), or None before the first; its
     latest reset in UTC milliseconds, or None if never reset; its newest
     accepted reading since that reset; when it last had a drop that counts
-    toward rejecting, by the server clock; and its drops by reason since the
-    server started."""
+    toward rejecting, by the server clock; when an operator last cleared its
+    tamper, by the server clock, or None if never; the ts of its first reading
+    that said tamper since then, which holds it tamper (ADR 0006), or None;
+    and its drops by reason since the server started."""
 
     last: tuple[int, int] | None = None
     reset_ms: int | None = None
     newest: Reading | None = None
     last_drop_ms: int | None = None
+    tamper_cleared_ms: int | None = None
+    tamper_since_ms: int | None = None
     drops: Counter[str] = field(default_factory=Counter)
 
 
@@ -51,20 +56,31 @@ class Nodes:
     def start_from(self, node: str, position: NodePosition) -> None:
         """Sets where the node left off, as read back from InfluxDB at start
         (Store.position), so a restart does not reopen replays, and its newest
-        reading and counted drop, so its state goes on as before the restart."""
+        reading, counted drop, and held tamper, so its state goes on as before
+        the restart."""
         with self._lock:
             record = self.record(node)
             record.last = position.last
             record.reset_ms = position.reset_ms
             record.newest = position.newest
             record.last_drop_ms = position.last_drop_ms
+            record.tamper_cleared_ms = position.tamper_cleared_ms
+            record.tamper_since_ms = position.tamper_since_ms
 
     def accepted(self, reading: Reading) -> None:
-        """Records a stored reading as the node's last accepted and newest."""
+        """Records a stored reading as the node's last accepted and newest. A
+        reading that says tamper, taken at or after the operator's last clear,
+        holds the node tamper from its ts on, as Store.position reads it back."""
         with self._lock:
             record = self.record(reading.node)
             record.last = (reading.boot, reading.seq)
             record.newest = reading
+            cleared_ms = record.tamper_cleared_ms
+            if reading.tamper and (cleared_ms is None or reading.ts >= cleared_ms):
+                since_ms = record.tamper_since_ms
+                record.tamper_since_ms = (
+                    reading.ts if since_ms is None else min(since_ms, reading.ts)
+                )
 
     def dropped(self, node: str, reason: str, at_ms: int) -> int:
         """Counts one message dropped at at_ms (the server clock) for the node,
@@ -97,12 +113,13 @@ class Nodes:
         with self._lock:
             record = self.record(node)
             newest, last_drop_ms = record.newest, record.last_drop_ms
+            held = record.tamper_since_ms is not None
         age_s = None if newest is None else (now_ms - newest.ts) / 1000
         state = state_of(
             last_drop_ms=last_drop_ms,
             newest_ts=newest.ts if newest else None,
             armed=newest.armed if newest else False,
-            tamper=newest.tamper if newest else False,
+            tamper=held or (newest is not None and newest.tamper),
             now_ms=now_ms,
         )
         return state, age_s

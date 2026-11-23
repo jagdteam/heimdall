@@ -1,5 +1,5 @@
 """The server's InfluxDB store: writes each accepted reading, reject, node
-state, and operator reset, and the drone's states and altitudes, as
+state, operator reset, and tamper clear, and the drone's states and altitudes, as
 docs/data-schema.md (InfluxDB) lays them out, and reads back where a node
 left off, so a restarted server does not reopen replays.
 
@@ -9,7 +9,7 @@ reading is never dropped without a word; what to do then is the caller's call.
 
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from influxdb_client import InfluxDBClient, Point, WritePrecision
@@ -20,17 +20,13 @@ from influxdb_client.rest import ApiException
 from heimdall_server.altitude import Altitude, DroneState
 from heimdall_server.position_queries import (
     FAR_FUTURE,
+    FIRST_TAMPER_FLUX,
     LATEST_DROP_FLUX,
     LATEST_RESET_FLUX,
+    LATEST_TAMPER_CLEAR_FLUX,
     NEWEST_READING_FLUX,
 )
-from heimdall_server.reading_fields import (
-    DECIMAL_FIELDS,
-    FLAG_FIELDS,
-    INTEGER_FIELDS,
-    TEXT_FIELDS,
-    wanted_kind,
-)
+from heimdall_server.reading_fields import DECIMAL_FIELDS, FLAG_FIELDS, INTEGER_FIELDS, Reading
 from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
@@ -50,47 +46,21 @@ class StoreError(RuntimeError):
 
 
 @dataclass(frozen=True)
-class Reading:
-    """One reading the server accepted: its body's fields (docs/data-schema.md,
-    Reading), ts in UTC milliseconds, and jws, the whole signed message it came
-    in, so it can be checked again later. jws is left out of repr to keep log lines short."""
-
-    node: str
-    boot: int
-    seq: int
-    ts: int
-    up_ms: int
-    p_hpa: float
-    temp_c: float
-    tilt_deg: float | None
-    armed: bool
-    tamper: bool
-    jws: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        """Refuses, by field name, a value the schema does not allow, so no
-        reading is ever stored with a field quietly changed: InfluxDB skips a NaN
-        or infinite field without a word, and a cast would turn "false" into True
-        and 3.7 into 3. A whole number is a fine decimal; true and false are not numbers."""
-        for name in TEXT_FIELDS + INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS:
-            value = getattr(self, name)
-            wanted = wanted_kind(name, value)
-            if wanted:
-                raise ValueError(f"{name} must be {wanted}, not {value!r}")
-
-
-@dataclass(frozen=True)
 class NodePosition:
     """Where a node left off: its last accepted (boot, seq) since its latest
     reset, or None when it has none; that reset's time in UTC milliseconds, or
     None when it was never reset; the reading that (boot, seq) came in, or
-    None; and when its newest drop that counts toward rejecting was, in UTC
-    milliseconds by the server clock, or None when it never had one."""
+    None; when its newest drop that counts toward rejecting was, in UTC
+    milliseconds by the server clock, or None when it never had one; when an
+    operator last cleared its tamper, or None; and the ts of its first reading
+    that said tamper since then, which holds it tamper (ADR 0006), or None."""
 
     last: tuple[int, int] | None
     reset_ms: int | None
     newest: Reading | None = None
     last_drop_ms: int | None = None
+    tamper_cleared_ms: int | None = None
+    tamper_since_ms: int | None = None
 
 
 def reading_time_ns(reading: Reading) -> int:
@@ -225,15 +195,27 @@ class Store:
     def write_reset(self, node: str, reason: str) -> int:
         """Writes a node_reset point for the node, with the operator's reason,
         at the time now, and returns that time in UTC milliseconds."""
+        return self._write_operator_record("node_reset", node, reason)
+
+    def write_tamper_clear(self, node: str, reason: str) -> int:
+        """Writes a node_tamper_clear point for the node, with the operator's
+        reason, at the time now, ending its held tamper (ADR 0006), and returns
+        that time in UTC milliseconds."""
+        return self._write_operator_record("node_tamper_clear", node, reason)
+
+    def _write_operator_record(self, measurement: str, node: str, reason: str) -> int:
+        """Writes one operator's record for the node, with its reason, at the
+        time now, and returns that time in UTC milliseconds."""
         at = now_ms()
-        point = Point("node_reset").tag("node", node).field("reason", reason)
-        self._write(point.time(at, WritePrecision.MS), f"node_reset {node}")
+        point = Point(measurement).tag("node", node).field("reason", reason)
+        self._write(point.time(at, WritePrecision.MS), f"{measurement} {node}")
         return at
 
     def position(self, node: str) -> NodePosition:
         """Reads back where the node left off: its latest reset, then its
         reading with the highest (boot, seq) from that reset on, or from the
-        start when it was never reset, and its newest counted drop since then."""
+        start when it was never reset, its newest counted drop since then, and
+        its held tamper."""
         quoted = {
             "bucket": flux_string(self._settings.bucket),
             "node": flux_string(node),
@@ -247,12 +229,26 @@ class Store:
         flux = LATEST_DROP_FLUX.format(start=flux_string(start), **quoted)
         drop = self._query(flux, f"the newest node_reject of {node}")
         reading = stored_reading(node, newest[0]) if newest else None
+        cleared_ms, since_ms = self._tamper_hold(node, quoted)
         return NodePosition(
             last=(reading.boot, reading.seq) if reading else None,
             reset_ms=reset_ms,
             newest=reading,
             last_drop_ms=time_ms(drop[0]) if drop else None,
+            tamper_cleared_ms=cleared_ms,
+            tamper_since_ms=since_ms,
         )
+
+    def _tamper_hold(self, node: str, quoted: dict[str, str]) -> tuple[int | None, int | None]:
+        """Reads back when the node's tamper was last cleared, and the ts of
+        its first reading that said tamper from then on, or from the start
+        when it was never cleared (ADR 0006). Either is None when there is none."""
+        clear = self._query(LATEST_TAMPER_CLEAR_FLUX.format(**quoted), f"tamper clear of {node}")
+        cleared_ms = time_ms(clear[0]) if clear else None
+        start = (EPOCH + (cleared_ms or 0) * ONE_MS).isoformat()
+        flux = FIRST_TAMPER_FLUX.format(start=flux_string(start), **quoted)
+        tamper = self._query(flux, f"the first tamper reading of {node}")
+        return cleared_ms, time_ms(tamper[0]) if tamper else None
 
     def _write(self, point: Point, what: str) -> None:
         """Sends one point to the bucket, raising StoreError that names what it was for."""

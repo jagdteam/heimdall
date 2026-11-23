@@ -1,8 +1,9 @@
-"""A reading's fields by the kind docs/data-schema.md (Reading) gives them,
-and the check that a value is of its field's kind, shared by the checks on
-each message (checks.py) and the stored reading (store.Reading)."""
+"""A reading the server accepted, its fields by the kind docs/data-schema.md
+(Reading) gives them, and the check that a value is of its field's kind,
+shared by the checks on each message (checks.py) and the store (store.py)."""
 
 import math
+from dataclasses import dataclass, field
 
 TEXT_FIELDS = ("node", "jws")
 INTEGER_FIELDS = ("boot", "seq", "ts", "up_ms")
@@ -33,3 +34,33 @@ def is_finite(value: int | float) -> bool:
         return math.isfinite(value)
     except OverflowError:
         return False
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One reading the server accepted: its body's fields (docs/data-schema.md,
+    Reading), ts in UTC milliseconds, and jws, the whole signed message it came
+    in, so it can be checked again later. jws is left out of repr to keep log lines short."""
+
+    node: str
+    boot: int
+    seq: int
+    ts: int
+    up_ms: int
+    p_hpa: float
+    temp_c: float
+    tilt_deg: float | None
+    armed: bool
+    tamper: bool
+    jws: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        """Refuses, by field name, a value the schema does not allow, so no
+        reading is ever stored with a field quietly changed: InfluxDB skips a NaN
+        or infinite field without a word, and a cast would turn "false" into True
+        and 3.7 into 3. A whole number is a fine decimal; true and false are not numbers."""
+        for name in TEXT_FIELDS + INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS:
+            value = getattr(self, name)
+            wanted = wanted_kind(name, value)
+            if wanted:
+                raise ValueError(f"{name} must be {wanted}, not {value!r}")

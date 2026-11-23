@@ -49,3 +49,28 @@ from(bucket: {bucket})
   |> sort(columns: ["_time"])
   |> last()
 """
+
+# The newest node_tamper_clear point for a node, if it has one: when an
+# operator last cleared its held tamper (ADR 0006).
+LATEST_TAMPER_CLEAR_FLUX = """
+from(bucket: {bucket})
+  |> range(start: 0, stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_tamper_clear" and r.node == {node})
+  |> filter(fn: (r) => r._field == "reason")
+  |> group()
+  |> last()
+"""
+
+# The node's first reading that says tamper from start on, the newest clear:
+# it holds the node tamper until the next clear (ADR 0006). By time, since the
+# clear is a time; and not only after the node's latest node_reset, since a
+# flash erase does not clear the hold.
+FIRST_TAMPER_FLUX = """
+from(bucket: {bucket})
+  |> range(start: time(v: {start}), stop: {far_future})
+  |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
+  |> filter(fn: (r) => r._field == "tamper" and r._value == true)
+  |> group()
+  |> sort(columns: ["_time"])
+  |> first()
+"""

@@ -11,6 +11,8 @@ python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from 
     its altitude (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
+python -m heimdall_server [--env-file PATH] clear-tamper NODE --reason TEXT
+    Ends NODE's held tamper once it has been checked, from the next start (server/README.md).
 python -m heimdall_server [--env-file PATH] gap-report [--node NODE] --start TIME --end TIME
         [--csv PATH]
     Reports the readings a node sent in a time range against those expected,
@@ -106,10 +108,20 @@ def load_signer(settings: Settings) -> AckSigner:
         raise SettingsError(f"SERVER_PRIVATE_KEY_PATH: {error}") from error
 
 
-def reset_node(env_file: Path, node: str, why: str) -> int:
-    """Writes a node_reset point for the node now, with the reason, and returns
-    the exit code: 0 once InfluxDB has it, 1 when the settings are refused or
-    InfluxDB cannot take it. Needs only the InfluxDB settings."""
+# What each operator record command writes, and what its line once InfluxDB
+# has it starts with: reset-node after a flash erase, clear-tamper to end a
+# held tamper (ADR 0006).
+OPERATOR_RECORDS = {
+    "reset-node": (Store.write_reset, "reset"),
+    "clear-tamper": (Store.write_tamper_clear, "cleared tamper on"),
+}
+
+
+def record_for_node(env_file: Path, command: str, node: str, why: str) -> int:
+    """Writes the command's operator record for the node now, with the reason,
+    and returns the exit code: 0 once InfluxDB has it, 1 when the settings are
+    refused or InfluxDB cannot take it. Needs only the InfluxDB settings."""
+    write, done = OPERATOR_RECORDS[command]
     try:
         settings = InfluxSettings.from_env(read_env(env_file))
     except SettingsError as error:
@@ -117,12 +129,12 @@ def reset_node(env_file: Path, node: str, why: str) -> int:
         return 1
     with Store(settings) as store:
         try:
-            at = store.write_reset(node, why)
+            at = write(store, node, why)
         except StoreError as error:
             log.error("%s", error)
             return 1
     when = datetime.fromtimestamp(at / 1000, UTC).isoformat(timespec="milliseconds")
-    print(f"reset {node} at {when} ({why})", flush=True)
+    print(f"{done} {node} at {when} ({why})", flush=True)
     return 0
 
 
@@ -174,8 +186,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="server: %(levelname)s %(message)s", stream=sys.stderr
     )
-    if args.command == "reset-node":
-        return reset_node(args.env_file, args.node, args.reason)
+    if args.command in OPERATOR_RECORDS:
+        return record_for_node(args.env_file, args.command, args.node, args.reason)
     if args.command == "gap-report":
         return gap_report(args.env_file, args)
     if args.command == "make-server-key":
