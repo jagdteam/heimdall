@@ -33,6 +33,8 @@ export class CommandQueue {
   private gapTimer: ReturnType<typeof setTimeout> | undefined;
   private gapUntil = 0;
   private disposed = false;
+  /** Set while a reply (ok or error) is expected to be late: the next one is consumed, not matched. */
+  private swallow: (() => void) | null = null;
 
   /** Listen for replies on the command port and use the given port and minimum gap (or the defaults). */
   constructor(
@@ -107,10 +109,24 @@ export class CommandQueue {
     return true;
   }
 
+  /**
+   * Consume the next ok or error reply instead of matching it to a command, then call onConsumed.
+   * Used when a command (takeoff) was finished by other means and its own reply may still arrive.
+   */
+  swallowNextReply(onConsumed: () => void): void {
+    this.swallow = onConsumed;
+  }
+
+  /** Stop waiting for a late reply to swallow. */
+  clearSwallow(): void {
+    this.swallow = null;
+  }
+
   /** Unsubscribe, clear timers and resolve everything unsent or in flight as cancelled. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.swallow = null;
     this.unsubscribe();
     this.clearTimeoutTimer();
     if (this.gapTimer !== undefined) {
@@ -173,10 +189,19 @@ export class CommandQueue {
 
   /** Match a reply to the in-flight command: ok succeeds, error text fails; any other text is the answer to a read query and an error for other commands. Empty text and replies with nothing in flight are dropped. */
   private onDatagram(data: Uint8Array): void {
-    const item = this.current;
-    if (!item) return; // nothing in flight: drop
     const text = decodeReply(data);
     if (text === "") return;
+    const swallow = this.swallow;
+    if (swallow) {
+      const l = text.toLowerCase();
+      if (l === "ok" || l.startsWith("error")) {
+        this.swallow = null;
+        swallow();
+        return;
+      }
+    }
+    const item = this.current;
+    if (!item) return; // nothing in flight: drop
     // Accepted limit: a late reply to a timed-out command, or to a command cancelled
     // by a pre-empt, that arrives while the next command is in flight is attributed
     // to that next command.

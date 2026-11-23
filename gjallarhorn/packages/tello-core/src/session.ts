@@ -57,6 +57,7 @@ export class TelloSession {
       enqueue: (cmd) => this.enqueue(cmd),
       epoch: () => this.epoch,
       height: () => this.height(),
+      tof: () => this.tof(),
       motorsStopped: (e) => this.events.emit("motorsStopped", e),
       landRetryAfterMs: opts.landRetryAfterMs ?? 4000,
       takeoffStuckMs: opts.takeoffStuckMs ?? 8000,
@@ -232,6 +233,12 @@ export class TelloSession {
   /** The refusal result that names the current phase. */
   private invalidPhase(): CommandResult {
     return invalid(`invalid phase: ${this.phases.base}`);
+  }
+
+  /** Latest time-of-flight (distance below the drone) in cm, NaN when unknown. */
+  private tof(): number {
+    const v = this.lastState?.tof;
+    return typeof v === "number" ? v : Number.NaN;
   }
 
   /** Latest reported height in cm, or NaN when unknown. */
