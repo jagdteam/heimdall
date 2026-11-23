@@ -1,6 +1,6 @@
 # The heimdall server: receives the node's signed readings from the MQTT broker.
 # Install in its own virtualenv with Python 3.11 or newer, from this folder (see server/README.md):
-#   python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+#   python3 -m venv .venv && .venv/bin/pip install -c constraints.txt -e ".[dev]"
 
 [build-system]
 requires = ["setuptools>=75"]
@@ -13,6 +13,8 @@ description = "Receives the heimdall node's readings from the MQTT broker"
 requires-python = ">=3.11"
 # Each dependency is held to its current major version, so an upgrade that
 # could break the server is a choice, never a surprise on a fresh install.
+# constraints.txt holds the exact versions CI and every install use within
+# these ranges (server/README.md, Update the pinned versions).
 dependencies = [
   "cryptography>=50,<51",     # checks the node's ES256 signatures
   "influxdb-client>=1.50,<2", # writes to and reads from InfluxDB 2

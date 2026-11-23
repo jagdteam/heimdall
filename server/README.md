@@ -17,8 +17,21 @@ Once per clone, from this folder, make the virtualenv with Python 3.11 or newer 
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -c constraints.txt -e ".[dev]"
 ```
+
+`-c constraints.txt` installs the exact versions committed in `constraints.txt`, the same ones CI installs, so two installs a month apart get the same packages. `pyproject.toml` keeps the ranges each dependency may move within.
+
+## Update the pinned versions
+
+`constraints.txt` is made from `pyproject.toml` by [uv](https://docs.astral.sh/uv/). Update it after changing a dependency in `pyproject.toml`, or to take newer versions within its ranges, from this folder:
+
+```
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 --upgrade -o constraints.txt
+.venv/bin/pip install -c constraints.txt -e ".[dev]"
+```
+
+`--upgrade` takes the newest version of every package within the ranges; leave it out to keep every current pin and add only what is new. `--universal` writes one file for every operating system, and `--python-version 3.11` picks versions that work on the oldest Python the server allows. Run the tests (Test and lint), then commit `constraints.txt` with the change. CI fails if any installed package is missing from it.
 
 ## Configure
 
