@@ -85,22 +85,24 @@ class Nodes:
                 return None
             return NodeReference(p_hpa=newest.p_hpa, ok=self.state(node, at_ms) == NodeState.OK)
 
-    def newest_ts(self, node: str) -> int | None:
-        """When the node's newest accepted reading was taken, in UTC ms, or
-        None before its first since the server started."""
-        with self._lock:
-            newest = self.record(node).newest
-        return newest.ts if newest else None
-
     def state(self, node: str, now_ms: int) -> NodeState:
         """The node's state at now_ms (docs/data-schema.md, Node state)."""
+        return self.state_and_age(node, now_ms)[0]
+
+    def state_and_age(self, node: str, now_ms: int) -> tuple[NodeState, float | None]:
+        """The node's state at now_ms and its newest accepted reading's age
+        then, in seconds, or None with no reading yet. Both come from one look
+        under the lock, so a reading landing meanwhile cannot pair one
+        reading's state with another's age."""
         with self._lock:
             record = self.record(node)
             newest, last_drop_ms = record.newest, record.last_drop_ms
-        return state_of(
+        age_s = None if newest is None else (now_ms - newest.ts) / 1000
+        state = state_of(
             last_drop_ms=last_drop_ms,
             newest_ts=newest.ts if newest else None,
             armed=newest.armed if newest else False,
             tamper=newest.tamper if newest else False,
             now_ms=now_ms,
         )
+        return state, age_s

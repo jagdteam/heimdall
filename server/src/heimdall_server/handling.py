@@ -83,20 +83,21 @@ class NodeStates:
 
     def tick(self, at_ms: int) -> dict[str, NodeState]:
         """Works out every node's state at at_ms, stores and logs it, and returns them all."""
-        states = {node: self._nodes.state(node, at_ms) for node in self._node_ids}
-        for node, state in states.items():
+        states = {}
+        for node in self._node_ids:
+            # The state and age from one look, never from either side of a reading.
+            state, age_s = self._nodes.state_and_age(node, at_ms)
             if self._shown.get(node) != state:
                 log.info("%s state: %s", node, state)
                 self._shown[node] = state
-            self._store(node, state, at_ms)
+            self._store(node, state, age_s)
+            states[node] = state
         return states
 
-    def _store(self, node: str, state: NodeState, at_ms: int) -> None:
+    def _store(self, node: str, state: NodeState, age_s: float | None) -> None:
         """Stores one node's state with the age of its newest reading. A failed
         write is logged and skipped, not retried: the next tick, 5 s later,
         stores a fresh state, and the readings are what must never be lost."""
-        newest_ts = self._nodes.newest_ts(node)
-        age_s = None if newest_ts is None else (at_ms - newest_ts) / 1000
         try:
             self._writer.write_state(node, str(state), age_s)
         except StoreError as error:
