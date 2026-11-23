@@ -9,9 +9,11 @@ This is the format of every message between the node, the server, and the drone 
 | Reading | `heimdall/v1/node/<node>/reading` | node to server, and any other verifier | 1, no | the node's ATECC608A |
 | Ack | `heimdall/v1/node/<node>/ack` | server to node | 0, no | the server's key |
 | Drone state | `heimdall/v1/drone/<drone>/state` | drone laptop to server | 0, no | the laptop's key |
+| Node state | `heimdall/v1/node/<node>/state` | server to drone laptop | 0, no | the server's key |
+| Drone altitude | `heimdall/v1/drone/<drone>/altitude` | server to drone laptop | 0, no | the server's key |
 
 - Transport: MQTT over TLS on port 8883 ([ADR 0002](adr/0002-wifi-mqtt-over-lora-and-ble.md)). The node uses MQTT 3.1.1. The server uses MQTT 5 for two features: a session that never expires, so the broker keeps readings for it while it is down, and Receive Maximum, so the broker sends it at most 20 readings it has not yet confirmed. No message format depends on MQTT 5.
-- Messages from the server to the drone laptop (node state, corrected height, and the ceiling alert, for the TAK map and GJ) come with the drone code as new v1 topics. Until then Grafana raises the ceiling alert from the server's `ceiling_alert` field (see Drone altitude).
+- The server sends the drone laptop the node's state, and the corrected height with the ceiling alert, for the TAK map and GJ (see Server to drone laptop). Grafana raises the same ceiling alert from the stored `ceiling_alert` field (see Drone altitude).
 - Every message is signed the same way (see Signing), and the server drops and counts every message that fails a check.
 - The node subscribes only to its own ack topic and acts on nothing else it receives. Arming and re-arming stay on the physical button.
 - There is no status or last-will topic. An unsigned "offline" message proves nothing, and the server's node state shows a silent node as `stale` within 15 s.
@@ -126,6 +128,42 @@ Built after the vertical slice, with the rest of the drone code (README step 7).
 
 The server runs the same checks with two changes: drone state is live only, so `bad_time` means more than 5 s away from the server clock in either direction, and `replay` means a `ts` not newer than the last accepted one. There are no buffered drone messages and no duplicates.
 
+## Server to drone laptop
+
+Two messages, each signed like the ack with the server's key, which the laptop checks against `keys/server.pub`. Anyone with a broker login could otherwise send the laptop a false height or an `ok` that hides a tamper. The laptop shows what they say and never works out a node state, a correction, or an alert of its own (decision 0008 in the team brain).
+
+Node state: the server publishes each node's state every 5 s, each time it works it out (see Node state), so a node that turns `rejecting` or `tamper` reaches the laptop within 5 s.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `v` | int | Schema version, `1`. |
+| `node` | string | Node id; must equal `<node>` in the topic. |
+| `ts` | int | When the server worked the state out, UTC ms. |
+| `state` | string | `rejecting`, `tamper`, `stale`, `unarmed`, or `ok`. |
+| `age_s` | number or null | Age of the node's newest accepted reading, s, 1 decimal; `null` before the first since the server started. |
+
+```
+{"v":1,"node":"node-01","ts":1794212350000,"state":"tamper","age_s":2.3}
+```
+
+Drone altitude: one per accepted drone state while the drone is flying, about 10 a second, holding the same values as the `drone_altitude` point (see Drone altitude). The ceiling alert travels in it, so the laptop never holds an alert without the height it was judged on.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `v` | int | Schema version, `1`. |
+| `drone` | string | Drone id; must equal `<drone>` in the topic. |
+| `ts` | int | Copied from the drone state this altitude is for, UTC ms. |
+| `alt_m` | number | Height above the takeoff point, m, 3 decimals. |
+| `corrected` | bool | The node corrected `alt_m`; `false` means it is the drone's own `h_cm / 100`. |
+| `ceiling_margin_m` | number | Room left below the ceiling, m, 3 decimals. |
+| `ceiling_alert` | bool | `ceiling_margin_m` is below the server's alert margin. |
+
+```
+{"v":1,"drone":"tello-01","ts":1794212345702,"alt_m":0.665,"corrected":true,"ceiling_margin_m":2.335,"ceiling_alert":false}
+```
+
+The laptop checks each message in the order the server checks drone state, from `malformed` on: the JWS form, the signature against `keys/server.pub`, the body, then `replay` for a `ts` not newer than the last one it accepted for that node or drone, and `bad_time` for a `ts` more than 5 s from its clock either way. It drops and counts any message that fails. With no valid node state for 15 s (3 missed), the laptop shows the server as lost and its heights as not corrected. No altitude message means the drone is on the ground, or the server has no drone state from it.
+
 ## Node state (server)
 
 Every 5 s the server sets each node's state. The first match wins:
@@ -171,7 +209,7 @@ A `node_reading` is stored at its `ts` in milliseconds plus `seq % 1000000` in t
 | Node private key | Inside the ATECC608A; it never leaves the chip. |
 | Node public key | `keys/node-01.pub`, committed. |
 | Server private key | Only on the server, in a gitignored file whose path is in `.env`. |
-| Server public key | `keys/server.pub`, committed, and built into the node firmware. |
+| Server public key | `keys/server.pub`, committed, built into the node firmware, and read by the drone laptop. |
 | Laptop private key | Only on the drone laptop, in a gitignored file. |
 | Laptop public key | `keys/tello-01.pub`, committed. |
 
@@ -233,4 +271,8 @@ EkiJSiIIuvJjkneexUCaHATjnLH2OgIal0Glktg9XL3spkVc2J1YJJxLvfq8OP9UQ4VBHR19S5RyQBf1
 - A last-will "offline" topic: unsigned, so it proves nothing; `stale` already covers a silent node.
 - The ATECC608A's monotonic counter instead of an NVS boot counter: it survives a flash erase, but whether it works with our chip configuration is known only in step 4.
 - Leaving drone state unsigned: simpler, but then anyone with a broker login could hide a ceiling alert.
+- The node state and altitude to the laptop unsigned, behind broker access rules: the same reason the ack is signed.
+- The ceiling alert on its own topic: a lost alert message and a delivered height could then disagree. In the altitude message, both arrive or neither does.
+- Node state only when it changes: one lost message would leave the laptop on the old state with nothing to correct it. Every 5 s, a lost one is replaced within 5 s.
+- QoS 1 to the laptop: MQTT sends a message again only after a reconnect, by when a newer one is on its way, so it buys no speed for REJECTED or TAMPER.
 - A battery voltage field: the node runs from a USB power bank, whose steady 5 V output says nothing about its charge, and a 5 V rail reading stays near 5 V until the bank cuts out. `up_ms` and `boot` show the node's health instead.
