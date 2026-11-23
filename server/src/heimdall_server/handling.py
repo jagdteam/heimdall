@@ -7,7 +7,7 @@ each node's state is worked out and stored as node_state.
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -17,6 +17,7 @@ from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.state import NodeState
 from heimdall_server.store import Reading, StoreError, now_ms
+from heimdall_server.subscriber import NotStored
 
 # How often each node's state is worked out, in seconds (docs/data-schema.md, Node state).
 TICK_SECONDS = 5.0
@@ -73,12 +74,20 @@ class NodeStates:
     """Works out every node's state every 5 s and stores it as node_state, and
     logs each node's first state and every change, not the same state every 5 s."""
 
-    def __init__(self, nodes: Nodes, node_ids: Iterable[str], writer: StateWriter) -> None:
+    def __init__(
+        self,
+        nodes: Nodes,
+        node_ids: Iterable[str],
+        writer: StateWriter,
+        start: Callable[[str], None] = lambda node: None,
+    ) -> None:
         """Covers the given nodes, every node with a key, as nodes remembers
-        them, and stores their states with writer."""
+        them, and stores their states with writer. start reads one node back
+        from InfluxDB (ReadingPipeline.start) before the first tick."""
         self._nodes = nodes
         self._node_ids = tuple(node_ids)
         self._writer = writer
+        self._start = start
         self._shown: dict[str, NodeState] = {}
 
     def tick(self, at_ms: int) -> dict[str, NodeState]:
@@ -104,7 +113,15 @@ class NodeStates:
             log.error("%s; the next state goes in 5 s", error)
 
     def run(self, stopping: threading.Event) -> None:
-        """Ticks now and then every 5 s until stopping is set."""
+        """Reads every node back from InfluxDB, so the first state after a
+        restart is the one from before it, not stale, then ticks now and every
+        5 s until stopping is set. A server stopping while InfluxDB is down at
+        start ends it before the first tick."""
+        try:
+            for node in self._node_ids:
+                self._start(node)
+        except NotStored:
+            return
         self.tick(now_ms())
         while not stopping.wait(TICK_SECONDS):
             self.tick(now_ms())

@@ -245,7 +245,7 @@ def serve(
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1
-    states = NodeStates(nodes, keys.nodes, state_store)
+    states = NodeStates(nodes, keys.nodes, state_store, pipeline.start)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
     # The replay corrects with the node's pressure as the server has it; there is one node.
     node = keys.nodes[0]

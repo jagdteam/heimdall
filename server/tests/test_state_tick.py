@@ -1,9 +1,11 @@
 """Tests of the 5 s state tick (docs/data-schema.md, Node state): it runs
-every 5 s, and stores a state and an age from one moment."""
+every 5 s, has each node read back from InfluxDB before its first state, so a
+restart does not show stale, and stores a state and an age from one moment."""
 
 from heimdall_server.handling import TICK_SECONDS, NodeStates
 from heimdall_server.nodes import Nodes
-from heimdall_server.store import Reading
+from heimdall_server.store import NodePosition, Reading
+from heimdall_server.subscriber import NotStored
 from tests.influxdb_setup import reading
 from tests.test_handling import StateRecorder
 
@@ -31,6 +33,39 @@ def test_the_state_is_worked_out_now_and_then_every_5_s():
     assert TICK_SECONDS == 5.0
     assert stopping.waits == [5.0, 5.0, 5.0]
     assert len(recorder.states) == 3
+
+
+def test_each_node_is_read_back_before_the_first_tick():
+    """Before its first tick, the tick has every node read back from InfluxDB,
+    so the first state after a restart is the one from before it, not stale."""
+    nodes = Nodes()
+    started = []
+
+    def start(node: str) -> None:
+        """Restores a tamper reading, as InfluxDB would."""
+        started.append(node)
+        old = reading(node, boot=1, seq=0, tamper=True)
+        nodes.start_from(node, NodePosition(last=(1, 0), reset_ms=None, newest=old))
+
+    recorder = StateRecorder()
+    NodeStates(nodes, ("node-01", "node-02"), recorder, start).run(StopAfter(1))
+    assert started == ["node-01", "node-02"]
+    [(_, first_state, first_age), (_, second_state, _)] = recorder.states
+    assert (first_state, second_state) == ("tamper", "tamper")
+    assert first_age is not None and first_age >= 60
+
+
+def test_a_server_stopping_before_its_nodes_are_read_back_ends_the_tick():
+    """With InfluxDB down at start, stopping the server ends the tick quietly,
+    with no state stored from an empty memory."""
+
+    def start(node: str) -> None:
+        """Gives up, as the pipeline does once the server stops."""
+        raise NotStored
+
+    recorder = StateRecorder()
+    NodeStates(Nodes(), ("node-01",), recorder, start).run(StopAfter(1))
+    assert recorder.states == []
 
 
 class ReadingLandsBetweenLocks:
