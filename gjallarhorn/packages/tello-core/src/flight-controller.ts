@@ -235,14 +235,15 @@ export class FlightController {
     return this.d.link.status === "lost" ? Number.NaN : this.d.height();
   }
 
-  /** A takeoff with no ok for takeoffStuckMs while fresh state shows h > 0: the drone is flying. */
+  /** A takeoff with no ok for takeoffStuckMs while fresh state shows h > 0: the drone is flying, so the takeoff counts as done. */
   checkStuckTakeoff(): void {
     if (this.base !== "takingoff" || this.d.queue.inFlight?.text !== "takeoff") return;
     if (Date.now() - this.takeoffStartedAt < this.d.takeoffStuckMs) return;
     if (!(this.freshHeight() > 0)) return;
     const epoch = this.d.epoch();
     this.takeoffReleased = true;
-    this.d.queue.cancelInFlight();
+    // Done, not cancelled: the drone is up. The real Tello replied after 8.7 s with video on (2026-11-16).
+    this.d.queue.resolveInFlight({ ok: true, reply: "confirmed by state" });
     const deferred = this.deferredLand;
     this.deferredLand = null;
     this.enterFlying();

@@ -1,5 +1,5 @@
 import type { CommandResult, TelloSession } from "@gjallarhorn/tello-core";
-import { ControllerProbe } from "./controller-probe";
+import { ControllerVideo } from "./controller-video";
 import { LAND_FIRST, LAND_WAIT_MS, LAND_WHILE_TAKEOFF_HINT, LOST_LINK_WAIT_MS, RESET_BUSY } from "./controller-text";
 import type { ActionResult, DroneMode, ProbeResult } from "./controller-types";
 import { isUiAction, isUiSource, resetBlock } from "./flight-types";
@@ -16,7 +16,7 @@ export type {
 } from "./controller-types";
 
 /** Owns one TelloSession for the desktop UI and turns its events into snapshots. */
-export class FlightController extends ControllerProbe {
+export class FlightController extends ControllerVideo {
   /** Stick input from the pilot. Four finite numbers, rounded and clamped to -100..100; anything else, or no session, is ignored. */
   setSticks(s: unknown): void {
     if (!this.session || typeof s !== "object" || s === null) return;
@@ -232,6 +232,7 @@ export class FlightController extends ControllerProbe {
     if (this.closed) return;
     this.closed = true;
     this.clearStateTimer();
+    await this.stopVideoPipeline();
     for (const u of this.unsubs) u();
     this.unsubs = [];
     await this.session?.close();

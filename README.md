@@ -2,47 +2,79 @@
 
 Heimdall helps a drone know how high it is indoors, where GPS doesn't work. A small sensor node sits at the edge of the flight area and reports a trusted air-pressure reading, which the drone's own reading is compared against. Every reading is signed, so the server can prove it came from our node, and a dashboard shows the live values and their history.
 
-The node and its dashboard are our CS244P IoT project at UC Irvine. A drone mapping demo builds on top of it.
+The node, its server, and its dashboard are our CS244P IoT project at UC Irvine. A drone mapping demo builds on top of it and is not graded.
 
 ## How it works
 
-- An ESP32 node reads air pressure and temperature every 5 seconds, and watches for being bumped or moved.
-- A secure chip on the node (ATECC608A) signs each reading, and the node sends it over encrypted MQTT.
-- A server checks every signature, drops anything unsigned, works out the drone's altitude, and stores the data for a Grafana dashboard.
-- The ungraded drone demo shows the drone and people on a shared map (TAK). Its code lives in `drone/` and its map server in `infra/`.
+```
+ node (ESP32)                     team machine (Docker + Python)
+ BMP280, MPU-6050, ATECC608A
+  |  signed reading every 5 s
+  |  MQTT over TLS, QoS 1 -------> Mosquitto broker ---> server: check signature,
+  |                                                      order and range, then store
+  |  <------- signed ack -------------------------------  |
+  v                                                       v
+ OLED + green LED: REF OK                      InfluxDB ---> Grafana dashboard
+```
+
+- An ESP32 node reads air pressure and temperature every 5 seconds, and watches for being bumped or moved. If it is, it raises a tamper flag that stays set until someone re-arms it.
+- A secure chip on the node (ATECC608A) signs each reading with a key that never leaves the chip, and the node sends it over encrypted MQTT.
+- A server checks every signature and drops anything unsigned, changed, replayed, or out of order. It stores each reading in InfluxDB, and only then confirms it to the broker, so nothing is lost if the server or database is down.
+- The server sends the node a signed ack. The node lights its green LED and shows REF OK only while the server says its readings are good.
+- Grafana shows the live values and their history. The server also works out the drone's altitude from the two pressures.
+- The ungraded drone demo lives in `drone/` (vision) and `gjallarhorn/` (the app that flies the drone).
 
 ## Status
 
-The server side has done its part of steps 3 and 4 and is in step 5: the broker, InfluxDB, and Grafana run in Docker, and the server checks every reading's signature, stores the outcome, and only then confirms it to the broker. The dashboard, the server's ack, and the drone altitude are in review. The node side is in step 2: it reads the BMP280 and MPU-6050 and shows them on its OLED, with the arm button and tamper flag in review. Until the node signs its readings (step 4), a stand-in node sends them in its place (Running it).
+As of 2026-11-21:
 
-The order of work, which the folder guides refer to by number:
+| Step | What | State |
+|---|---|---|
+| 1 | Repo scaffold, example config, secret check, first decision records | Done |
+| 2 | Node reads pressure, temperature, and tilt; arm button and tamper flag saved in flash | Done |
+| 3 | Node sets its clock and publishes each reading to the broker over TLS; server receives it | Done (bench test 2026-11-13) |
+| 4 | ATECC608A signs every reading; server verifies it and drops anything unsigned | Done (bench test 2026-11-14) |
+| 5 | Vertical slice: InfluxDB, Grafana, signed ack on the node's OLED and LED, tamper alarm, drone altitude | Done (ran end to end on the bench 2026-11-16; ack display and tamper alarm merged 2026-11-19) |
+| 6 | Flash buffering during outages, reconnect, watchdog, power measurement, then a 72 h run | Buffering, reconnect, and watchdog merged 2026-11-20. The 72 h run started 2026-11-20 at 1:55 PM PT and ends 2026-11-23, with the node powered from the server machine's USB for steady power as the course asks. Power measurement in progress |
+| 7 | Drone demo (ungraded): video relay and recording, people count, map | People count merged 2026-11-21; video relay and map in progress |
 
-1. Repo scaffold, example config files, secret check, ADRs 0001 to 0004.
-2. The node reads the BMP280 (pressure, temperature) and prints it over serial, then the MPU-6050 (tilt), with the arm button and a tamper flag that stays set until re-armed, saved in flash so it survives a reboot.
-3. The node sets its clock with NTP, keeps a boot counter in flash, and publishes the reading from `docs/data-schema.md`, unsigned, to a local Mosquitto broker; the server subscribes and prints it.
-4. The node signs every reading with the ATECC608A (ECDSA P-256); the server verifies it and drops and counts unsigned messages.
-5. The server writes to InfluxDB, Grafana shows one live value and one history graph, and the node's OLED and LEDs show the server's ack. The server also works out the drone's altitude and raises an alert when it nears the ceiling, using readings replayed from recorded flights of the demo's Tello drone, and the node sounds its tamper alarm. This is the vertical slice: one real reading from the node to the dashboard.
-6. Flash buffering, reconnect, watchdog, and a power measurement, then a 72 h run on a 10,000 mAh power bank.
-7. The drone demo. Its vision work in `drone/` starts once the Progress Report is in (2026-11-13); the drone pilot work and the rest of the demo start once the full vertical slice runs end to end on our own bench from a fresh clone (decision 0011 in the team brain).
+Each folder's guide refers to these steps by number. Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
 
-Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
+## For reviewers
+
+Start with "How it works" above, then `docs/data-schema.md`, which defines every message and every check. The security-relevant parts:
+
+| What | Where |
+|---|---|
+| Message formats, signatures, and the server's checks | `docs/data-schema.md` |
+| Why we chose what we did | `docs/adr/` (index in its README) |
+| Node signing in the ATECC608A | `node/src/reading_signer.cpp`, `node/lib/jws/`; how the chip is locked: `node/provision/` |
+| Server signature check and reading rules | `server/src/heimdall_server/jws.py`, `checks.py`, `pipeline.py` |
+| Signed ack back to the node | `server/src/heimdall_server/acks.py` |
+| Broker logins, topic rules, and TLS | `infra/mosquitto/mosquitto.conf`, `infra/mosquitto/acl`, `infra/make-certs.sh` |
+| Keeping secrets out of the repo | `CONTRIBUTING.md` (Secrets), `scripts/check-no-secrets.sh`, `.githooks/` |
+| Public keys (no private keys are ever committed) | `keys/` |
+| Bugs we found and how we fixed them | `docs/issue-log.md` |
+
+You can run the whole server side without our hardware: the stand-in node in `server/README.md` (Try it without the node) sends signed readings as our node would.
 
 ## Layout
 
-| Folder | Holds | Filled in |
-|---|---|---|
-| `node/` | ESP32 firmware (PlatformIO, Arduino framework); `include/secrets.example.h` is the credentials template | Steps 2 to 6 |
-| `server/` | Python service: MQTT subscriber, signature check, InfluxDB writer | Steps 3 to 5 |
-| `dashboard/` | Grafana dashboard exports (JSON) | Steps 5 and 6 |
-| `infra/` | Docker Compose for Mosquitto, InfluxDB, Grafana, and the TAK server | Steps 3, 5, and 7 |
-| `drone/` | The ungraded Tello demo | Step 7 |
-| `gjallarhorn/` | Gjallarhorn, the desktop app (Electron, TypeScript) that flies the Tello from a laptop; the drone demo's only connection to the drone | Merged with its history (HMDL-14) |
-| `docs/adr/` | Architecture decision records | Step 1, then one per new decision |
-| `scripts/` | The secret check and its tests | Step 1 |
-| `.githooks/` | pre-commit and pre-push hooks that run the secret check | Step 1 |
-| `.github/` | CI workflow for the secret check, pull request template | Step 1 |
+| Folder | Holds |
+|---|---|
+| `node/` | ESP32 firmware (PlatformIO, Arduino framework); `include/secrets.example.h` is the credentials template |
+| `server/` | Python service: MQTT subscriber, signature check, InfluxDB writer, signed acks, drone altitude |
+| `dashboard/` | Grafana dashboard exports (JSON) |
+| `infra/` | Docker Compose for the Mosquitto broker, InfluxDB, and Grafana, and the script that makes the TLS certificates |
+| `docs/` | Data schema, decision records (`docs/adr/`), power budget, issue log; the bill of materials, test plan, and runbook come with the handoff package |
+| `keys/` | The node's and the server's public keys |
+| `drone/` | The ungraded drone demo's vision code |
+| `gjallarhorn/` | Gjallarhorn, the desktop app (Electron, TypeScript) that flies the Tello from a laptop; the only code that talks to the drone |
+| `scripts/` | The secret check and its tests |
+| `.githooks/` | pre-commit and pre-push hooks that run the secret check |
+| `.github/` | CI (the secret check, server, broker, and Gjallarhorn tests) and the pull request template |
 
-Each of the first eight folders has a README.md that says what goes there.
+`node/`, `server/`, `dashboard/`, `infra/`, `drone/`, `gjallarhorn/`, `docs/adr/`, and `scripts/` each have a README.md that says what is there and how to run it.
 
 ## Setup
 
@@ -68,7 +100,7 @@ You need git and bash (on Windows, the bash that comes with Git for Windows). Th
    cp node/include/secrets.example.h node/include/secrets.h
    ```
 
-   Leave `NODE_PUBLIC_KEY_PATH` in `.env` as it is for now. The node's public key file is exported from the ATECC608A in step 4, which adds the procedure; until then, the stand-in node brings its own (Running it).
+   `NODE_PUBLIC_KEY_PATH` in `.env` already points at our node's public key, `keys/node-01.pub`. The stand-in node brings its own keys, so it needs no change either (Running it).
 
 4. Run every test file. Each test prints `ok <test name>` when it passes, or `FAIL <test name>` and the reason when it does not:
 
@@ -82,14 +114,16 @@ Everything but the node runs on one team machine. In order:
 
 1. The broker, InfluxDB, and Grafana, in Docker: `infra/README.md` (Start it).
 2. The server, next to them: `server/README.md` (Set up, Configure, Run).
-3. The node: `node/README.md` builds and flashes its firmware. It does not send readings yet, so until it signs them (step 4), the stand-in node in `server/README.md` (Try it without the node) sends signed readings as `node-01` in its place.
+3. The node: `node/README.md` builds and flashes its firmware, then it sends a signed reading every 5 s. Without our board, the stand-in node in `server/README.md` (Try it without the node) sends signed readings as `node-01` in its place.
 
 Grafana, at `http://localhost:3000` on that machine, then shows what the server stored. Each guide also says how to run its own tests.
 
 ## Docs
 
+- Every message and check: `docs/data-schema.md`.
 - Decisions and why they were made: `docs/adr/`.
-- The bill of materials, test plan, runbook, data schema, and power budget are added to `docs/` in the steps that produce them.
+- How long the node runs on its power bank: `docs/power-budget.md`.
+- Significant bugs and their fixes: `docs/issue-log.md`.
 - How to work on the repo (branches, commits, code standards, secrets): `CONTRIBUTING.md`.
 
 ## Team

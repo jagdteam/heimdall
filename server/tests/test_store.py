@@ -5,23 +5,25 @@ left off, and a store that cannot write says so with context. They need Docker;
 conftest.py starts and removes InfluxDB."""
 
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from heimdall_server.settings import InfluxSettings
 from heimdall_server.store import NodePosition, Store, StoreError
-from tests.influxdb_setup import now_ms, reading, stored_points
+from tests.influxdb_setup import now_ms, query, reading, stored_points
 
 
 def test_reading_is_stored_as_the_schema_lays_it_out(store, influxdb, node_id):
-    """A reading becomes one node_reading point tagged with its node, at its ts,
-    with every field under its schema name and type: decimals as floats,
-    counters as integers, flags as booleans, and the whole signed message as jws."""
+    """A reading becomes one node_reading point tagged with its node, at its ts
+    with its seq in the nanoseconds below it (seq 51204 is 51.204 µs, which
+    Python's datetime keeps to the microsecond), with every field under its
+    schema name and type: decimals as floats, counters as integers, flags as
+    booleans, and the whole signed message as jws."""
     ts = now_ms() - 30_000
     store.write_reading(reading(node_id, ts=ts))
     [point] = stored_points(influxdb, "node_reading", node_id)
-    assert point.pop("_time") == datetime.fromtimestamp(ts / 1000, UTC)
+    assert point.pop("_time") == datetime.fromtimestamp(ts / 1000, UTC) + timedelta(microseconds=51)
     assert point == {
         "node": node_id,
         "p_hpa": 1009.842,
@@ -47,6 +49,20 @@ def test_reading_is_stored_as_the_schema_lays_it_out(store, influxdb, node_id):
         "up_ms": int,
         "jws": str,
     }
+
+
+def test_two_readings_in_the_same_millisecond_are_both_kept(store, influxdb, node_id):
+    """Two accepted readings with the same ts, as after a clock step back, stay
+    two points, each with its own jws: InfluxDB keeps one point per time, so the
+    second must not overwrite the first. Counted by jws record, since Python's
+    datetimes stop at microseconds and the two points sit 1 ns apart."""
+    ts = now_ms() - 30_000
+    store.write_reading(reading(node_id, seq=7, ts=ts, jws="first.e30.c2ln"))
+    store.write_reading(reading(node_id, seq=8, ts=ts, jws="second.e30.c2ln"))
+    jws = [
+        r.get_value() for r in query(influxdb, "node_reading", node_id) if r.get_field() == "jws"
+    ]
+    assert sorted(jws) == ["first.e30.c2ln", "second.e30.c2ln"]
 
 
 def test_null_tilt_is_left_out(store, influxdb, node_id):

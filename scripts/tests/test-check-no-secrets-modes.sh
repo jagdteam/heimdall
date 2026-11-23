@@ -17,14 +17,14 @@ source "$(dirname "$0")/helpers.sh" || exit 1
 # A secret added then removed is still blocked on push, naming the commit that added it.
 test_added_then_removed_blocked_on_push() {
   local added
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
   added=$(git rev-parse --short HEAD)
-  add_file settings.env "MQTT_PASSWORD=change-me"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
   git commit -q -m "Remove the password"
   run_push
   assert_blocked password-literal \
-    "check-no-secrets: settings.env:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
+    "check-no-secrets: settings.cfg:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
 }
 
 # Tree mode scans every line of every committed file, not only changes, and skips files not yet in git.
@@ -41,28 +41,28 @@ test_tree_mode_scans_committed_files() {
 # Each hit is one whole line naming path, line, and rule, with every flagged
 # value hidden whole as ****: values holding the other quote or an escaped
 # quote, a value inside a longer one, and a token inside a value. The line
-# number is where the change sits: line 4 of app.env here.
+# number is where the change sits: line 4 of app.cfg here.
 test_output_masks_value() {
   local pw
   pw=$(fake_password)
-  add_file app.env "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node"
+  add_file app.cfg "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node"
   git commit -q -m "Add app env"
-  add_file app.env "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node" "MQTT_PASSWORD=$pw"
+  add_file app.cfg "MQTT_HOST=localhost" "MQTT_PORT=8883" "MQTT_USERNAME=node" "MQTT_PASSWORD=$pw"
   add_file client.py "connect(user=\"node\", password=\"$pw\", token=\"$(fake_github_token p)\")" \
     "password = \"Pa'ss$pw\"" "{ \"api_secret\": \"ab\\\"cd$pw\" }" \
     "connect(user_password=\"$pw\", admin_password=\"${pw}2024\")"
   add_file wifi.h "#define WIFI_PASSWORD \"it's-$pw\"" "#define MQTT_PASSWORD \"'$pw'\""
-  add_file db.env "DB_SECRET=postgres://u:$pw@h/?t=$(fake_github_token p)"
+  add_file db.cfg "DB_SECRET=postgres://u:$pw@h/?t=$(fake_github_token p)"
   run_checker --staged
   assert_status 1
-  assert_line "check-no-secrets: app.env:4: password-literal: MQTT_PASSWORD=****"
+  assert_line "check-no-secrets: app.cfg:4: password-literal: MQTT_PASSWORD=****"
   assert_line "check-no-secrets: client.py:1: token-prefix: connect(user=\"node\", password=\"****\", token=\"****\")"
   assert_line "check-no-secrets: client.py:2: password-literal: password = \"****\""
   assert_line "check-no-secrets: client.py:3: password-literal: { \"api_secret\": \"****\" }"
   assert_line "check-no-secrets: client.py:4: password-literal: connect(user_password=\"****\", admin_password=\"****\")"
   assert_line "check-no-secrets: wifi.h:1: password-literal: #define WIFI_PASSWORD \"****\""
   assert_line "check-no-secrets: wifi.h:2: password-literal: #define MQTT_PASSWORD \"****\""
-  assert_line "check-no-secrets: db.env:1: token-prefix: DB_SECRET=****"
+  assert_line "check-no-secrets: db.cfg:1: token-prefix: DB_SECRET=****"
   assert_reported "check-no-secrets: 8 possible secret(s)."
   refute_reported "$pw" "part of the raw password"
 }
@@ -102,12 +102,12 @@ test_tool_failure_exits_2() {
 # Focus 1, CRLF from Windows: change-me followed by \r is still a placeholder,
 # and a real password followed by \r is still blocked, with no \r in the report.
 test_crlf_lines_checked_like_lf() {
-  printf 'MQTT_PASSWORD=change-me\r\n' > placeholder.env
-  printf 'MQTT_PASSWORD=%s\r\n' "$(fake_password)" > real.env
-  git add placeholder.env
+  printf 'MQTT_PASSWORD=change-me\r\n' > placeholder.cfg
+  printf 'MQTT_PASSWORD=%s\r\n' "$(fake_password)" > real.cfg
+  git add placeholder.cfg
   expect_allowed
-  git add real.env
-  expect_blocked password-literal "real.env:1: password-literal: MQTT_PASSWORD=****"
+  git add real.cfg
+  expect_blocked password-literal "real.cfg:1: password-literal: MQTT_PASSWORD=****"
   refute_reported $'\r' "a carriage return"
 }
 
@@ -123,10 +123,11 @@ test_path_with_spaces_reported_whole() {
   refute_reported "notes[1].txt" "a hit blamed on notes[1].txt"
 }
 
-# Focus 3: a staged binary file neither crashes the checker nor is reported,
-# even with text inside that would trip a rule if it were read as lines.
+# Focus 3: a staged binary file neither crashes the checker nor is reported when
+# nothing secret is in it. (A binary file holding a secret is blocked: see
+# test_nul_file_scanned in test-check-no-secrets-rules.sh.)
 test_binary_file_ignored() {
-  printf 'PNG\0\0\377 password = \"%s\"\n' "$(fake_password)" > image.png
+  printf 'PNG\0\0\377 just bytes \0\n' > image.png
   git add image.png
   expect_allowed
   run_checker --tree
@@ -148,9 +149,35 @@ test_env_deletion_allowed() {
 # Focus 5: pre-push stdin for a branch delete (all-zero local sha) exits 0,
 # even with an unpushed secret in history, because a delete adds nothing.
 test_branch_delete_push_allowed() {
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
   run_checker --push origin <<< "(delete) $ZERO_SHA refs/heads/old $(git rev-parse HEAD)"
+  assert_allowed
+}
+
+# Commit messages are scanned in push mode: a secret in a message is blocked, masked,
+# and names the commit; a clean message passes. Staged mode has no message yet.
+test_commit_message_scanned_on_push() {
+  local pw bad
+  pw=$(fake_password)
+  add_file main.py "print(\"hello\")"
+  git commit -q -m "Add main"
+  add_file other.py "print(\"other\")"
+  git commit -q -m "Add other" -m "MQTT_PASSWORD=$pw" -m "pushed with $(fake_github_token p)"
+  bad=$(git rev-parse --short HEAD)
+  run_push
+  assert_blocked password-literal "check-no-secrets: commit-message:3: password-literal: MQTT_PASSWORD=**** (commit $bad)" \
+    "check-no-secrets: commit-message:5: token-prefix: pushed with **** (commit $bad)"
+  refute_reported "$pw" "the raw password"
+  refute_reported "$(fake_github_token p)" "the raw token"
+  assert_reported "check-no-secrets: 2 possible secret(s)."
+}
+
+# A clean commit message passes in push mode.
+test_clean_commit_message_allowed_on_push() {
+  add_file main.py "print(\"hello\")"
+  git commit -q -m "Add main" -m "A second paragraph, with a URL like https://example.invalid/path."
+  run_push
   assert_allowed
 }
 

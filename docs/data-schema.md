@@ -1,6 +1,6 @@
 # Data schema v1
 
-This is the format of every message between the node, the server, and the drone laptop, so each side can be built and tested against the same rules. Status: draft for review (HMDL-4). Owner: giuseppi.
+This is the format of every message between the node, the server, and the drone laptop, so each side can be built and tested against the same rules. Status: v1, in use by the node and the server. Owner: giuseppi.
 
 ## Messages at a glance
 
@@ -10,7 +10,7 @@ This is the format of every message between the node, the server, and the drone 
 | Ack | `heimdall/v1/node/<node>/ack` | server to node | 0, no | the server's key |
 | Drone state | `heimdall/v1/drone/<drone>/state` | drone laptop to server | 0, no | the laptop's key |
 
-- Transport: MQTT 3.1.1 over TLS on port 8883 ([ADR 0002](adr/0002-wifi-mqtt-over-lora-and-ble.md)). No MQTT 5 features are used.
+- Transport: MQTT over TLS on port 8883 ([ADR 0002](adr/0002-wifi-mqtt-over-lora-and-ble.md)). The node uses MQTT 3.1.1. The server uses MQTT 5 for two features: a session that never expires, so the broker keeps readings for it while it is down, and Receive Maximum, so the broker sends it at most 20 readings it has not yet confirmed. No message format depends on MQTT 5.
 - Messages from the server to the drone laptop (node state, corrected height, and the ceiling alert, for the TAK map and GJ) come with the drone code as new v1 topics. Until then Grafana raises the ceiling alert from the server's `ceiling_alert` field (see Drone altitude).
 - Every message is signed the same way (see Signing), and the server drops and counts every message that fails a check.
 - The node subscribes only to its own ack topic and acts on nothing else it receives. Arming and re-arming stay on the physical button.
@@ -103,7 +103,7 @@ One ack per accepted reading, signed like a reading but with the server's own P-
 {"v":1,"node":"node-01","boot":3,"seq":51204,"state":"ok"}
 ```
 
-The node shows REF OK (green LED and OLED) only while it holds a valid ack for its own `node` and current `boot`, with `state` equal to `ok` and a `seq` within 3 of its current `seq` (the last 15 s). That way the green LED means the same as the server's `ok`, including when the server is `rejecting`. The ack is signed because otherwise anyone who can publish to the broker could turn the green LED on without the server checking anything.
+The node shows REF OK (green LED and OLED) only while it holds a valid ack for its own `node` and current `boot`, with `state` equal to `ok` and a `seq` at most 2 behind its current `seq` (its own reading and the next two, so REF OK goes off within 15 s of the last ok ack). That way the green LED means the same as the server's `ok`, including when the server is `rejecting`. The ack is signed because otherwise anyone who can publish to the broker could turn the green LED on without the server checking anything.
 
 ## Drone state (drone laptop to server)
 
@@ -153,12 +153,14 @@ The bucket keeps at least 30 days. Tags hold only ids and reasons, so the number
 
 | Measurement | Tags | Fields | Time |
 |---|---|---|---|
-| `node_reading` | `node` | `p_hpa`, `temp_c`, `tilt_deg` (left out when null), `armed`, `tamper`, `boot`, `seq`, `up_ms`, `jws` | `ts` |
+| `node_reading` | `node` | `p_hpa`, `temp_c`, `tilt_deg` (left out when null), `armed`, `tamper`, `boot`, `seq`, `up_ms`, `jws` | `ts`, plus `seq` in ns |
 | `node_reject` | `node` (`unknown` when the id has no key), `reason` | `count` = 1 | when received |
 | `node_state` | `node` | `state`, `age_s` (age of the newest accepted reading) | every 5 s |
 | `node_reset` | `node` | `reason` | when the operator reset it |
 | `drone_state` | `drone` | `baro_m`, `h_cm`, `tof_cm`, `bat_pct`, `motor_s` | `ts` |
 | `drone_altitude` | `drone` | `alt_m`, `corrected`, `ceiling_margin_m`, `ceiling_alert` | `ts` |
+
+A `node_reading` is stored at its `ts` in milliseconds plus `seq % 1000000` in the nanoseconds below it. InfluxDB keeps one point per measurement, tags, and time, so two readings with the same `ts`, as after the node's clock steps back, would otherwise leave only the second and lose the first one's `jws`. Anything read at millisecond precision still sees `ts`. Refusing a `ts` that does not move forward was not chosen: after a clock step back it would drop good readings for as long as the clock is behind.
 
 `jws` is the whole signed message, so any stored reading can be checked again later against the node's public key. At 315 bytes every 5 s that is about 5.4 MB a day.
 

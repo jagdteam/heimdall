@@ -276,6 +276,24 @@ test_oversized_message_is_refused() {
     "heimdall/v1/node/node-01/reading 15"
 }
 
+# A retained message is refused, so no reading or ack can be kept on the
+# broker and handed to every later subscriber as if it were new. Nothing in
+# Heimdall publishes retained: the node sends retain 0 and acks are not retained.
+test_retained_message_is_refused() {
+  ran="retained publish as node-01"
+  client mosquitto_pub -h mosquitto -p 8883 --cafile /certs/ca.crt \
+    -u node-01 -P "$NODE_PW" -q 1 -r -t heimdall/v1/node/node-01/reading -m kept-for-later > "$OUT" 2>&1
+  status=$?
+  assert_failed
+  # A subscriber that arrives later gets nothing: a retained message would be
+  # sent to it at once.
+  ran="a later subscriber, as tello-01"
+  client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
+    -u tello-01 -P "$(password_for tello-01)" -q 1 -C 1 -W 3 -v \
+    -t 'heimdall/v1/node/+/reading' > "$OUT" 2> /dev/null
+  assert_output ""
+}
+
 # ---- Holding readings for an offline server ----
 
 # Readings queued for an offline server survive a broker restart.

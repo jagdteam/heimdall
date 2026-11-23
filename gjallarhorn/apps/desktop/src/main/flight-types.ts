@@ -24,6 +24,8 @@ export const UI_ACTIONS = [
   "close-window",
   "speed-up",
   "speed-down",
+  "video-on",
+  "video-off",
 ] as const;
 export type UiAction = (typeof UI_ACTIONS)[number];
 
@@ -78,6 +80,24 @@ export type FlightEvent = {
   | { type: "error"; message: string }
   | { type: "log"; text: string; level: "info" | "error" }
   | { type: "motors-stopped"; reason: "crash" | "emergency" | "landed" }
+  | { type: "video-start"; relayPort: number; file: string | null }
+  | {
+      /** The MP4's time 0 is this frame; epochMs is when its last byte arrived, on the same clock as `t`. */
+      type: "video-first-frame";
+      epochMs: number;
+      file: string;
+      codec: string;
+      width: number;
+      height: number;
+    }
+  | {
+      type: "video-stop";
+      frames: number;
+      skipped: number;
+      relayed: number;
+      relayErrors: number;
+      recordError: string | null;
+    }
 );
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

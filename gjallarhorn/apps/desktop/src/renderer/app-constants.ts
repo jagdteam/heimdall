@@ -23,6 +23,8 @@ export const INITIAL: Snapshot = {
   stickArmEpoch: 0,
   mayBeAirborne: false,
   motorsDown: false,
+  videoOn: false,
+  relayPort: 11112,
 };
 
 /** All four sticks centred: the drone hovers. */
