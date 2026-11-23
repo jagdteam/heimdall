@@ -1,6 +1,7 @@
 import type { LinkStatus, Phase, SessionOptions, UdpTransport } from "@gjallarhorn/tello-core";
 import type { Recorder } from "./flight-types";
 import type { WifiStatus } from "./wifi-types";
+import type { TrackerSource } from "./tracker-types";
 import type { RunningVideo, VideoPipelineOptions } from "./video-types";
 
 /** Which drone the app talks to: the fake one on this machine or the real Tello. */
@@ -62,7 +63,24 @@ export interface Snapshot {
   relayPort: number;
   /** True while a flight log is open: the Mark control works only then. */
   recording: boolean;
+  /** Hold mode: its state for the button, and why it is unavailable. */
+  hold: HoldInfo;
 }
+
+/** Hold mode as the button shows it: unavailable (see reason), off, holding, or holding with no fresh camera message. */
+export type HoldState = "unavailable" | "off" | "holding" | "no-camera";
+
+export interface HoldInfo {
+  state: HoldState;
+  /** Why Hold is unavailable; null otherwise. Never holds the tracker key. */
+  reason: string | null;
+}
+
+/** What turned Hold on: the on-screen button, the pad's X, or the H key. */
+export type HoldSource = "button" | "pad" | "key";
+
+/** Why Hold went off: the pilot's switch (the source), a stick past 5, no camera for 2 s, emergency, land, link lost, or leaving the flying phase. */
+export type HoldWhy = HoldSource | "stick" | "camera" | "emergency" | "land" | "link" | "phase";
 
 /** What the controller needs from the app that creates it. */
 export interface ControllerOptions {
@@ -87,6 +105,8 @@ export interface ControllerOptions {
   videoPort?: number;
   /** Starts the video relay and recording (index.ts passes VideoPipeline). Without it the Video button is refused. */
   startVideo?: (o: VideoPipelineOptions) => RunningVideo;
+  /** The live tracker's verified messages (index.ts passes TrackerListener). Without it Hold is unavailable. */
+  tracker?: TrackerSource;
 }
 
 /** The answer to a pilot action that has no data to return. */

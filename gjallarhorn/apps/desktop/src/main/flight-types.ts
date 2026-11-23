@@ -81,6 +81,7 @@ export type FlightEvent = {
   | { type: "log"; text: string; level: "info" | "error" }
   | { type: "motors-stopped"; reason: "crash" | "emergency" | "landed" }
   | { type: "mark"; n: number }
+  | { type: "hold"; on: boolean; why: string }
   | { type: "video-start"; relayPort: number; file: string | null }
   | {
       /** The MP4's time 0 is this frame; epochMs is when its last byte arrived, on the same clock as `t`. */

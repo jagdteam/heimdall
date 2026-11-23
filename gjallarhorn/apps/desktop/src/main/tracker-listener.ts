@@ -1,5 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import dgram from "node:dgram";
+import type { TrackerMessage, TrackerSource } from "./tracker-types";
+
+export type { TrackerMessage, TrackerSource } from "./tracker-types";
 
 /** The environment variable holding the shared key: unpadded base64url of at least MIN_KEY_BYTES bytes. */
 export const KEY_ENV = "HEIMDALL_TRACKER_KEY";
@@ -10,29 +13,9 @@ export const TRACKER_PORT = 11113;
 /** A message older than this, counted from the frame's arrival, is refused. */
 export const MAX_AGE_MS = 500;
 
-/** One accepted tracker message. ok is false when the tracker could not read the frame (dx and dy are 0 then). */
-export interface TrackerMessage {
-  seq: number;
-  ts: number;
-  dx: number;
-  dy: number;
-  ds: number;
-  ok: boolean;
-}
-
 export type RefusalReason = "malformed" | "bad_mac" | "too_old" | "not_newer";
 
 export type KeyResult = { ok: true; key: Buffer } | { ok: false; reason: string };
-
-/** What the controller needs from a tracker listener (tests pass a fake). */
-export interface TrackerSource {
-  /** True when the key is usable and the port is bound. */
-  readonly available: boolean;
-  /** Why it is not available; null while available. Never holds the key. */
-  readonly reason: string | null;
-  /** Receive every accepted message; returns the unsubscribe function. */
-  onMessage(handler: (m: TrackerMessage) => void): () => void;
-}
 
 /** The key from an environment value. Failures name the variable only and never hold the key. */
 export function parseKey(text: string | undefined): KeyResult {

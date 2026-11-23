@@ -1,5 +1,5 @@
 import type { CommandResult, TelloSession, TelloState, UdpTransport } from "@gjallarhorn/tello-core";
-import type { ActionResult, ControllerOptions, DroneMode, LogEntry, Snapshot } from "./controller-types";
+import type { ActionResult, ControllerOptions, DroneMode, HoldInfo, HoldWhy, LogEntry, Snapshot } from "./controller-types";
 import { ERROR_EVENT_GAP_MS, MAX_LOG, STANDARD_IP, TAKEOFF_LONG_HINT } from "./controller-text";
 import { DEFAULT_RELAY_PORT, type RunningVideo } from "./video-types";
 import type { WifiStatus } from "./wifi-types";
@@ -91,8 +91,17 @@ export class ControllerBase {
       videoOn: this.video !== null,
       relayPort: this.opts.relayPort ?? DEFAULT_RELAY_PORT,
       recording: this.recording,
+      hold: this.holdInfo(),
     };
   }
+
+  /** Hold mode for the snapshot; the Hold layer of the controller chain overrides this. */
+  protected holdInfo(): HoldInfo {
+    return { state: "unavailable", reason: "Hold is not set up" };
+  }
+
+  /** Turn Hold off and say why; the Hold layer overrides this. Does nothing when Hold is already off. */
+  protected holdOff(_why: HoldWhy): void {}
 
   /** The "takeoff is slow" hint, once the takeoff has run longer than allowed; null otherwise. */
   private takeoffHint(): string | null {
@@ -182,6 +191,7 @@ export class ControllerBase {
   /** Closes the session and its flight log. The transport stays open unless closeTransport is true. */
   protected async discardSession(closeTransport = false): Promise<void> {
     this.clearStateTimer();
+    this.holdOff("phase");
     await this.stopVideoPipeline();
     const session = this.session;
     for (const u of this.unsubs) u();

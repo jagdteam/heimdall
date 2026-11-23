@@ -1,6 +1,6 @@
 import type { Sticks } from "@gjallarhorn/tello-core";
 import type { StickLoopDeps } from "./stick-loop-types";
-import { ARROWS, KEY_CODES, LIGHTS, MARK_BUTTON, NEUTRAL } from "./app-constants";
+import { ARROWS, KEY_CODES, LIGHTS, HOLD_BUTTON, MARK_BUTTON, NEUTRAL } from "./app-constants";
 import { gateSticks, inputActive } from "./input-gate";
 import { report, ui } from "./ipc";
 import { currentPad } from "./pad-storage";
@@ -35,7 +35,7 @@ export class StickLoop {
   private lastListKey = "";
   private lastIndex: number | null = null;
   private lastPreview: Sticks = NEUTRAL;
-  private lastLit = "0000000";
+  private lastLit = "00000000";
   private lastTrig = "0,0";
   private lastShown: Sticks = NEUTRAL;
   private readonly arming = new StickArming();
@@ -176,6 +176,7 @@ export class StickLoop {
     }
     this.handleEmergencyButtons(pressed, buttons);
     if (pressed.includes(MARK_BUTTON) && this.d.snapRef.current.recording) this.d.markNow();
+    if (pressed.includes(HOLD_BUTTON) && vmNow.holdEnabled) this.d.holdNow("pad");
     if (!vmNow.takeoffEnabled && padTakeoff.holding) padTakeoff.end();
   }
 

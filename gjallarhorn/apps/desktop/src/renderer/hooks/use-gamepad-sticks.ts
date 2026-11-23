@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { Sticks } from "@gjallarhorn/tello-core";
-import type { Snapshot } from "../../main/controller";
+import type { HoldSource, Snapshot } from "../../main/controller";
 import type { UiSource } from "../../main/flight-types";
 import { LIGHTS, NEUTRAL } from "../app-constants";
 import type { HoldToConfirm } from "../hold-to-confirm";
@@ -43,6 +43,7 @@ export function useGamepadSticks(
   padEmergency: HoldToConfirm,
   landNow: (source: UiSource) => void,
   markNow: () => void,
+  holdNow: (source: HoldSource) => void,
 ): PadView {
   const [armed, setArmed] = useState(true);
   const [padId, setPadId] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function useGamepadSticks(
       padEmergency,
       landNow,
       markNow,
+      holdNow,
       setActive,
       setPadId,
       setPadList,
@@ -75,7 +77,7 @@ export function useGamepadSticks(
     });
     loop.start();
     return () => loop.stop();
-  }, [padTakeoff, padEmergency, markNow]);
+  }, [padTakeoff, padEmergency, markNow, holdNow]);
 
   /** The pilot picked a controller from the list: use it now and remember it for next time. */
   const choosePadByUser = (index: number) => {

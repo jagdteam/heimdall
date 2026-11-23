@@ -1,5 +1,5 @@
 import { DEAD_LN, DEAD_PX, KF_FB, KP_LR, MAX_NUDGE, PX_PER_YAW_DEG, STALE_MS } from "./hold-constants";
-import type { TrackerMessage } from "./tracker-listener";
+import type { TrackerMessage } from "./tracker-types";
 
 /** The four assist stick values Hold asks for. */
 export interface Nudge {

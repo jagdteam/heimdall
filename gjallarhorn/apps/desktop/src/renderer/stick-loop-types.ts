@@ -1,6 +1,6 @@
 import type { MutableRefObject } from "react";
 import type { Sticks } from "@gjallarhorn/tello-core";
-import type { Snapshot } from "../main/controller";
+import type { HoldSource, Snapshot } from "../main/controller";
 import type { UiSource } from "../main/flight-types";
 import type { HoldToConfirm } from "./hold-to-confirm";
 import type { PadInfo } from "./sticks";
@@ -32,4 +32,6 @@ export interface StickLoopDeps extends StickLoopSetters {
   landNow: (source: UiSource) => void;
   /** Write a mark to the flight log (the Y button). */
   markNow: () => void;
+  /** Switch Hold on or off (the X button). */
+  holdNow: (source: HoldSource) => void;
 }

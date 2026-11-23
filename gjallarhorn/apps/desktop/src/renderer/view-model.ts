@@ -17,6 +17,12 @@ export interface ViewModel {
   emergencyEnabled: boolean;
   /** Mark works only while a flight log is open. */
   markEnabled: boolean;
+  /** Hold can be pressed: the tracker is available and the drone is flying, or Hold is on (so it can be switched off). */
+  holdEnabled: boolean;
+  /** The Hold button text: "Hold: Off", "Holding" or "Hold: No camera". */
+  holdLabel: string;
+  /** The Hold button tooltip: the reason when unavailable, the keys otherwise. */
+  holdTitle: string;
   showLostBanner: boolean;
   batteryText: string;
   heightText: string;
@@ -124,6 +130,12 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     emergencyEnabled:
       base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft) || s.mayBeAirborne,
     markEnabled: s.recording,
+    holdEnabled: s.hold.state !== "unavailable",
+    holdLabel: s.hold.state === "holding" ? "Holding" : s.hold.state === "no-camera" ? "Hold: No camera" : "Hold: Off",
+    holdTitle:
+      s.hold.state === "unavailable"
+        ? `Hold is unavailable: ${s.hold.reason ?? "unknown reason"}`
+        : "Hold the picture still while the sticks rest. Keyboard H, controller X.",
     showLostBanner: s.phase === "lost",
     batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
     heightText: s.heightCm === null ? "–" : `${s.heightCm} cm${old}`,

@@ -27,6 +27,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   videoOn: false,
   relayPort: 11112,
   recording: false,
+  hold: { state: "off", reason: null },
   ...o,
 });
 

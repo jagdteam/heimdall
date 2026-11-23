@@ -6,6 +6,7 @@ import { buildEndpoints, isTrustedUrl } from "./config";
 import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
 import { isSticks, isUiAction, isUiSource } from "./flight-types";
+import { TrackerListener } from "./tracker-listener";
 import { VideoPipeline } from "./video-pipeline";
 import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
 
@@ -31,6 +32,10 @@ let landingForClose = false;
 const logDir = env.GJALLARHORN_LOG_DIR ?? join(app.getPath("userData"), "flight-logs");
 const recorder = new FlightRecorder({ dir: logDir });
 
+/** The live tracker's signed messages on 127.0.0.1:11113; the key comes from the environment and is never logged. */
+const tracker = new TrackerListener({ keyText: env.HEIMDALL_TRACKER_KEY });
+void tracker.start();
+
 const controller = new FlightController(
   {
     endpoints,
@@ -53,6 +58,7 @@ const controller = new FlightController(
         bindAddress: "0.0.0.0",
       }),
     startVideo: (o) => new VideoPipeline(o),
+    tracker,
   },
   (s: Snapshot) => {
     if (win && !win.isDestroyed()) win.webContents.send("gj:snapshot", s);
@@ -118,6 +124,7 @@ handle("gj:setMode", (_e, mode) =>
 handle("gj:probe", () => controller.probe());
 handle("gj:video", (_e, on) => (on === true ? controller.startVideo() : controller.stopVideo()));
 handle("gj:mark", () => controller.mark());
+handle("gj:hold", (_e, source) => controller.hold(source));
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:reset", () => controller.reset());
 handle("gj:confirmOnGround", () => controller.confirmOnGround());
@@ -194,6 +201,9 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
-    void controller.close().finally(() => app.quit());
+    void controller.close().finally(() => {
+      void tracker.close();
+      app.quit();
+    });
   });
 }

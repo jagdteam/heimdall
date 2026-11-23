@@ -5,6 +5,7 @@ import type { InputDeps } from "../flight-input";
 import { landWith } from "../ipc";
 import { loadMaxPct, saveMaxPct } from "../pad-storage";
 import type { ViewModel } from "../view-model";
+import { useHold, type HoldControl } from "./use-hold";
 import { useMark, type MarkControl } from "./use-mark";
 import { useFlightKeys } from "./use-flight-keys";
 import { useGamepadSticks, type PadView } from "./use-gamepad-sticks";
@@ -22,6 +23,8 @@ export interface FlightInput {
   changeSpeed: (n: number) => void;
   /** The Mark control: its on-screen label and the function every input uses. */
   mark: MarkControl;
+  /** The Hold control: the function every input uses. */
+  hold: HoldControl;
 }
 
 /** The speed limit: its value, a setter that also saves it, and refs the long-lived stick loop reads. */
@@ -53,8 +56,9 @@ export function useFlightInput(snap: Snapshot, vm: ViewModel): FlightInput {
   const landNow = (source: UiSource) => landWith(vmRef.current.landIsRetry, source);
   const holds = useHoldButtons(vmRef, holdSource, chosenPad);
   const mark = useMark();
-  const deps = useFlightKeys(vm, vmRef, holdSource, holds, landNow, mark.markNow);
+  const hold = useHold();
+  const deps = useFlightKeys(vm, vmRef, holdSource, holds, landNow, mark.markNow, hold.holdNow);
   const refs = { vmRef, snapRef, maxPctRef, changeSpeedRef, chosenPad };
-  const pad = useGamepadSticks(refs, holds.padTakeoff, holds.padEmergency, landNow, mark.markNow);
-  return { holds, deps, pad, holdSource, landNow, maxPct, changeSpeed, mark };
+  const pad = useGamepadSticks(refs, holds.padTakeoff, holds.padEmergency, landNow, mark.markNow, hold.holdNow);
+  return { holds, deps, pad, holdSource, landNow, maxPct, changeSpeed, mark, hold };
 }

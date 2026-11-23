@@ -1,6 +1,6 @@
 import { TelloSession, decodeReply, parseState } from "@gjallarhorn/tello-core";
 import type { CommandResult, UdpTransport } from "@gjallarhorn/tello-core";
-import { ControllerActions } from "./controller-act";
+import { ControllerHold } from "./controller-hold";
 import { GROUND_SAMPLES, NO_STATE_HINT_PRETEND, NO_STATE_HINT_REAL } from "./controller-text";
 import type { DroneEndpoint } from "./controller-types";
 import { wrapTransport } from "./recording-transport";
@@ -15,7 +15,7 @@ function keepOpen(t: UdpTransport): UdpTransport {
 }
 
 /** The flight controller's connect step: the kept transport, the flight log, the session and its listeners. */
-export class ControllerConnect extends ControllerActions {
+export class ControllerConnect extends ControllerHold {
   /** Connect to the drone: build the transport and session if needed, then send "command" and watch for state. */
   protected async doConnect(): Promise<CommandResult> {
     let session = this.session;
@@ -103,6 +103,7 @@ export class ControllerConnect extends ControllerActions {
     return [
       session.on("phase", () => {
         if (session.basePhase === "takingoff") this.motorsDown = false;
+        if (session.basePhase !== "flying") this.holdOff("phase");
         this.noteTakeoff();
         this.noteAirborne();
         if (this.mayBeAirborne) this.zeroStates = 0;
@@ -123,11 +124,13 @@ export class ControllerConnect extends ControllerActions {
         this.emit();
       }),
       session.on("link", (status) => {
+        if (status === "lost") this.holdOff("link");
         this.opts.recorder?.record({ type: "link", status });
         this.emit();
       }),
       session.on("state", (st) => {
         this.latest = st;
+        this.holdOnState(st.yaw);
         const b = session.basePhase;
         if (b === "takingoff" || b === "flying" || b === "landing" || (st.h ?? 0) > 0) {
           this.mayBeAirborne = true;
