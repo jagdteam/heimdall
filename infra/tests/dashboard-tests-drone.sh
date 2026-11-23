@@ -125,6 +125,22 @@ EOF
   assert_output "[('text', None), ('red', 0), ('orange', 20), ('green', 40)] area"
 }
 
+# With no drone data the system diagram's Tello box reads "No drone data". A
+# metric-value element shows "Field not found" when the query returns nothing,
+# so the box is a text element in field mode, which shows its fixed text then
+# and the formatted altitude once the field is there.
+test_system_canvas_tello_box_says_no_drone_data_when_empty() {
+  ran="the \"System\" canvas's Tello box"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panel = next(p for p in json.load(open(sys.argv[1]))["panels"] if p["title"] == "System")
+box = next(e for e in panel["options"]["root"]["elements"] if e["name"] == "Drone value")
+text = box["config"]["text"]
+print(box["type"], text["mode"], text["field"], repr(text["fixed"]))
+EOF
+  assert_output "text field Altitude 'No drone data'"
+}
+
 # The three annotation queries are valid InfluxQL that Grafana and InfluxDB
 # accept, each with a color of its own, and none replaces the built-in
 # alert annotations.
