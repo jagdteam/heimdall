@@ -38,6 +38,7 @@ export class ControllerHold extends ControllerActions {
     if (!tracker) return { state: "unavailable", reason: "No tracker is set up" };
     if (!tracker.available) return { state: "unavailable", reason: `Tracker unavailable: ${tracker.reason ?? "not running"}` };
     if (this.session?.basePhase !== "flying") return { state: "unavailable", reason: "Hold works only while flying" };
+    if (this.session.link === "lost") return { state: "unavailable", reason: "The drone link is lost" };
     return { state: "off", reason: null };
   }
 

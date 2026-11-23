@@ -265,3 +265,15 @@ describe("viewModel Mark", () => {
     expect(viewModel(snap({ recording: true })).markEnabled).toBe(true);
   });
 });
+
+describe("viewModel Hold", () => {
+  it("labels the button by state and disables it, with the reason, when unavailable", () => {
+    const off = viewModel(snap({ hold: { state: "off", reason: null } }));
+    expect([off.holdLabel, off.holdEnabled]).toEqual(["Hold: Off", true]);
+    expect(viewModel(snap({ hold: { state: "holding", reason: null } })).holdLabel).toBe("Holding");
+    expect(viewModel(snap({ hold: { state: "no-camera", reason: null } })).holdLabel).toBe("Hold: No camera");
+    const un = viewModel(snap({ hold: { state: "unavailable", reason: "Hold works only while flying" } }));
+    expect(un.holdEnabled).toBe(false);
+    expect(un.holdTitle).toContain("Hold works only while flying");
+  });
+});
