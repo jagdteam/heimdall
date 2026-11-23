@@ -194,6 +194,17 @@ test_placeholder_password_stops_the_broker_at_start() {
   assert_output_has "MQTT_PASSWORD"
 }
 
+# A password shorter than 8 characters is refused, the same floor InfluxDB and
+# Grafana keep, so no broker login is weaker than theirs.
+test_short_password_stops_the_broker_at_start() {
+  local bad_env="$TEST_ROOT/short.env"
+  write_env_file abc1234 "$bad_env"
+  ran="start with a 7-character MQTT_PASSWORD"
+  start_bad_broker "$bad_env" "$CERTS"
+  assert_failed
+  assert_output_has "MQTT_PASSWORD is shorter than 8 characters"
+}
+
 # A password with a $ is refused. Compose reads $ in .env as the start of a
 # variable and the server does not, so the two would disagree on the password;
 # $$ in .env is how a $ reaches the broker at all.
