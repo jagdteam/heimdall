@@ -1,5 +1,5 @@
 {
- "note": "Test-only key bytes 0..31; never a real key. ds absent means 1.0. frame_ok is the body's ok field. The key bytes are not stored here (the secret scanner refuses a key-like value); build them as bytes 0..31.",
+ "note": "Vectors signed with the TEST-ONLY key whose bytes are 0..31 (never a real key); the key is built in the test, not stored here. ds absent means 1.0. frame_ok is the body's ok field.",
  "cases": [
   {
    "name": "ok without ds",
