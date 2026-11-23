@@ -27,6 +27,20 @@ def base64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+def sign_jws(key: ec.EllipticCurvePrivateKey, body: bytes) -> str:
+    """Signs the given body bytes and returns the compact JWS: header.body.signature.
+
+    The node's chip signs the SHA-256 digest of the signing input; signing
+    the input with ECDSA over SHA-256 here gives the same signature. The
+    signature is r then s, 32 bytes each, as the ATECC608A returns it.
+    """
+    signing_input = f"{JWS_HEADER}.{base64url(body)}"
+    der = key.sign(signing_input.encode("ascii"), ec.ECDSA(hashes.SHA256()))
+    r, s = decode_dss_signature(der)
+    raw = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    return f"{signing_input}.{base64url(raw)}"
+
+
 class FakeNode:
     """One fake node: its id, boot counter, reading counter, and signing key."""
 
@@ -74,17 +88,8 @@ class FakeNode:
         return json.dumps(body, separators=(",", ":")).encode("ascii")
 
     def sign(self, body: bytes) -> str:
-        """Signs the given body bytes and returns the compact JWS: header.body.signature.
-
-        The node's chip signs the SHA-256 digest of the signing input; signing
-        the input with ECDSA over SHA-256 here gives the same signature. The
-        signature is r then s, 32 bytes each, as the ATECC608A returns it.
-        """
-        signing_input = f"{JWS_HEADER}.{base64url(body)}"
-        der = self._key.sign(signing_input.encode("ascii"), ec.ECDSA(hashes.SHA256()))
-        r, s = decode_dss_signature(der)
-        raw = r.to_bytes(32, "big") + s.to_bytes(32, "big")
-        return f"{signing_input}.{base64url(raw)}"
+        """Signs the given body bytes with this node's key and returns the compact JWS."""
+        return sign_jws(self._key, body)
 
     def next_reading(self) -> str:
         """Builds, counts, and signs the next reading."""
