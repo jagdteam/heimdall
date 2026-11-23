@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## A restart forgot each node's recent drops and newest reading (HMDL-60)
+
+- Found: 2026-11-16, in review of #22, which added the node state and the ack.
+- Resolved: 2026-11-23, by the pull request for HMDL-60.
+- The problem: at start the server read back only where each node left off, not when its last counted drop was or its newest reading. A `bad_signature` drop, a restart 10 s later, and a good reading 5 s after that got an `ok` ack, though the schema keeps the node `rejecting` for 60 s. Until a node's first message after a restart, its state was `stale` with no `age_s`, even if its newest reading said `tamper`. Separately, the 5 s tick read a node's state and its reading's age under two separate locks, so a reading landing in between could store `stale` with an `age_s` of 0.1.
+- The fix: `Store.position` also reads back the node's newest reading whole and its newest `node_reject` other than `duplicate`, and the state tick reads every node back before its first state. The tick takes the state and the age from one locked call. `tests/test_restart_state.py` covers the restart on a real InfluxDB, and `tests/test_state_tick.py` the 5 s cadence and the race.
+
 ## The dashboard's reject tiles counted harmless duplicate resends (HMDL-80)
 
 - Found: 2026-11-21, by Johnny in review, after #41 had merged.
