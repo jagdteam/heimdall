@@ -153,27 +153,20 @@ class ReplayPlan:
             raise SettingsError(f"--replay-flight: {error}") from error
         return cls(states, DroneSettings.from_env(env), InfluxSettings.from_env(env))
 
-    def start(
-        self, reference: Callable[[int], NodeReference | None], on_failure: Callable[[], None]
-    ) -> "RunningReplay":
-        """Starts the replay now, next to the server, as the drone tello-01."""
-        return RunningReplay(self, reference, on_failure)
+    def open(self, reference: Callable[[int], NodeReference | None]) -> "RunningReplay":
+        """Prepares the replay as the drone tello-01; it starts with start()."""
+        return RunningReplay(self, reference)
 
 
 class RunningReplay:
     """A replay running next to the server, with its own connection to InfluxDB."""
 
-    def __init__(
-        self,
-        plan: ReplayPlan,
-        reference: Callable[[int], NodeReference | None],
-        on_failure: Callable[[], None],
-    ) -> None:
-        """Opens the store and starts the replay thread."""
+    def __init__(self, plan: ReplayPlan, reference: Callable[[int], NodeReference | None]):
+        """Opens the store and prepares the replay."""
         self._store = Store(plan.influx)
         self._stop = threading.Event()
         tracker = AltitudeTracker(plan.drone.ceiling_m, plan.drone.alert_margin_m)
-        flight = FlightReplay(
+        self._flight = FlightReplay(
             plan.states,
             DRONE_ID,
             tracker,
@@ -190,13 +183,18 @@ class RunningReplay:
             plan.drone.ceiling_m,
             plan.drone.alert_margin_m,
         )
-        self._thread = ReplayThread(flight, on_failure)
+        self._thread: ReplayThread | None = None
+
+    def start(self, on_failure: Callable[[], None]) -> None:
+        """Starts the replay now, on its own thread; on_failure asks the server to stop."""
+        self._thread = ReplayThread(self._flight, on_failure)
         self._thread.start()
 
     def finish(self) -> Exception | None:
         """Stops the replay if it is still going, waits for it, closes the
         store, and returns the error that ended it, or None."""
         self._stop.set()
-        self._thread.join()
+        if self._thread is not None:
+            self._thread.join()
         self._store.close()
-        return self._thread.error
+        return self._thread and self._thread.error

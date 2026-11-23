@@ -6,9 +6,9 @@ python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from 
     accepted reading is written, prints as one line starting "accepted", and
     is acked to its node with the node's state, and a dropped one is written
     as a node_reject and logged with its reason. Every 5 s it stores each
-    node's state as node_state. With --replay-flight it also replays a
-    Gjallarhorn flight log at real speed as the drone, storing its states and
-    its altitude (server/README.md).
+    node's state as node_state. It also stores the drone's states and altitude:
+    live and signed with DRONE_PUBLIC_KEY_PATH set, or replayed at real speed
+    from a Gjallarhorn flight log with --replay-flight (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 python -m heimdall_server [--env-file PATH] gap-report [--node NODE] --start TIME --end TIME
@@ -29,6 +29,7 @@ import ssl
 import sys
 import threading
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -45,6 +46,7 @@ from heimdall_server.cli import parse_args
 from heimdall_server.gap_output import format_report, write_csv
 from heimdall_server.gap_reader import read_report, to_ms
 from heimdall_server.handling import AckedReadings, NodeStates
+from heimdall_server.live_drone import LiveDronePlan, RunningLiveDrone
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.replay import ReplayPlan
@@ -194,12 +196,12 @@ def main(argv: list[str] | None = None) -> int:
     return run_server(args)
 
 
-def load_replay(args: argparse.Namespace) -> ReplayPlan | None:
-    """The flight to replay with the server, or None without --replay-flight.
-    Raises SettingsError for a broken log or a missing setting."""
-    if args.replay_flight is None:
-        return None
+def load_drone(args: argparse.Namespace) -> ReplayPlan | LiveDronePlan | None:
+    """The flight to replay, else the live feed if DRONE_PUBLIC_KEY_PATH is set,
+    else None. Raises SettingsError for a broken log or a refused setting."""
     env = read_env(args.env_file)
+    if args.replay_flight is None:
+        return LiveDronePlan.load(env, args.env_file.resolve().parent)
     return ReplayPlan.load(env, args.replay_flight, args.replay_from, args.replay_to)
 
 
@@ -213,7 +215,7 @@ def run_server(args: argparse.Namespace) -> int:
         keys = load_node_keys(settings)
         signer = load_signer(settings)
         influx = InfluxSettings.from_env(read_env(args.env_file))
-        plan = load_replay(args)
+        plan = load_drone(args)
     except SettingsError as error:
         log.error("%s", error)
         return 1
@@ -228,35 +230,37 @@ def serve(
     signer: AckSigner,
     store: Store,
     state_store: Store,
-    plan: ReplayPlan | None,
+    plan: ReplayPlan | LiveDronePlan | None,
 ) -> int:
-    """Runs the server until Ctrl-C or SIGTERM, checking readings against the
-    given keys, storing them in store, acking them with signer, storing each
-    node's state every 5 s in state_store, and replaying plan's flight if
-    given, and returns the exit code run_server describes."""
+    """Runs the server until Ctrl-C or SIGTERM: checks readings against keys, stores them
+    in store, acks them with signer, stores each node's state every 5 s in state_store,
+    follows the drone as plan says, and returns the exit code run_server describes."""
     log.info("checking readings from %s", ", ".join(keys.nodes))
     nodes = Nodes()
     # Set once the server starts to stop: it ends the subscriber's worker, any
     # wait for InfluxDB in the pipeline, and the 5 s state tick together.
     stopping = threading.Event()
     pipeline = ReadingPipeline(store, ReadingChecker(keys, nodes), nodes, stopping)
+    # The drone's altitude is corrected with the node's pressure as the server has it; one node.
+    drone = plan and plan.open(partial(nodes.reference, keys.nodes[0]))
+    live = drone.receive if isinstance(drone, RunningLiveDrone) else None
+    acked = AckedReadings(pipeline, nodes, signer)
     try:
-        subscriber = ReadingSubscriber(settings, AckedReadings(pipeline, nodes, signer), stopping)
+        subscriber = ReadingSubscriber(settings, acked, stopping, live)
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1
     states = NodeStates(nodes, keys.nodes, state_store)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
-    # The replay corrects with the node's pressure as the server has it; there is one node.
-    node = keys.nodes[0]
-    replay = plan and plan.start(lambda at: nodes.reference(node, at), subscriber.request_stop)
+    if drone:
+        drone.start(subscriber.request_stop)
     try:
         code = listen(settings, subscriber)
     finally:
         stopping.set()
-        error = replay.finish() if replay else None
+        error = drone.finish() if drone else None
     if error is not None:
-        log.error("the flight replay stopped: %s", error)
+        log.error("the %s stopped: %s", "live drone feed" if live else "flight replay", error)
         return 1
     if code == 0:
         log.info("stopped")
@@ -266,7 +270,6 @@ def serve(
 def listen(settings: Settings, subscriber: ReadingSubscriber) -> int:
     """Runs the subscriber until Ctrl-C or SIGTERM, and returns the exit code
     run_server describes, logging why when it is 1."""
-
     # Ctrl-C and docker stop end the server cleanly, between messages. The
     # handlers only set a flag; run() does the disconnecting.
     signal.signal(signal.SIGTERM, lambda signum, frame: subscriber.request_stop())

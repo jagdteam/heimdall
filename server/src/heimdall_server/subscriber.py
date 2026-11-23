@@ -28,8 +28,9 @@ from heimdall_server.errors import (
 )
 from heimdall_server.settings import MQTT_USERNAME, Settings
 
-# Every node's readings (docs/data-schema.md); + matches any one node id.
+# Every node's readings and every drone's state (docs/data-schema.md); + matches any one id.
 READING_TOPIC = "heimdall/v1/node/+/reading"
+DRONE_STATE_TOPIC = "heimdall/v1/drone/+/state"
 
 # The server's client id: its login name, which the broker uses as the
 # session's name whatever id a client sends (use_username_as_clientid in
@@ -80,13 +81,15 @@ class ReadingSubscriber:
     thread of its own. A reading is confirmed to the broker only once
     on_reading returns, and only on the connection it came on. subscribed is
     set each time the broker takes the subscription, and stopping once the
-    server starts to stop."""
+    server starts to stop. With on_drone_state, it also subscribes to every
+    drone's state at QoS 0 and passes each one to it on paho's own thread."""
 
     def __init__(
         self,
         settings: Settings,
         on_reading: Callable[[str, bytes], Ack],
         stopping: threading.Event | None = None,
+        on_drone_state: Callable[[str, bytes], None] | None = None,
     ) -> None:
         """Prepares the client; nothing connects until run(). stopping, when
         given, is the event to set as the server starts to stop, shared with
@@ -94,6 +97,8 @@ class ReadingSubscriber:
         holds no certificate."""
         self._settings = settings
         self._on_reading = on_reading
+        self._on_drone_state = on_drone_state
+        self._topics = [(READING_TOPIC, 1)] + ([(DRONE_STATE_TOPIC, 0)] if on_drone_state else [])
         self._stop_requested = False
         self._fatal: Exception | None = None
         self.subscribed = threading.Event()
@@ -246,7 +251,7 @@ class ReadingSubscriber:
             self._connection += 1
             self._connected = True
         log.info("connected to %s:%d", self._settings.mqtt_host, self._settings.mqtt_port)
-        client.subscribe(READING_TOPIC, qos=1)
+        client.subscribe(self._topics)
 
     def _handle_connect_fail(self, client, userdata) -> None:
         """Logs one failed reconnect. paho calls this while handling the error,
@@ -259,18 +264,21 @@ class ReadingSubscriber:
         log.warning("reconnecting to the broker failed (%s); trying again", error)
 
     def _handle_subscribe(self, client, userdata, mid, reason_codes: list, properties) -> None:
-        """Logs the subscription, or stops when the broker's access rules refuse it."""
-        if reason_codes[0].is_failure:
-            refusal = f"broker refused the subscription to {READING_TOPIC}: {reason_codes[0]}"
-            self._fail(LoginRefusedError(refusal))
-            return
-        log.info("subscribed to %s", READING_TOPIC)
+        """Logs each subscription, or stops when the broker's access rules refuse one."""
+        for (topic, _), code in zip(self._topics, reason_codes, strict=True):
+            if code.is_failure:
+                self._fail(LoginRefusedError(f"broker refused the subscription to {topic}: {code}"))
+                return
+            log.info("subscribed to %s", topic)
         self.subscribed.set()
 
     def _handle_message(self, client, userdata, message: mqtt.MQTTMessage) -> None:
         """Queues one received reading for the worker, with the connection it
         came on, so paho's thread never waits on InfluxDB and keeps the
-        connection alive meanwhile."""
+        connection alive meanwhile. A drone state goes to on_drone_state, which only queues it."""
+        if self._on_drone_state and mqtt.topic_matches_sub(DRONE_STATE_TOPIC, message.topic):
+            self._on_drone_state(message.topic, message.payload)
+            return
         self._inbox.put((self._connection, message))
 
     def _handle_disconnect(self, client, userdata, flags, reason_code: ReasonCode, properties):
