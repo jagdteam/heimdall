@@ -1,0 +1,68 @@
+# Tello camera model
+
+This folder holds the Tello's camera calibration, `tello.json`, made by
+`heimdall_drone.calibration` from a clip of a printed checkerboard. The Tello's
+lens bends straight lines outward (barrel distortion), and the people, depth and
+map steps need frames with that bending taken out. `tello.json` is not here
+until it has been made from a real clip.
+
+## Making it
+
+From `drone/`, with the clip of the board:
+
+    python -m heimdall_drone.calibration --file clip.mp4 --pattern 9x6 --square-mm 25 \
+        --out camera/tello.json [--every 10]
+
+- `--pattern` is the board's inner corners, columns by rows. A board of 10 x 7
+  squares has 9x6.
+- `--square-mm` is the side of one printed square, measured with a ruler.
+- `--every` looks at every Nth frame (default 10); frames where the board
+  barely moved from the last kept view are left out.
+
+It prints one line, like `calibrated from 23 views of 412 frames, rms
+reprojection error 0.31 px, wrote camera/tello.json`. The ticket needs the error
+under 0.5 px; at 0.5 px or more it still writes the file but warns. It exits 1
+when the board was found in fewer than 10 views, and 2 on a bad option.
+
+## What to film
+
+- A flat, rigid board (a printout glued to a clipboard or foam board, not
+  curled paper), with a white margin around the squares, 25 mm squares or larger.
+- The Tello's own camera, in the video mode and resolution it will fly in; the
+  model only fits frames of that size.
+- The board filling a third to half of the frame, about 0.3 to 0.6 m away, in
+  even light with no glare on the print.
+- Slowly, for 30 to 60 seconds: move the board (or the Tello) through the middle
+  and into every corner of the frame, and tilt it up to 30 to 40 degrees each
+  way, so the corners and edges are covered, where the bending is strongest.
+- The whole board in view in each view you want counted; a board cut off by the
+  frame edge is skipped.
+
+## The file
+
+`tello.json` is plain JSON with keys always in this order:
+
+| Key | Meaning |
+| --- | --- |
+| `width`, `height` | the image size in pixels the model holds for |
+| `camera_matrix` | 3x3 as rows: `[[fx, 0, cx], [0, fy, cy], [0, 0, 1]]`, in pixels |
+| `distortion` | `[k1, k2, p1, p2, k3]`: radial, tangential, radial (k3 is held at 0) |
+| `rms_px` | root mean square reprojection error, in pixels |
+| `views` | how many views of the board were used |
+| `pattern` | `[columns, rows]` of inner corners |
+| `square_mm` | the side of one square, in mm |
+
+## Using it
+
+    from pathlib import Path
+    from heimdall_drone.calibration import CameraModel, Undistorter
+
+    undistorter = Undistorter(CameraModel.load(Path("camera/tello.json")))
+    straight = undistorter.undistort(frame.bgr())
+
+The remap tables are made once, when the `Undistorter` is made. A frame of any
+other size than the model's is refused with an error. The undistorted frames
+have their own camera matrix, `undistorter.camera_matrix`; use that one, not the
+one in the file, for anything measured on them. With the default `alpha=0` they
+are cropped to the pixels that are all real; `alpha=1` keeps every source pixel
+with black edges.
