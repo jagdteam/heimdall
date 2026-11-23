@@ -1,4 +1,5 @@
-"""The live tracker's recorded CSV (columns seq, ts, sent, dx, dy, ok), summed
+"""The live tracker's recorded CSV (columns seq, ts, sent, dx, dy, ok, and ds in
+newer files), summed
 over a hover to check it against the offline slide."""
 
 import csv
@@ -10,12 +11,14 @@ from pathlib import Path
 @dataclass(frozen=True)
 class LiveRow:
     """One message the live tracker sent: when (seconds since 1970), the slide
-    it reported, and whether it could follow the picture (dx, dy are 0 if not)."""
+    it reported, whether it could follow the picture (dx, dy are 0 if not), and
+    the picture's scale since the previous frame (1.0 when not recorded)."""
 
     ts_s: float
     dx: float
     dy: float
     ok: bool
+    ds: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -28,7 +31,8 @@ class LiveSum:
 
 
 def read_live(path: Path) -> list[LiveRow]:
-    """Reads the live CSV. ts is UTC milliseconds; ok is true/false or 1/0.
+    """Reads the live CSV, with or without the ds column. ts is UTC milliseconds; ok is
+    true/false or 1/0.
     Raises OSError when it cannot be read, ValueError (naming the file and
     row) when a row's numbers are not numbers."""
     rows = []
@@ -37,7 +41,8 @@ def read_live(path: Path) -> list[LiveRow]:
             ok = row["ok"].strip().lower() in ("true", "1")
             try:
                 dx, dy = (float(row[key]) if ok else 0.0 for key in ("dx", "dy"))
-                rows.append(LiveRow(float(row["ts"]) / 1000, dx, dy, ok))
+                ds = float(row["ds"]) if (row.get("ds") or "").strip() else 1.0
+                rows.append(LiveRow(float(row["ts"]) / 1000, dx, dy, ok, ds))
             except ValueError as error:
                 raise ValueError(f"{path} line {number}: bad number: {error}") from error
     return rows

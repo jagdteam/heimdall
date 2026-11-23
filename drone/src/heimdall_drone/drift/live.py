@@ -7,6 +7,7 @@ measurements; it sends the drone nothing."""
 import argparse
 import json
 import logging
+import math
 import os
 import socket
 import sys
@@ -96,15 +97,17 @@ class LiveTracker:
         no shift can be read from, is sent with ok false and dx, dy 0."""
         gray = frame.video.to_ndarray(format="gray")
         size = (round(gray.shape[1] * SCALE), round(gray.shape[0] * SCALE))
-        shift = self._picture.step(cv2.resize(gray, size, interpolation=cv2.INTER_AREA))
-        dx, dy = (shift[0] / SCALE, shift[1] / SCALE) if shift else (0.0, 0.0)
+        move = self._picture.measure(cv2.resize(gray, size, interpolation=cv2.INTER_AREA))
+        dx, dy = (move.dx / SCALE, move.dy / SCALE) if move else (0.0, 0.0)
+        ds = round(move.scale, 5) if move and math.isfinite(move.scale) else None
         body = write_body(
             self._seq,
             round(frame.time_s * 1000),
             round(self._clock() * 1000),
             round(dx, 3),
             round(dy, 3),
-            shift is not None,
+            move is not None,
+            ds,
         )
         self._seq += 1
         return sign_datagram(body, self._key)
@@ -115,7 +118,7 @@ class Recorder:
     numbers can be checked afterwards. Each row is read back from the message's
     own body, so it always matches what was sent."""
 
-    HEADER = "seq,ts,sent,dx,dy,ok"
+    HEADER = "seq,ts,sent,dx,dy,ok,ds"
 
     def __init__(self, path: str | Path) -> None:
         """Opens the file (replacing any old one) and writes the header; raises
@@ -129,7 +132,15 @@ class Recorder:
         crash keeps it."""
         body = json.loads(datagram.rsplit(b".", 1)[0])
         ok = "true" if body["ok"] else "false"
-        row = [body["seq"], body["ts"], body["sent"], body["dx"], body["dy"], ok]
+        row = [
+            body["seq"],
+            body["ts"],
+            body["sent"],
+            body["dx"],
+            body["dy"],
+            ok,
+            body.get("ds", 1.0),
+        ]
         self._file.write(",".join(str(value) for value in row) + "\n")
         self._file.flush()
 
