@@ -4,24 +4,36 @@ camera's drift side by side (text, one CSV and one chart per hover)."""
 
 import argparse
 import logging
+import math
 import sys
 from pathlib import Path
 
 from heimdall_drone.drift.camera_turn import CameraTurn
 from heimdall_drone.drift.direct_scale import direct_scales
-from heimdall_drone.drift.flight_log import FlightLog, FlightLogError, Stretch, line_seconds
+from heimdall_drone.drift.flight_log import FlightLog, FlightLogError, line_seconds
 from heimdall_drone.drift.hover_camera import px_per_degree
 from heimdall_drone.drift.hover_stats import GroundBias, StatePackets, ground_bias
 from heimdall_drone.drift.live_csv import LiveRow, read_live
 from heimdall_drone.drift.report_files import build_table, write_csv, write_png
 from heimdall_drone.drift.report_text import (
+    DRIFT_WINDOW_S,
     camera_lines,
+    comparison_lines,
     data_checks,
+    drift_line,
     hover_header,
     live_line,
+    nudge_lines,
     state_lines,
+    window_drift,
 )
-from heimdall_drone.drift.report_windows import HoverWindows, hover_windows, rc_nonzero_inside
+from heimdall_drone.drift.report_windows import (
+    HoverWindow,
+    HoverWindows,
+    hover_windows,
+    nudges_inside,
+    rc_nonzero_inside,
+)
 from heimdall_drone.drift.shift_series import ShiftSeries
 from heimdall_drone.recording import RecordingError
 
@@ -46,6 +58,10 @@ class Flight:
         self.bias = self._bias()
         self.charts_skipped = False
         self.direct_scales: list[float] = []  # One per hover, set by build_report.
+        self.hold_seen = False  # Set by build_report: the log has hold events.
+        self.drift_off: list[float] = []  # 10 s drift of each Hold-off window.
+        self.drift_on: list[float] = []  # 10 s drift of each Hold-on window.
+        self.flips_on: list[float] = []  # lr sign flips a second in each Hold-on window.
 
     def _bias(self) -> GroundBias:
         """The ground bias, from before takeoff when the log has a takeoff."""
@@ -72,18 +88,40 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def hover_report(number: int, window: Stretch, ctx: Flight, args: argparse.Namespace) -> list[str]:
+def _hold_lines(window: HoverWindow, ctx: Flight) -> list[str]:
+    """A hover's drift over its first 10 s, and for a Hold-on one its nudge
+    summary; also keeps the numbers for the Hold comparison."""
+    seconds = min(DRIFT_WINDOW_S, window.duration_s)
+    first = ctx.series.between(window.start_s, window.start_s + seconds)
+    rate = window_drift(first, CameraTurn())
+    lines = [drift_line(rate, seconds)]
+    if not math.isnan(rate):
+        (ctx.drift_on if window.hold else ctx.drift_off).append(rate)
+    if window.hold:
+        nudges = nudges_inside(ctx.flight, window)
+        ctx.flips_on.append(nudges.lr_flips / window.duration_s)
+        lines += nudge_lines(nudges, window.duration_s)
+    return lines
+
+
+def hover_report(
+    number: int, window: HoverWindow, ctx: Flight, args: argparse.Namespace
+) -> list[str]:
     """One hover's report block; also writes its CSV and chart into args.out."""
     hover = ctx.packets.between(window.start_s, window.end_s)
     shift = ctx.series.between(window.start_s, window.end_s)
-    lines = hover_header(number, window, rc_nonzero_inside(ctx.flight, window))
+    label = window.hold if ctx.hold_seen else None
+    pilot = window.hold and nudges_inside(ctx.flight, window).pilot_input
+    lines = hover_header(number, window, rc_nonzero_inside(ctx.flight, window), label, pilot)
     lines += state_lines(hover, ctx.bias)
     direct = ctx.direct_scales[number - 1]
     lines += camera_lines(shift, CameraTurn(), args.wall_cm, ctx.px_per_deg, direct)
+    if ctx.hold_seen:
+        lines += _hold_lines(window, ctx)
     if ctx.live is not None:
         lines.append(live_line(ctx.live, window, shift))
-    table = build_table(ctx.packets, ctx.series, window, ctx.marks_s)
-    write_csv(args.out / f"hover-{number}.csv", table)
+    table = build_table(ctx.packets, ctx.series, window, ctx.marks_s, window.hold)
+    write_csv(args.out / f"hover-{number}.csv", table, ctx.hold_seen)
     try:
         write_png(args.out / f"hover-{number}.png", table, f"hover {number}")
     except ImportError:
@@ -97,11 +135,14 @@ def build_report(ctx: Flight, windows: HoverWindows, args: argparse.Namespace) -
     lines.append(f"hover windows from {windows.source}, {args.min_hover:g} s or longer")
     if windows.note:
         lines.append(f"  NOTE: {windows.note}")
+    ctx.hold_seen = windows.hold_seen
     ctx.direct_scales = direct_scales(ctx.series, args.video, windows.stretches)
     for number, window in enumerate(windows.stretches, start=1):
         lines += hover_report(number, window, ctx, args)
     if not windows.stretches:
         lines.append(f"no hovers of {args.min_hover:g} s or more")
+    if ctx.drift_off and ctx.drift_on:
+        lines += comparison_lines(ctx.drift_off, ctx.drift_on, ctx.flips_on)
     if ctx.charts_skipped:
         lines.append(NO_CHARTS)
     return lines

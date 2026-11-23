@@ -45,3 +45,16 @@ def test_the_percent_difference_is_against_the_offline_slide():
     """Live 110 px against offline 100 px: +10%. Against 0: not a number."""
     assert percent_difference(110.0, 100.0) == pytest.approx(10.0)
     assert math.isnan(percent_difference(1.0, 0.0))
+
+
+def test_an_old_six_column_file_is_read_with_ds_1(tmp_path):
+    """Files from before ds have no ds column: rows read with ds 1.0."""
+    rows = read_live(write(tmp_path / "live.csv", ["1,2000,1,1.5,-0.5,true"]))
+    assert rows[0].ds == 1.0
+
+
+def test_a_seven_column_file_gives_ds(tmp_path):
+    """The new header carries ds."""
+    path = tmp_path / "live.csv"
+    path.write_text("seq,ts,sent,dx,dy,ok,ds\n1,2000,1,1.5,-0.5,true,1.0125\n", encoding="utf-8")
+    assert read_live(path)[0].ds == 1.0125
