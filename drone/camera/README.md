@@ -26,6 +26,8 @@ when the board was found in fewer than 10 views, and 2 on a bad option.
 
 ## What to film
 
+`filming.md` is the step-by-step for the recording session. In short:
+
 - A flat, rigid board (a printout glued to a clipboard or foam board, not
   curled paper), with a white margin around the squares, 25 mm squares or larger.
 - The Tello's own camera, in the video mode and resolution it will fly in; the
