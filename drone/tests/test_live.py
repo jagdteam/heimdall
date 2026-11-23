@@ -6,11 +6,17 @@ import sys
 import threading
 
 import av
+import cv2
 import numpy as np
 import pytest
 
 from heimdall_drone.drift.live import LiveTracker, NewestFrame, Recorder, parse_args
-from heimdall_drone.drift.tracker_message import KEY_ENV, verify_datagram
+from heimdall_drone.drift.tracker_message import (
+    KEY_ENV,
+    sign_datagram,
+    verify_datagram,
+    write_body,
+)
 from heimdall_drone.frames import Frame
 from tests.test_picture_shift import moved, texture
 
@@ -158,11 +164,11 @@ def test_the_record_has_a_header_and_one_row_per_message_matching_its_body(tmp_p
         recorder.write(data)
     recorder.close()
     lines = path.read_text().splitlines()
-    assert lines[0] == "seq,ts,sent,dx,dy,ok"
+    assert lines[0] == "seq,ts,sent,dx,dy,ok,ds"
     assert len(lines) == 5
     for line, data in zip(lines[1:], datagrams, strict=True):
         body = verify_datagram(data, KEY, round(START_S * 1000))
-        seq, ts, sent, dx, dy, ok = line.split(",")
+        seq, ts, sent, dx, dy, ok, _ds = line.split(",")
         assert (int(seq), int(ts), int(sent)) == (body["seq"], body["ts"], body["sent"])
         assert (float(dx), float(dy)) == (body["dx"], body["dy"])
         assert ok == ("true" if body["ok"] else "false")
@@ -174,7 +180,7 @@ def test_a_row_can_be_read_before_the_file_is_closed(tmp_path):
     """Every row is flushed, so a crash keeps what was written."""
     path = tmp_path / "live.csv"
     recorder = Recorder(path)
-    assert path.read_text() == "seq,ts,sent,dx,dy,ok\n"
+    assert path.read_text() == "seq,ts,sent,dx,dy,ok,ds\n"
     recorder.write(sent_messages(1)[0])
     assert len(path.read_text().splitlines()) == 2
     recorder.close()
@@ -193,3 +199,31 @@ def test_an_unopenable_record_path_exits_2_with_a_clear_error(tmp_path):
     assert result.returncode == 2
     assert "live.csv" in result.stderr
     assert not path.exists()
+
+
+def test_a_zoomed_in_second_frame_reports_ds_above_1():
+    """The second frame is a centre crop of the first, blown back up to full
+    size, as when the drone moves toward the scene: ds is above 1."""
+    scene = texture(WIDTH, HEIGHT)
+    left, top = WIDTH // 20, HEIGHT // 20
+    crop = scene[top : HEIGHT - top, left : WIDTH - left]
+    zoomed = cv2.resize(crop, (WIDTH, HEIGHT), interpolation=cv2.INTER_LINEAR)
+    tracker = LiveTracker(KEY, clock=lambda: START_S)
+    tracker.datagram_for(frame_of(0, scene, START_S))
+    message = verify_datagram(
+        tracker.datagram_for(frame_of(1, zoomed, START_S + 0.03)), KEY, round(START_S * 1000)
+    )
+    assert message["ok"] is True
+    assert message["ds"] == pytest.approx(1.11, abs=0.03)
+
+
+def test_the_record_carries_ds_and_1_when_absent(tmp_path):
+    """The ds column is the body's ds, or 1.0 for a body without one."""
+    path = tmp_path / "live.csv"
+    recorder = Recorder(path)
+    recorder.write(sign_datagram(write_body(0, 1, 2, 0.0, 0.0, False), KEY))
+    recorder.write(sign_datagram(write_body(1, 3, 4, 1.0, 2.0, True, 1.0125), KEY))
+    recorder.close()
+    lines = path.read_text().splitlines()
+    assert lines[0] == "seq,ts,sent,dx,dy,ok,ds"
+    assert [line.split(",")[6] for line in lines[1:]] == ["1.0", "1.0125"]
