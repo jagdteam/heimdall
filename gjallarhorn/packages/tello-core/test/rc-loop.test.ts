@@ -153,3 +153,71 @@ describe("RcLoop (part 4)", () => {
     expect(t.sent[before]!.text).toBe("rc 0 0 0 0");
   });
 });
+
+describe("RcLoop assist", () => {
+  const A = { lr: 4, fb: -3, ud: 0, yaw: 0 };
+
+  it("sends fresh assist sticks when there is no pilot input", async () => {
+    loop.start();
+    loop.setAssist(A);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 4 -3 0 0");
+  });
+
+  it("assist goes neutral once it is older than 500 ms", async () => {
+    loop.start();
+    loop.setAssist(A);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(texts().at(-1)).toBe("rc 4 -3 0 0");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+    loop.setAssist(A);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 4 -3 0 0");
+  });
+
+  it("fresh non-neutral pilot sticks beat assist", async () => {
+    loop.start();
+    loop.setAssist(A);
+    loop.setSticks({ lr: 0, fb: 0, ud: 0, yaw: 7 });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 7");
+  });
+
+  it("neutral or stale pilot sticks let assist through", async () => {
+    loop.start();
+    loop.setSticks({ lr: 0, fb: 0, ud: 0, yaw: 0 });
+    loop.setAssist(A);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 4 -3 0 0");
+    loop.setSticks({ lr: 9, fb: 0, ud: 0, yaw: 0 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(texts().at(-1)).toBe("rc 9 0 0 0");
+    loop.setAssist(A);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(texts().at(-1)).toBe("rc 4 -3 0 0");
+  });
+
+  it("held or link lost beats assist; null clears it; stop clears it", async () => {
+    loop.start();
+    loop.setAssist(A);
+    loop.hold(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+    loop.hold(false);
+    loop.setLinkLost(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+    loop.setLinkLost(false);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 4 -3 0 0");
+    loop.setAssist(null);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+    loop.setAssist(A);
+    loop.stop();
+    loop.start();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(texts().at(-1)).toBe("rc 0 0 0 0");
+  });
+});

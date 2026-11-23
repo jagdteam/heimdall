@@ -23,6 +23,8 @@ export const TELLO_DEFAULTS = {
   linkLostMs: 2000,
   /** Stick input older than this is treated as stale, in ms. */
   rcStaleInputMs: 250,
+  /** Assist (Hold) sticks older than this are treated as stale, in ms. */
+  rcAssistStaleMs: 500,
   /** How often a keepalive is sent when idle, in ms. */
   keepaliveMs: 5000,
   /** Motor-on time (state `time`) frozen this long during flight means the motors have stopped, in ms. */

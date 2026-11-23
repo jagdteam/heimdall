@@ -205,6 +205,12 @@ export class TelloSession {
     this.rcLoop.setSticks(s);
   }
 
+  /** Pass assist sticks (small Hold nudges) to the rc loop, only while flying; null clears them. The pilot's sticks win. */
+  setAssist(s: Sticks | null): void {
+    if (s !== null && this.phases.base !== "flying") return;
+    this.rcLoop.setAssist(s);
+  }
+
   /** Shut everything down once (safe to call again) and always end in idle. */
   async close(): Promise<void> {
     if (this.closed) return;
