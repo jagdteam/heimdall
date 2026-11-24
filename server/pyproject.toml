@@ -23,6 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 # Only for development and tests: never needed to run the server.
 dev = [
+  "jsonschema>=4.26,<5",      # checks message bodies against contracts/v1's JSON Schemas
   "pytest>=9.2,<10",
   "ruff>=0.17,<0.18",
 ]
