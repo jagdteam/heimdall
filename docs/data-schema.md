@@ -2,6 +2,8 @@
 
 This is the format of every message between the node, the server, and the drone laptop, so each side can be built and tested against the same rules. Status: v1, in use by the node and the server. Owner: giuseppi.
 
+`contracts/v1/` is this doc's machine-checked copy: a JSON Schema per message body, this Test vector as files, and one broken reading per server check. The server's tests check it against this doc, so a change here goes there in the same pull request. When the two disagree, this doc wins and `contracts/v1/` is fixed.
+
 ## Messages at a glance
 
 | Message | Topic | From, to | QoS, retain | Signed by |
