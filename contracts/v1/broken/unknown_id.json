@@ -1,0 +1,12 @@
+{
+  "reason": "unknown_id",
+  "about": "A good reading on node-02's topic: the server has no key for node-02.",
+  "topic": "heimdall/v1/node/node-02/reading",
+  "now_ms": 1794212345678,
+  "before": [],
+  "message": [
+    "eyJhbGciOiJFUzI1NiJ9",
+    "eyJ2IjoxLCJub2RlIjoibm9kZS0wMSIsImJvb3QiOjMsInNlcSI6NTEyMDQsInRzIjoxNzk0MjEyMzQ1Njc4LCJ1cF9tcyI6OTAxNTAwMCwicF9ocGEiOjEwMDkuODQyLCJ0ZW1wX2MiOjIxLjYzLCJ0aWx0X2RlZyI6MC4yLCJhcm1lZCI6dHJ1ZSwidGFtcGVyIjpmYWxzZX0",
+    "ymmBFPWd4I9pAmSzeNoF40kJruXhbXiOeMAB3cDX6O71ve86V1PsuFBJduyIAt89ciT9Lel-Uh1j5NPImpbKVg"
+  ]
+}
