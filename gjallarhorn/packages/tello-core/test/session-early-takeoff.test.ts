@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { read } from "../src/commands";
+import { TELLO_DEFAULTS } from "../src/defaults";
 import { TelloSession } from "../src/session";
 import { FakeTransport } from "./fake-transport";
 import { CMD, STATE, makeHelpers } from "./session-helpers";
@@ -65,14 +66,36 @@ async function startTakeoff() {
 }
 
 describe("early takeoff release by settled height", () => {
-  it("replays the recorded flight: flying near 5 s, not at the 2.6 to 3.0 s peak, not before 4 s", async () => {
+  it("replays the recorded flight: flying near 5 s, not at the 2.6 to 3.0 s peak, not before the minimum", async () => {
     const { tk } = await startTakeoff();
     const at = await replay(0, 8000);
     expect(at).not.toBeNull();
-    expect(at!).toBeGreaterThanOrEqual(4000);
+    expect(at!).toBeGreaterThanOrEqual(TELLO_DEFAULTS.takeoffEarlyMinMs);
+    expect(at!).toBeGreaterThan(3000); // after the 1 m peak (2.6 to 3.0 s)
     expect(at!).toBeLessThanOrEqual(5500);
     await expect(tk).resolves.toEqual({ ok: true, reply: "confirmed by state" });
     expect(cmdTexts()).toEqual(["command", "takeoff"]);
+  });
+
+  it("replays the 17:57 flight: released between 3.5 and 4.2 s, once the height is steady at 83 cm", async () => {
+    const trace: [number, number][] = [
+      [0, 10], [500, 10], [1000, 23], [1500, 58], [2000, 73], [2600, 78], [3100, 82], [3600, 83], [4100, 83],
+      [4500, 83], [5000, 83],
+    ];
+    const tof = (ms: number): number => {
+      for (let i = 1; i < trace.length; i++) {
+        const [t1, v1] = trace[i]!;
+        const [t0, v0] = trace[i - 1]!;
+        if (ms <= t1) return Math.round(v0 + ((v1 - v0) * (ms - t0)) / (t1 - t0));
+      }
+      return 83;
+    };
+    const { tk } = await startTakeoff();
+    const at = await replay(0, 5000, tof);
+    expect(at).not.toBeNull();
+    expect(at!).toBeGreaterThanOrEqual(3500);
+    expect(at!).toBeLessThanOrEqual(4200);
+    await expect(tk).resolves.toEqual({ ok: true, reply: "confirmed by state" });
   });
 
   it("a takeoff whose tof keeps changing still releases at 8 s", async () => {

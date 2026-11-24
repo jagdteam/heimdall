@@ -32,8 +32,11 @@ export const TELLO_DEFAULTS = {
   /**
    * Early takeoff release: no sooner than this many ms after takeoff was sent. Flight 2026-11-23 15:08: the
    * height peaked at 2.6 to 3.0 s and settled about 5 s after the send; the Tello's own ok came at 8.77 s.
+   * Flight 2026-11-23 17:57: tof steady at 82 to 84 cm from 3.1 to 3.5 s, and the Tello took sticks 0.4 s after
+   * GJ's release, before its own ok at 5.5 s. A floor of 3000 ms released at the 1 m peak of the 15:08 trace
+   * (flat top 99 to 102 cm, 2.3 to 3.0 s), so 3500 ms.
    */
-  takeoffEarlyMinMs: 4000,
+  takeoffEarlyMinMs: 3500,
   /** Early takeoff release: the latest tof must be at least this many cm (that flight settled at 72 to 76 cm, peak 102 cm). */
   takeoffEarlyMinTofCm: 50,
   /** Early takeoff release: the tof readings of this many last ms must stay within takeoffEarlySpanCm (that flight: settled from about 5 s). */
