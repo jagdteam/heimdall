@@ -64,9 +64,14 @@ export class FlightController extends ControllerVideo {
   /** Connect to the drone; a second call while one is running shares the same attempt. */
   connect(): Promise<CommandResult> {
     if (this.connecting) return this.connecting;
-    const p = this.doConnect().finally(() => {
-      this.connecting = undefined;
-    });
+    const p = this.doConnect()
+      .then((r) => {
+        if (r.ok) this.autoStartVideo();
+        return r;
+      })
+      .finally(() => {
+        this.connecting = undefined;
+      });
     this.connecting = p;
     return p;
   }

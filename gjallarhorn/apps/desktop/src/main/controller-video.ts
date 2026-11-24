@@ -3,6 +3,9 @@ import { ControllerProbe } from "./controller-probe";
 import type { ActionResult } from "./controller-types";
 import { DEFAULT_RELAY_PORT } from "./video-types";
 
+/** How long to wait before the one retry of the automatic video start. */
+const AUTO_VIDEO_RETRY_MS = 2000;
+
 /**
  * The flight log's path with .mp4 in place of .jsonl, so a flight's video sits next to its log. The nth
  * Video press in one flight (n > 1) gets "-n" before .mp4, so it never overwrites an earlier recording.
@@ -15,7 +18,8 @@ export function mp4PathFor(logPath: string | null, n = 1): string | null {
 
 /**
  * The flight controller's Video button: streamon, then relay the video to the vision code and record
- * it next to the flight log. Off by default, so a plain flight works exactly as before.
+ * it next to the flight log. GJ switches it on by itself after every successful Connect (see
+ * autoStartVideo), so streamon is done before the pilot can press takeoff; the button turns it off and on.
  */
 export class ControllerVideo extends ControllerProbe {
   /** The flight log the recordings so far belong to, and how many Video presses it has had. */
@@ -32,6 +36,28 @@ export class ControllerVideo extends ControllerProbe {
     }
     this.videoPresses++;
     return mp4PathFor(log, this.videoPresses);
+  }
+
+  /**
+   * Called after a Connect that worked: start the video without blocking the connect result. A failed
+   * streamon is retried once after 2 s, only if the same session is still connected and video is still off.
+   * Does nothing when this build has no video pipeline.
+   */
+  protected autoStartVideo(): void {
+    if (!this.opts.startVideo) return;
+    const s = this.session;
+    void this.autoStartOnce(s, true);
+  }
+
+  private async autoStartOnce(s: unknown, first: boolean): Promise<void> {
+    if (this.closed || this.session !== s || this.video !== null) return;
+    if (first) {
+      this.addLog("Video on: automatic");
+      this.opts.recorder?.record({ type: "ui", action: "video-on", source: "app" });
+    }
+    const r = await this.startVideo();
+    if (r.ok || !first) return;
+    setTimeout(() => void this.autoStartOnce(s, false), AUTO_VIDEO_RETRY_MS);
   }
 
   /** Switch the drone's video on and start relaying and recording it. Needs a connected session. */
