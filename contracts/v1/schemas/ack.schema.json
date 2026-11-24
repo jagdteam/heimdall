@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ack v1",
+  "description": "The body of the server's signed ack on heimdall/v1/node/<node>/ack (docs/data-schema.md, Ack). Unknown fields are allowed: receivers ignore them.",
+  "type": "object",
+  "required": ["v", "node", "boot", "seq", "state"],
+  "properties": {
+    "v": { "type": "integer", "const": 1, "description": "Schema version." },
+    "node": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "Copied from the accepted reading." },
+    "boot": { "type": "integer", "description": "Copied from the accepted reading." },
+    "seq": { "type": "integer", "description": "Copied from the accepted reading." },
+    "state": {
+      "type": "string",
+      "enum": ["rejecting", "tamper", "stale", "unarmed", "ok"],
+      "description": "The node's state right after this reading was accepted (docs/data-schema.md, Node state)."
+    }
+  }
+}

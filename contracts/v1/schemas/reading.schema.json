@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reading v1",
+  "description": "The body of a node's signed reading on heimdall/v1/node/<node>/reading (docs/data-schema.md, Reading). Unknown fields are allowed: receivers ignore them.",
+  "type": "object",
+  "required": ["v", "node", "boot", "seq", "ts", "up_ms", "p_hpa", "temp_c", "tilt_deg", "armed", "tamper"],
+  "properties": {
+    "v": { "type": "integer", "const": 1, "description": "Schema version." },
+    "node": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "Node id; must equal <node> in the topic." },
+    "boot": { "type": "integer", "description": "Boot counter in the ESP32's NVS flash." },
+    "seq": { "type": "integer", "description": "Reading number in this boot, from 0." },
+    "ts": { "type": "integer", "description": "When the reading was taken, UTC ms." },
+    "up_ms": { "type": "integer", "description": "Milliseconds since this boot." },
+    "p_hpa": { "type": "number", "description": "BMP280 pressure, hPa, 3 decimals." },
+    "temp_c": { "type": "number", "description": "BMP280 temperature, degrees C, 2 decimals." },
+    "tilt_deg": { "type": ["number", "null"], "description": "Angle from gravity at arming, degrees, 1 decimal; null while not armed." },
+    "armed": { "type": "boolean", "description": "Tamper detection is armed." },
+    "tamper": { "type": "boolean", "description": "Moved or bumped since arming." }
+  }
+}

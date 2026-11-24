@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Drone state v1",
+  "description": "The body of the drone laptop's signed drone state on heimdall/v1/drone/<drone>/state (docs/data-schema.md, Drone state). Unknown fields are allowed: receivers ignore them.",
+  "type": "object",
+  "required": ["v", "drone", "ts", "baro_m", "h_cm", "tof_cm", "bat_pct", "motor_s"],
+  "properties": {
+    "v": { "type": "integer", "const": 1, "description": "Schema version." },
+    "drone": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "Drone id; must equal <drone> in the topic." },
+    "ts": { "type": "integer", "description": "When the laptop received the packet, UTC ms." },
+    "baro_m": { "type": "number", "description": "Tello baro, m." },
+    "h_cm": { "type": "integer", "description": "Tello h: cm above takeoff, barometric." },
+    "tof_cm": { "type": "integer", "description": "Tello tof: cm to the floor; 10 means on the floor." },
+    "bat_pct": { "type": "integer", "description": "Tello bat, %." },
+    "motor_s": { "type": "integer", "description": "Tello time: seconds the motors have run." }
+  }
+}
