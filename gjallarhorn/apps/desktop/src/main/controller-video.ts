@@ -84,6 +84,8 @@ export class ControllerVideo extends ControllerProbe {
       mp4Path,
       log: (e) => this.opts.recorder?.record(e),
     });
+    this.videoRecording = mp4Path !== null;
+    this.videoSinceMs = Date.now();
     this.addLog(`Video on: relaying to 127.0.0.1:${relayPort}${mp4Path ? `, recording ${mp4Path}` : ""}`);
     return { ok: true };
   }

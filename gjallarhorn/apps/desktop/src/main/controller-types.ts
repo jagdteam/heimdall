@@ -59,6 +59,10 @@ export interface Snapshot {
   motorsDown: boolean;
   /** True while the video is relayed (and recorded when a flight log is open). */
   videoOn: boolean;
+  /** True while the video is on and an MP4 is being written (a flight log is open). */
+  videoRecording: boolean;
+  /** Date.now() when the video went on; null while it is off. The timer counts from here. */
+  videoSinceMs: number | null;
   /** The local port the video is relayed to. */
   relayPort: number;
   /** True while a flight log is open: the Mark control works only then. */

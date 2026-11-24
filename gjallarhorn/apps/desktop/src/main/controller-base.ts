@@ -54,6 +54,9 @@ export class ControllerBase {
   protected takeoffSince: number | null = null;
   /** The running video relay and recording; null while the video is off. */
   protected video: RunningVideo | null = null;
+  /** Whether the running video writes an MP4, and when it went on; reset when it stops. */
+  protected videoRecording = false;
+  protected videoSinceMs: number | null = null;
 
   /** Keep the options and the callback that receives every new snapshot; start in the chosen mode. */
   constructor(
@@ -89,6 +92,8 @@ export class ControllerBase {
       mayBeAirborne: this.mayBeAirborne,
       motorsDown: this.motorsDown,
       videoOn: this.video !== null,
+      videoRecording: this.video !== null && this.videoRecording,
+      videoSinceMs: this.video !== null ? this.videoSinceMs : null,
       relayPort: this.opts.relayPort ?? DEFAULT_RELAY_PORT,
       recording: this.recording,
       hold: this.holdInfo(),
@@ -207,6 +212,8 @@ export class ControllerBase {
   protected async stopVideoPipeline(): Promise<void> {
     const video = this.video;
     this.video = null;
+    this.videoRecording = false;
+    this.videoSinceMs = null;
     if (video === null) return;
     const s = await video.stop();
     this.addLog(`Video off: ${s.frames} frames recorded, ${s.relayed} datagrams relayed`);

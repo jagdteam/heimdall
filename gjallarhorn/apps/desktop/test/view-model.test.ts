@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Phase } from "@gjallarhorn/tello-core";
 import type { Snapshot } from "../src/main/controller";
-import { pendingText, viewModel } from "../src/renderer/view-model";
+import { mmss, pendingText, videoIndicator, viewModel } from "../src/renderer/view-model";
 
 const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   phase: "idle",
@@ -25,6 +25,8 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   mayBeAirborne: false,
   motorsDown: false,
   videoOn: false,
+  videoRecording: false,
+  videoSinceMs: null,
   relayPort: 11112,
   recording: false,
   hold: { state: "off", reason: null },
@@ -275,5 +277,24 @@ describe("viewModel Hold", () => {
     const un = viewModel(snap({ hold: { state: "unavailable", reason: "Hold works only while flying" } }));
     expect(un.holdEnabled).toBe(false);
     expect(un.holdTitle).toContain("Hold works only while flying");
+  });
+});
+
+describe("videoIndicator", () => {
+  it("off: grey light, Not recording, no timer", () => {
+    expect(videoIndicator(snap())).toEqual({ light: "grey", blink: false, label: "Not recording", timer: null });
+  });
+  it("on without an MP4: red light, Live, no timer", () => {
+    const s = snap({ videoOn: true, videoRecording: false, videoSinceMs: 1000 });
+    expect(videoIndicator(s, 99000)).toEqual({ light: "red", blink: false, label: "Live", timer: null });
+  });
+  it("recording: blinking red light, Recording, mm:ss since the start", () => {
+    const s = snap({ videoOn: true, videoRecording: true, videoSinceMs: 1000 });
+    expect(videoIndicator(s, 1000 + 65_900)).toEqual({ light: "red", blink: true, label: "Recording", timer: "01:05" });
+  });
+  it("formats mm:ss", () => {
+    expect(mmss(0)).toBe("00:00");
+    expect(mmss(-5)).toBe("00:00");
+    expect(mmss(3_600_000)).toBe("60:00");
   });
 });

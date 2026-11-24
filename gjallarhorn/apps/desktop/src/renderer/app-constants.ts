@@ -24,6 +24,8 @@ export const INITIAL: Snapshot = {
   mayBeAirborne: false,
   motorsDown: false,
   videoOn: false,
+  videoRecording: false,
+  videoSinceMs: null,
   relayPort: 11112,
   recording: false,
   hold: { state: "unavailable", reason: "Not connected" },

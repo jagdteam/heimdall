@@ -4,7 +4,8 @@ import type { HoldButton } from "../hooks/use-hold-buttons";
 import type { HoldControl } from "../hooks/use-hold";
 import type { MarkControl } from "../hooks/use-mark";
 import { report, ui } from "../ipc";
-import type { ViewModel } from "../view-model";
+import { useNow } from "../hooks/use-snapshot";
+import { videoIndicator, type ViewModel } from "../view-model";
 import { SmallHoldButton } from "./hold-buttons";
 
 /** The Connect button and, when allowed, the Disconnect link. */
@@ -39,9 +40,11 @@ function ConnectButtons({ vm }: { vm: ViewModel }) {
 /** Video on or off: relays the video to the vision code's port and records it next to the flight log. */
 function VideoButton({ snap }: { snap: Snapshot }) {
   const connected = snap.basePhase !== "idle" && snap.basePhase !== "connecting";
+  const nowMs = useNow(snap.videoOn && snap.videoRecording); // the timer ticks only while recording
+  const ind = videoIndicator(snap, nowMs);
   return (
     <button
-      className={`small${snap.videoOn ? " connected" : ""}`}
+      className={`small video-btn${snap.videoOn ? " connected" : ""}`}
       disabled={!connected && !snap.videoOn}
       title={`Relay the drone's video to 127.0.0.1:${snap.relayPort} and record it next to the flight log.`}
       onClick={() => {
@@ -50,7 +53,9 @@ function VideoButton({ snap }: { snap: Snapshot }) {
         report("video", window.gjallarhorn.video(on));
       }}
     >
-      {snap.videoOn ? `Video on (port ${snap.relayPort})` : "Video off"}
+      <span className={`rec-light ${ind.light}${ind.blink ? " blink" : ""}`} aria-hidden="true" />
+      <span>{ind.label}</span>
+      {ind.timer !== null && <span className="rec-timer">{ind.timer}</span>}
     </button>
   );
 }

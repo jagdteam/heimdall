@@ -199,3 +199,18 @@ describe("FlightController automatic video after Connect", () => {
     }
   });
 });
+
+describe("FlightController video snapshot fields", () => {
+  it("sets videoRecording and videoSinceMs on video start and clears them on stop", async () => {
+    await setup();
+    expect(ctl.snapshot()).toMatchObject({ videoRecording: false, videoSinceMs: null });
+    const before = Date.now();
+    expect((await ctl.connect()).ok).toBe(true);
+    await waitForAutoVideo();
+    const on = ctl.snapshot();
+    expect(on.videoRecording).toBe(true);
+    expect(on.videoSinceMs).toBeGreaterThanOrEqual(before);
+    expect((await ctl.stopVideo()).ok).toBe(true);
+    expect(ctl.snapshot()).toMatchObject({ videoOn: false, videoRecording: false, videoSinceMs: null });
+  });
+});
