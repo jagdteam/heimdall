@@ -1,10 +1,8 @@
 """The Tello's camera, calibrated: its lens bends straight lines (barrel
 distortion), so the people, depth and map steps work on undistorted frames.
-A clip of a printed checkerboard held in front of the camera gives the camera
-matrix and distortion coefficients, saved as a small JSON file (see
-drone/camera/README.md) and used to undistort every frame after that.
-
-OpenCV (cv2) comes through ultralytics for now; it is not a dependency of its own yet.
+A clip of a printed checkerboard gives the camera matrix and distortion
+coefficients, saved as JSON (drone/camera/README.md) to undistort later frames.
+OpenCV (cv2) comes through ultralytics for now, not as its own dependency.
 
     python -m heimdall_drone.calibration --file clip.mp4 --pattern 9x6 --square-mm 25 \\
         --out drone/camera/tello.json [--every 10]
@@ -138,16 +136,14 @@ def calibrate(
     every: int = 1,
     max_views: int = 40,
 ) -> CameraModel:
-    """Calibrates the camera from frames of the board. Looks at every
-    every-th frame, keeps those where the whole board is found, leaves out a
-    view whose corners barely moved from the last kept one, and stops reading
-    at max_views. Raises CalibrationError when fewer than MIN_VIEWS views were
-    found or the frames differ in size."""
+    """Calibrates the camera from every every-th frame where the whole board is
+    found, leaving out views that barely moved from the last kept one, using up
+    to max_views spread evenly across the whole clip. Raises CalibrationError
+    when fewer than MIN_VIEWS views were found or the frames differ in size."""
     kept: list[np.ndarray] = []
     size: tuple[int, int] | None = None
     read = 0
-    source = iter(frames)
-    while len(kept) < max_views and (frame := next(source, None)) is not None:
+    for frame in frames:
         read += 1
         if (read - 1) % every:
             continue
@@ -165,7 +161,13 @@ def calibrate(
             f"found the {pattern[0]}x{pattern[1]} board in only {len(kept)} usable views "
             f"of {read} frames, and {MIN_VIEWS} are needed: film it again from more angles"
         )
-    return _fit(kept, size, pattern, square_mm)
+    return _fit(_spread(kept, max_views), size, pattern, square_mm)
+
+
+def _spread(views: list[np.ndarray], count: int) -> list[np.ndarray]:
+    """Up to count views, evenly spaced from the first to the last."""
+    picks = np.unique(np.linspace(0, len(views) - 1, min(count, len(views))).round().astype(int))
+    return [views[i] for i in picks]
 
 
 def _describe(size: tuple[int, int]) -> str:
@@ -267,9 +269,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
-    """Calibrates from a clip and writes the model. Returns 0, even when the
-    error is above the bar (with a warning), or 1, with why in the log, when
-    the clip cannot be read or shows the board too few times."""
+    """Calibrates from a clip and writes the model: 0, with a warning when the
+    error is above the bar, or 1 with why in the log when that cannot be done."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args = parse_args(argv)
     seen = 0
