@@ -95,6 +95,15 @@ def test_the_newest_of_several_drops_is_brought_back(store, node_id):
     assert store.position(node_id).last_drop_ms >= before
 
 
+def test_a_drop_before_the_latest_reset_does_not_count(store, node_id):
+    """A drop from before a reset belongs to the board before the flash
+    erase, so the reset node does not start out rejecting."""
+    store.write_reject(node_id, "bad_signature")
+    time.sleep(0.01)
+    store.write_reset(node_id, "reflashed")
+    assert store.position(node_id).last_drop_ms is None
+
+
 def reasons(influxdb, node: str) -> list[str]:
     """The reason tag of every node_reject point for the node, read straight
     from InfluxDB, oldest first."""

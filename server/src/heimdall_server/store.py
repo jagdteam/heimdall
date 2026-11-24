@@ -258,7 +258,7 @@ class Store:
     def position(self, node: str) -> NodePosition:
         """Reads back where the node left off: its latest reset, then its
         reading with the highest (boot, seq) from that reset on, or from the
-        start when it was never reset, and its newest drop that counts."""
+        start when it was never reset, and its newest counted drop since then."""
         quoted = {
             "bucket": flux_string(self._settings.bucket),
             "node": flux_string(node),
@@ -269,7 +269,8 @@ class Store:
         start = (EPOCH + (reset_ms or 0) * ONE_MS).isoformat()
         flux = NEWEST_READING_FLUX.format(start=flux_string(start), **quoted)
         newest = self._query(flux, f"the last node_reading of {node}")
-        drop = self._query(LATEST_DROP_FLUX.format(**quoted), f"the newest node_reject of {node}")
+        flux = LATEST_DROP_FLUX.format(start=flux_string(start), **quoted)
+        drop = self._query(flux, f"the newest node_reject of {node}")
         reading = stored_reading(node, newest[0]) if newest else None
         return NodePosition(
             last=(reading.boot, reading.seq) if reading else None,

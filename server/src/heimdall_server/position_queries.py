@@ -35,12 +35,13 @@ from(bucket: {bucket})
   |> limit(n: 1)
 """
 
-# The node's newest node_reject point that counts toward rejecting: any
-# reason but duplicate, a normal resend after QoS 1. Each reason is its own
-# series, so the newest of each is taken, then the newest of those.
+# The node's newest node_reject point that counts toward rejecting, from
+# start on: any reason but duplicate, a normal resend after QoS 1. A drop
+# before the latest reset belongs to the board before the erase. Each reason
+# is its own series, so the newest of each is taken, then the newest of those.
 LATEST_DROP_FLUX = """
 from(bucket: {bucket})
-  |> range(start: 0, stop: {far_future})
+  |> range(start: time(v: {start}), stop: {far_future})
   |> filter(fn: (r) => r._measurement == "node_reject" and r.node == {node})
   |> filter(fn: (r) => r._field == "count" and r.reason != "duplicate")
   |> last()
