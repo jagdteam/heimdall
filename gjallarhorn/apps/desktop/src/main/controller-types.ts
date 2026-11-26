@@ -1,4 +1,4 @@
-import type { LinkStatus, Phase, SessionOptions, UdpTransport } from "@gjallarhorn/tello-core";
+import type { LinkStatus, Phase, SessionOptions, TelloState, UdpTransport } from "@gjallarhorn/tello-core";
 import type { Recorder } from "./flight-types";
 import type { WifiStatus } from "./wifi-types";
 import type { RunningVideo, VideoPipelineOptions } from "./video-types";
@@ -83,6 +83,8 @@ export interface ControllerOptions {
   relayPort?: number;
   /** The local port the drone's video arrives on. Default 11111 (the Tello's own). */
   videoPort?: number;
+  /** Called with every parsed state packet and the mode it came from. Must not throw into flying. */
+  onState?: (state: TelloState, mode: DroneMode) => void;
   /** Starts the video relay and recording (index.ts passes VideoPipeline). Without it the Video button is refused. */
   startVideo?: (o: VideoPipelineOptions) => RunningVideo;
 }
