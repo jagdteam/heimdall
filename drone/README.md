@@ -156,6 +156,38 @@ So the tracker does not always keep every message under 100 ms. Gjallarhorn's 0.
 .venv/bin/python -m heimdall_drone.drift.replay flight.mp4 --port 11112 --seconds 60
 ```
 
+## Count people
+
+YOLOv8s finds the people in each frame and ByteTrack follows each one from frame to frame, through Ultralytics, on the Mac's GPU. Frames are shrunk to the Tello's 960 px first, and phone clips filmed in portrait are turned upright. Installing it brings PyTorch, about 1 GB. The model (22 MB) downloads into `drone/models/` the first time, which git ignores.
+
+One clip:
+
+```
+.venv/bin/python -m heimdall_drone.clips --file clip.mp4
+```
+
+```
+clip.mp4: counted 3 (3 in 92% of 300 frames)
+```
+
+A clip's count is the one held for the most frames, so a person missed for a moment does not change it; a tie goes to the lower count.
+
+The check (decision 0007 step 3) is the right count in at least 9 of the 10 test clips; `test-clips.md` is the shot list and how to film them. The clips sit in a team Drive folder, never in git, filmed only with the consent of everyone in them (decision 0009). Next to them, `clips.csv` gives each clip and how many people are in view for most of it:
+
+```
+clip,people
+kitchen-3.mp4,3
+hall-empty.mov,0
+```
+
+```
+.venv/bin/python -m heimdall_drone.clips --clips <folder>/clips.csv
+```
+
+It reads the manifest and checks every clip is there before counting, prints each clip's line as soon as it is counted, and then, for example, `9 of 10 clips right, 9 needed: pass`, and exits 1 on a fail.
+
+Ultralytics sends anonymous usage reports online by default; loading the people count turns them off for that run, without changing your Ultralytics settings. On macOS, PyAV and OpenCV (which Ultralytics brings) each bundle FFmpeg's camera-capture library, so Python prints a warning about duplicate `AVFFrameReceiver` classes. Nothing here captures from a camera, so it is harmless.
+
 ## Tests
 
 ```
@@ -164,10 +196,11 @@ So the tracker does not always keep every message under 100 ms. Gjallarhorn's 0.
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
 
-The tests make their own video with PyAV, so they need no drone and no recordings: H.264 sent over UDP as Gjallarhorn relays it, and MP4 files as a recording is saved.
+The tests make their own video with PyAV, so they need no drone and no recordings: H.264 sent over UDP as Gjallarhorn relays it, and MP4 files as a recording is saved. Three tests run the real model, two of them on Ultralytics' own photo of a street with 4 people in it (`bus.jpg`, shipped with the package). They skip when `drone/models/yolov8s.pt` is missing, so `pytest` passes offline and never downloads the model; run `python -m heimdall_drone.clips --file clip.mp4` once online to fetch it, then they run.
 
 ## Checked so far
 
 - Gjallarhorn's 960x720 test clip (`gjallarhorn/fixtures/synthetic/`), sent to the reader over UDP in 1460-byte datagrams at 30 fps as Gjallarhorn's fake Tello does: 90 of 90 frames, 29.9 fps, longest gap 0.043 s, none corrupt. The same clip as an MP4: 90 frames at 30.0 fps.
 - Drift tracker on `flight-20261116-145134`: the three hovers a first script measured on 2026-11-16 (+58/-12, -142/+138, +215/-31 px) read +64.9/-11.8, -142.8/+138.5, and +215.0/-30.9 px. The first differs by 7 px, mostly because that script started one frame later, inside the hover's fastest slide. The still check reads at most 3.3 px in 5 s. The made-up test video (a scene panned 2 px a frame) reads within 5% of its pan.
+- People count: all 4 people in Ultralytics' bus photo, as a 10-frame clip, in every frame. YOLOv8n found only 3 there, so YOLOv8s is the default. Stored sideways with a phone's portrait flag, it still counts 4; the same video without the flag, left sideways, counts 2, which is why frames are turned upright first. No real test clips yet: the 10 for the check are still to be filmed.
 - Not yet checked: a live flight, and the relay's delay, which must stay under 0.3 s. Both wait for Gjallarhorn's relay (HMDL-45), which also sets the port and how a recording stores each frame's time.

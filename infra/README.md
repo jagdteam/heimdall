@@ -20,7 +20,7 @@ Mosquitto 2.1 in Docker, listening only on TLS port 8883. Every client logs in, 
 | `server` | `heimdall/v1/node/+/ack` | `heimdall/v1/node/+/reading`, `heimdall/v1/drone/+/state` |
 | `tello-01` (step 7) | `heimdall/v1/drone/tello-01/state` | `heimdall/v1/node/+/reading` |
 
-The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts. It refuses any message over 4 KiB (`max_packet_size` in `mosquitto/mosquitto.conf`), so no login can fill that queue with huge messages.
+The server always logs in as `server`. The broker holds up to 60,000 readings (over 83 h) for an offline server and keeps them across restarts. It refuses any message over 4 KiB (`max_packet_size` in `mosquitto/mosquitto.conf`), so no login can fill that queue with huge messages. It also refuses retained messages (`retain_available false`), which nothing in Heimdall uses, so no reading or ack is kept on the broker and handed to a later subscriber as if it were new.
 
 One login means one session: the broker names each client's session after its login, whatever client id the client sends (`use_username_as_clientid`). So no login can take over another's session, such as the server's with its queued readings. It also means each login has one connection at a time: a second connection as the same login pushes the first off, and one that starts clean throws away that login's queued messages. Never log in as `server` by hand while the server's readings matter.
 
@@ -51,7 +51,7 @@ You need Docker running. From the repo root:
 
    This writes `infra/certs/` (gitignored). `ca.crt` is public: the node and the server need a copy to trust the broker. The `.key` files never leave this machine.
 
-2. In `.env`, set each of these to a new random value, one each from `openssl rand -hex 24`: `MQTT_PASSWORD` (the server's broker login), `MQTT_NODE_01_PASSWORD` (the node's broker login), `INFLUXDB_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and `GRAFANA_INFLUXDB_PASSWORD`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. Each service refuses to start while its passwords are empty or `change-me`; InfluxDB and Grafana also refuse one shorter than 8 characters, and the broker refuses a `$`.
+2. In `.env`, set each of these to a new random value, one each from `openssl rand -hex 24`: `MQTT_PASSWORD` (the server's broker login), `MQTT_NODE_01_PASSWORD` (the node's broker login), `INFLUXDB_ADMIN_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, and `GRAFANA_INFLUXDB_PASSWORD`. Keep to letters and digits, as `openssl rand -hex` gives: Docker Compose reads a `$` as the start of a variable. Each service refuses to start while its passwords are empty, `change-me`, or shorter than 8 characters, and the broker also refuses a `$`.
 
 3. Start everything and wait until it is ready:
 

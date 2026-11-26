@@ -16,7 +16,9 @@ RUN_DIR=/mosquitto/run
 # without a $. Compose reads a $ in .env as the start of a variable and the
 # server's .env reader does not, so the broker and the server would end up
 # with different passwords. A single $ never arrives here (Compose has already
-# replaced it), so .env.example also asks for letters and digits only.
+# replaced it), so .env.example also asks for letters and digits only. It must
+# also be at least 8 characters, the same floor InfluxDB and Grafana keep
+# (infra/require-password.sh), so no broker login is weaker than theirs.
 require_password() {
   name=$1
   value=$2
@@ -35,6 +37,10 @@ require_password() {
       exit 1
       ;;
   esac
+  if [ "${#value}" -lt 8 ]; then
+    echo "start: $name is shorter than 8 characters; set a real password in .env (openssl rand -hex 24 makes one)" >&2
+    exit 1
+  fi
 }
 
 require_password MQTT_PASSWORD "${MQTT_PASSWORD:-}"

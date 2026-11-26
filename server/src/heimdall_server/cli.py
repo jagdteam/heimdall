@@ -2,6 +2,7 @@
 takes, as __main__.py describes them, each checked as argparse reads it."""
 
 import argparse
+from datetime import UTC, datetime
 from pathlib import Path
 
 from heimdall_server.store import NODE_ID
@@ -26,6 +27,18 @@ def reason(text: str) -> str:
     if not text.strip():
         raise argparse.ArgumentTypeError("the reason must not be empty")
     return text.strip()
+
+
+def utc_time(text: str) -> datetime:
+    """Checks an ISO 8601 time given on the command line, for argparse, and
+    returns it in UTC. A time with no offset is taken as UTC already."""
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"a time as ISO 8601 in UTC, such as 2026-11-20T18:00:00Z, not {text!r}"
+        ) from None
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -71,4 +84,23 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "make-server-key",
         help="make the server's signing key, once, on the machine it runs on (server/README.md)",
     )
-    return parser.parse_args(argv)
+    gap_report = commands.add_parser(
+        "gap-report",
+        help="report a node's readings, uptime, and gaps in a time range (server/README.md)",
+    )
+    gap_report.add_argument(
+        "--node", type=node_id, default="node-01", help="the node (default: node-01)"
+    )
+    gap_report.add_argument(
+        "--start", type=utc_time, required=True, help="the range's start, ISO 8601 UTC"
+    )
+    gap_report.add_argument(
+        "--end", type=utc_time, required=True, help="the range's end, ISO 8601 UTC"
+    )
+    gap_report.add_argument(
+        "--csv", type=Path, metavar="PATH", help="also write one row per gap here"
+    )
+    args = parser.parse_args(argv)
+    if args.command == "gap-report" and args.end <= args.start:
+        parser.error("gap-report: --end must be after --start")
+    return args

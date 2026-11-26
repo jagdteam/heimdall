@@ -11,6 +11,10 @@ python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from 
     its altitude (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
+python -m heimdall_server [--env-file PATH] gap-report [--node NODE] --start TIME --end TIME
+        [--csv PATH]
+    Reports the readings a node sent in a time range against those expected,
+    its uptime, and every gap with the evidence for its cause (server/README.md).
 python -m heimdall_server [--env-file PATH] make-server-key
     Makes the server's signing key, once, on the machine the server runs on (server/README.md).
 
@@ -38,6 +42,8 @@ from heimdall_server.acks import (
 )
 from heimdall_server.checks import NodeKeys, ReadingChecker
 from heimdall_server.cli import parse_args
+from heimdall_server.gap_output import format_report, write_csv
+from heimdall_server.gap_reader import read_report, to_ms
 from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
@@ -131,6 +137,23 @@ def reset_node(env_file: Path, node: str, why: str) -> int:
     return 0
 
 
+def gap_report(env_file: Path, args: argparse.Namespace) -> int:
+    """Prints the gap report for the node over the range the arguments give,
+    and with --csv writes its gaps there. Returns 0, or 1 when the settings are
+    refused, InfluxDB cannot be read, or the file cannot be written. Needs only
+    the InfluxDB settings."""
+    try:
+        settings = InfluxSettings.from_env(read_env(env_file))
+        report = read_report(settings, args.node, to_ms(args.start), to_ms(args.end))
+        print(format_report(report), flush=True)
+        if args.csv is not None:
+            write_csv(report, args.csv)
+    except (SettingsError, StoreError, OSError) as error:
+        log.error("%s", error)
+        return 1
+    return 0
+
+
 def make_key(env_file: Path) -> int:
     """Makes the server's key: the private key at SERVER_PRIVATE_KEY_PATH,
     readable by this user only, and the public key as keys/server.pub next to
@@ -164,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.command == "reset-node":
         return reset_node(args.env_file, args.node, args.reason)
+    if args.command == "gap-report":
+        return gap_report(args.env_file, args)
     if args.command == "make-server-key":
         return make_key(args.env_file)
     return run_server(args)

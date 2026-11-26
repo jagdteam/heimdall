@@ -31,17 +31,30 @@ def frame_index(gray: float) -> int:
 
 
 def _add_frames(
-    container: av.container.OutputContainer, count: int, keyframe_every: int, first_pts: int = 0
+    container: av.container.OutputContainer,
+    count: int,
+    keyframe_every: int,
+    first_pts: int = 0,
+    image: np.ndarray | None = None,
+    rotation: int = 0,
 ) -> None:
     """Encodes count flat gray frames into container with no B-frames, as the
     Tello sends, and a keyframe every keyframe_every frames, the first one
-    stamped first_pts frames from the clock's start."""
+    stamped first_pts frames from the clock's start. With image (rows of RGB
+    bytes), every frame is that image instead; rotation flags the stream to be
+    shown turned by that many degrees."""
     options = {"preset": "ultrafast", "tune": "zerolatency", "g": str(keyframe_every), "bf": "0"}
     stream = container.add_stream("libx264", rate=FPS, options=options)
-    stream.width, stream.height, stream.pix_fmt = WIDTH, HEIGHT, "yuv420p"
+    height, width = (HEIGHT, WIDTH) if image is None else image.shape[:2]
+    stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+    if rotation:
+        stream.set_display_rotation(rotation)
     for index in range(count):
-        image = np.full((HEIGHT, WIDTH, 3), gray_level(index), np.uint8)
-        video = av.VideoFrame.from_ndarray(image, format="rgb24")
+        if image is None:
+            picture = np.full((HEIGHT, WIDTH, 3), gray_level(index), np.uint8)
+        else:
+            picture = image
+        video = av.VideoFrame.from_ndarray(picture, format="rgb24")
         video.pts, video.time_base = first_pts + index, Fraction(1, FPS)
         container.mux(stream.encode(video))
     container.mux(stream.encode(None))
@@ -77,3 +90,32 @@ def write_mp4(path: Path, count: int, first_pts: int = 0) -> Path:
     with av.open(str(path), "w", format="mp4") as container:
         _add_frames(container, count, keyframe_every=10, first_pts=first_pts)
     return path
+
+
+def write_image_mp4(path: Path, image: np.ndarray, count: int, rotation: int = 0) -> Path:
+    """Writes image (rows of RGB bytes, even width and height) as count frames
+    of an MP4 at path, flagged to be shown turned by rotation degrees the way a
+    phone flags a portrait video (-90), and returns path."""
+    with av.open(str(path), "w", format="mp4") as container:
+        _add_frames(container, count, keyframe_every=10, image=image, rotation=rotation)
+    return path
+
+
+def corner_image() -> np.ndarray:
+    """A 120 x 160 black RGB image with a white block in its top left quarter,
+    so a test can see which way a frame was turned."""
+    image = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
+    image[: HEIGHT // 2, : WIDTH // 2] = 255
+    return image
+
+
+def bright_quarter(image: np.ndarray) -> str:
+    """Which quarter of image is brightest: top left, top right, bottom left, or bottom right."""
+    height, width = image.shape[0] // 2, image.shape[1] // 2
+    quarters = {
+        "top left": image[:height, :width],
+        "top right": image[:height, width:],
+        "bottom left": image[height:, :width],
+        "bottom right": image[height:, width:],
+    }
+    return max(quarters, key=lambda name: quarters[name].mean())
