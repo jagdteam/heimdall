@@ -21,3 +21,7 @@ export type { AccessUnit } from "./h264/access-unit";
 export { AccessUnitAssembler } from "./h264/access-unit";
 export { KeyframeGate } from "./h264/keyframe-gate";
 export { LatestQueue } from "./h264/latest-frame-queue";
+export type { SpsInfo } from "./h264/sps";
+export { parseSps, avcCodecString } from "./h264/sps";
+export type { TimedFrame } from "./h264/timed-frames";
+export { TimedFrameAssembler } from "./h264/timed-frames";

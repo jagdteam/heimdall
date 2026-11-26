@@ -34,6 +34,25 @@ function ConnectButtons({ vm }: { vm: ViewModel }) {
   );
 }
 
+/** Video on or off: relays the video to the vision code's port and records it next to the flight log. */
+function VideoButton({ snap }: { snap: Snapshot }) {
+  const connected = snap.basePhase !== "idle" && snap.basePhase !== "connecting";
+  return (
+    <button
+      className={`small${snap.videoOn ? " connected" : ""}`}
+      disabled={!connected && !snap.videoOn}
+      title={`Relay the drone's video to 127.0.0.1:${snap.relayPort} and record it next to the flight log.`}
+      onClick={() => {
+        const on = !snap.videoOn;
+        ui(on ? "video-on" : "video-off", "button");
+        report("video", window.gjallarhorn.video(on));
+      }}
+    >
+      {snap.videoOn ? `Video on (port ${snap.relayPort})` : "Video off"}
+    </button>
+  );
+}
+
 /** Connect, Disconnect, Reset, "Drone is on the ground" and Probe: the buttons about the link rather than flying. */
 export function ConnectRow(props: {
   snap: Snapshot;
@@ -67,6 +86,7 @@ export function ConnectRow(props: {
       <button className="small" disabled={!probeEnabled || probe.probing} onClick={probe.runProbe}>
         Probe drone
       </button>
+      <VideoButton snap={snap} />
     </div>
   );
 }

@@ -12,6 +12,7 @@ What works now:
 - Crash detection (motors stopped mid-flight).
 - A fake drone for testing without flying.
 - A JSONL flight log per flight (every command, reply, state packet at about 10 Hz, stick frame and pilot action) and an HTML flight report.
+- Video (HMDL-45): the Video button relays the drone's raw H.264 to `127.0.0.1:11112` for the vision code and records it as an MP4 next to the flight log. See "Video" below.
 - A binary probe tool in `tools/tello-binary-probe/`.
 
 The Android and iOS apps from the old plan are not built.
@@ -19,6 +20,23 @@ The Android and iOS apps from the old plan are not built.
 Run it: `npm install`, then `npm run dev -w @gjallarhorn/desktop`. For the fake drone, run `npm run fake-tello` in one terminal and `npm run desktop:fake` in another.
 
 Test it: `npm test` and `npm run typecheck` from this folder.
+
+## Video
+
+Press **Video** after connecting. Gjallarhorn sends `streamon`, then for every video datagram from the drone (port 11111):
+
+1. It sends the datagram, unchanged, to `127.0.0.1:11112` at once. The vision code reads it there: from `drone/`, `python -m heimdall_drone --relay-port 11112`. Nothing listening there is fine; the datagrams are dropped.
+2. It cuts the stream into frames and writes them to `flight-<date>-<time>.mp4`, next to that flight's `.jsonl` log. The MP4 is fragmented, so a crash loses at most the last second. Pressing Video again in the same flight records a new file, `flight-<date>-<time>-2.mp4` and so on, so nothing is overwritten.
+
+Press it again (or Disconnect, Reset or close the app) to stop. The flight log gets `video-start`, `video-first-frame` and `video-stop` lines; `video-stop` has the frame and datagram counts.
+
+How frame times line up with the state log:
+
+- A frame's time is when the datagram holding its last byte arrived, read with `Date.now()`. drone/'s reader times frames the same way.
+- The MP4 counts time from the first frame. The `video-first-frame` line gives that frame's `epochMs`, on the same `Date.now()` clock as every log line's `t`. So a frame's wall-clock time is `epochMs + its MP4 time`, and it can be set against the `state` lines directly.
+- State lines are written when each state packet arrives, so both sides are arrival times on one clock. The 50 ms check (HMDL-45) is measured on a live flight.
+
+To try it with the fake drone, start it with the test clip instead of `npm run fake-tello`: `npm start -w @gjallarhorn/fake-tello -- --video ../../fixtures/synthetic/testsrc-960x720-3s.h264` (the path is from `tools/fake-tello/`).
 
 ## Layout
 

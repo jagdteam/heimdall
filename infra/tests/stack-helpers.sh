@@ -56,7 +56,7 @@ grafana_get() {
 }
 
 # Makes the test certificates and the env file, then starts the whole test
-# stack and waits until every service is ready. The stack is removed, with
+# stack and waits until every service is ready, Grafana included. The stack is removed, with
 # its data, however the run ends. The given name labels any failure.
 start_test_stack() {
   local name=$1
@@ -74,4 +74,30 @@ start_test_stack() {
     compose logs influxdb grafana 2>&1 | tail -30 | sed 's/^/  /'
     exit 1
   fi
+  wait_for_grafana "$name"
+}
+
+# Waits until Grafana has loaded what it provisions: its health check passes
+# as soon as its web server is up, while the admin login, the data source and
+# the dashboard can take seconds more, and a query sent then fails with 401,
+# 404 or 500. Gives up after 60 s. The given name labels any failure.
+wait_for_grafana() {
+  local body query dashboard
+  body='{"from": "now-1h", "to": "now", "queries": [{"refId": "A",
+    "datasource": {"type": "influxdb", "uid": "heimdall-influxdb"}, "rawQuery": true,
+    "resultFormat": "table", "query": "SHOW MEASUREMENTS"}]}'
+  for _ in $(seq 1 120); do
+    query=$(curl -s -o /dev/null -w '%{http_code}' -u "admin:$GRAFANA_ADMIN_PW" \
+      -H 'Content-Type: application/json' -d "$body" "$GRAFANA/api/ds/query")
+    dashboard=$(curl -s -o /dev/null -w '%{http_code}' -u "admin:$GRAFANA_ADMIN_PW" \
+      "$GRAFANA/api/dashboards/uid/heimdall")
+    if [ "$query" = 200 ] && [ "$dashboard" = 200 ]; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "FAIL $1: Grafana did not load its data source and dashboard within 60 s" \
+    "(last query $query, dashboard $dashboard)"
+  compose logs grafana 2>&1 | tail -30 | sed 's/^/  /'
+  exit 1
 }

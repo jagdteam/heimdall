@@ -44,14 +44,14 @@ test_added_then_removed_in_range_blocked() {
   add_file main.py "print(\"hello\")"
   git commit -q -m "Add main"
   base=$(git rev-parse HEAD)
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
   added=$(git rev-parse --short HEAD)
-  add_file settings.env "MQTT_PASSWORD=change-me"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
   git commit -q -m "Remove the password"
   run_ci_scan "$base" "$(git rev-parse HEAD)"
   assert_blocked password-literal \
-    "check-no-secrets: settings.env:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
+    "check-no-secrets: settings.cfg:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
   refute_base_ref
 }
 
@@ -60,7 +60,7 @@ test_added_then_removed_in_range_blocked() {
 # range passes silently.
 test_clean_range_allowed() {
   local base
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
   base=$(git rev-parse HEAD)
   add_file main.py "print(\"hello\")"
@@ -74,15 +74,15 @@ test_clean_range_allowed() {
 # branch, scans every commit reachable from HEAD.
 test_zero_base_scans_every_commit() {
   local head
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
-  add_file settings.env "MQTT_PASSWORD=change-me"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
   git commit -q -m "Remove the password"
   head=$(git rev-parse HEAD)
   run_ci_scan "$ZERO_SHA" "$head"
-  assert_blocked password-literal "settings.env:1: password-literal"
+  assert_blocked password-literal "settings.cfg:1: password-literal"
   run_ci_scan "" "$head"
-  assert_blocked password-literal "settings.env:1: password-literal"
+  assert_blocked password-literal "settings.cfg:1: password-literal"
 }
 
 # The old head of a branch that was force-pushed: a full sha this clone lacks,
@@ -98,9 +98,9 @@ set_origin_main() {
 # commits on HEAD that origin/main lacks, says so, and passes when they are
 # clean; a secret already in main's history is not reported again.
 test_force_pushed_branch_scans_what_main_lacks() {
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
-  add_file settings.env "MQTT_PASSWORD=change-me"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
   git commit -q -m "Remove the password"
   set_origin_main HEAD
   git switch -q -c feature
@@ -121,14 +121,14 @@ test_force_pushed_branch_secret_blocked() {
   git commit -q -m "Add main"
   set_origin_main HEAD
   git switch -q -c feature
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
   added=$(git rev-parse --short HEAD)
-  add_file settings.env "MQTT_PASSWORD=change-me"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
   git commit -q -m "Remove the password"
   run_ci_scan "$GONE_SHA" "$(git rev-parse HEAD)"
   assert_blocked password-literal \
-    "check-no-secrets: settings.env:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
+    "check-no-secrets: settings.cfg:1: password-literal: MQTT_PASSWORD=**** (commit $added)"
   refute_base_ref
 }
 
@@ -137,17 +137,17 @@ test_force_pushed_branch_secret_blocked() {
 # since scanning more is safe and scanning nothing is not.
 test_force_push_with_nothing_off_main_scans_every_commit() {
   local head
-  add_file settings.env "MQTT_PASSWORD=$(fake_password)"
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
   git commit -q -m "Add settings"
-  add_file settings.env "MQTT_PASSWORD=change-me"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
   git commit -q -m "Remove the password"
   head=$(git rev-parse HEAD)
   run_ci_scan "$GONE_SHA" "$head"
-  assert_blocked password-literal "settings.env:1: password-literal"
+  assert_blocked password-literal "settings.cfg:1: password-literal"
   assert_reported "every commit reachable from HEAD"
   set_origin_main HEAD
   run_ci_scan "$GONE_SHA" "$head"
-  assert_blocked password-literal "settings.env:1: password-literal"
+  assert_blocked password-literal "settings.cfg:1: password-literal"
   assert_reported "every commit reachable from HEAD"
 }
 
@@ -201,6 +201,29 @@ test_bad_sha_exits_2() {
   assert_status 2
   PATH="$(broken_tool_dir git):$PATH" run_ci_scan "$head" "$head"
   assert_status 2
+}
+
+# A stale ref under refs/remotes/ci-base/ (left by a run that was killed) is cleared
+# before the scan, so it cannot hide commits on an all-zero BASE or any other BASE.
+test_stale_base_ref_is_cleared() {
+  local head
+  add_file settings.cfg "MQTT_PASSWORD=$(fake_password)"
+  git commit -q -m "Add settings"
+  add_file settings.cfg "MQTT_PASSWORD=change-me"
+  git commit -q -m "Remove the password"
+  head=$(git rev-parse HEAD)
+  git update-ref refs/remotes/ci-base/main "$head"
+  git update-ref refs/remotes/ci-base/other "$head"
+  run_ci_scan "$ZERO_SHA" "$head"
+  assert_blocked password-literal "settings.cfg:1: password-literal"
+  refute_base_ref
+  git update-ref refs/remotes/ci-base/main "$head"
+  run_ci_scan "" "$head"
+  assert_blocked password-literal "settings.cfg:1: password-literal"
+  if git show-ref --verify --quiet refs/remotes/ci-base/other; then
+    echo "  $ran: left refs/remotes/ci-base/other behind"
+    exit 1
+  fi
 }
 
 # Keep this call last: test_* functions defined below it would never run.

@@ -24,6 +24,8 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   stickArmEpoch: 0,
   mayBeAirborne: false,
   motorsDown: false,
+  videoOn: false,
+  relayPort: 11112,
   ...o,
 });
 

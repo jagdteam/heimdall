@@ -12,6 +12,7 @@ export interface GjallarhornApi {
   emergency(): Promise<CommandResult>;
   setMode(mode: DroneMode): Promise<ActionResult>;
   probe(): Promise<ProbeResult>;
+  video(on: boolean): Promise<ActionResult>;
   disconnect(): Promise<ActionResult>;
   reset(): Promise<ActionResult>;
   confirmOnGround(): Promise<ActionResult>;
