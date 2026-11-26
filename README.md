@@ -26,7 +26,7 @@ The node, its server, and its dashboard are our CS244P IoT project at UC Irvine.
 
 ## Status
 
-As of 2026-11-21:
+As of 2026-11-25:
 
 | Step | What | State |
 |---|---|---|
@@ -35,10 +35,10 @@ As of 2026-11-21:
 | 3 | Node sets its clock and publishes each reading to the broker over TLS; server receives it | Done (bench test 2026-11-13) |
 | 4 | ATECC608A signs every reading; server verifies it and drops anything unsigned | Done (bench test 2026-11-14) |
 | 5 | Vertical slice: InfluxDB, Grafana, signed ack on the node's OLED and LED, tamper alarm, drone altitude | Done (ran end to end on the bench 2026-11-16; ack display and tamper alarm merged 2026-11-19) |
-| 6 | Flash buffering during outages, reconnect, watchdog, power measurement, then a 72 h run | Buffering, reconnect, and watchdog merged 2026-11-20. The 72 h run started 2026-11-20 at 1:55 PM PT and ends 2026-11-23, with the node powered from the server machine's USB for steady power as the course asks. Power measurement in progress |
-| 7 | Drone demo (ungraded): video relay and recording, people count, map | People count merged 2026-11-21; video relay and map in progress |
+| 6 | Flash buffering during outages, reconnect, watchdog, power measurement, then a 72 h run | Done. Buffering, reconnect, and watchdog merged 2026-11-20. The 72 h run went from 2026-11-20 to 2026-11-23 at 1:55 PM PT, with the node powered from the server machine's USB for steady power as the course asks: 51,812 of 51,840 readings (99.95%), uptime 100.00%, 0 reboots, 0 server restarts. Power draw about 70 mA at 5 V, from a rough check on a phone's battery (no USB meter) |
+| 7 | Drone demo (ungraded): video relay and recording, people count, map | Video relay and recording and the people count merged 2026-11-21; camera calibration merged 2026-11-24; room map, hover hold, and drone height in progress |
 
-Each folder's guide refers to these steps by number. Deadlines: the 72 h run done by 2026-11-23; the handoff package in this repo by 2026-12-11.
+Each folder's guide refers to these steps by number. Deadline: the handoff package in this repo by 2026-12-11.
 
 ## For reviewers
 
