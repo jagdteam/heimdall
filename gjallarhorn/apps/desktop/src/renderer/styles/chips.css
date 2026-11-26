@@ -79,3 +79,9 @@
 .small:disabled {
   opacity: 0.45;
 }
+
+.mark-toast {
+  align-self: center;
+  font-weight: 600;
+  color: var(--text);
+}

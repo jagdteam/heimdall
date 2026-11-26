@@ -42,6 +42,7 @@ export function useGamepadSticks(
   padTakeoff: HoldToConfirm,
   padEmergency: HoldToConfirm,
   landNow: (source: UiSource) => void,
+  markNow: () => void,
 ): PadView {
   const [armed, setArmed] = useState(true);
   const [padId, setPadId] = useState<string | null>(null);
@@ -61,6 +62,7 @@ export function useGamepadSticks(
       padTakeoff,
       padEmergency,
       landNow,
+      markNow,
       setActive,
       setPadId,
       setPadList,
@@ -73,7 +75,7 @@ export function useGamepadSticks(
     });
     loop.start();
     return () => loop.stop();
-  }, [padTakeoff, padEmergency]);
+  }, [padTakeoff, padEmergency, markNow]);
 
   /** The pilot picked a controller from the list: use it now and remember it for next time. */
   const choosePadByUser = (index: number) => {

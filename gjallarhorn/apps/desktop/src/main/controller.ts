@@ -1,7 +1,7 @@
 import type { CommandResult, TelloSession } from "@gjallarhorn/tello-core";
 import { ControllerVideo } from "./controller-video";
 import { LAND_FIRST, LAND_WAIT_MS, LAND_WHILE_TAKEOFF_HINT, LOST_LINK_WAIT_MS, RESET_BUSY } from "./controller-text";
-import type { ActionResult, DroneMode, ProbeResult } from "./controller-types";
+import type { ActionResult, DroneMode, MarkResult, ProbeResult } from "./controller-types";
 import { isUiAction, isUiSource, resetBlock } from "./flight-types";
 import type { WifiStatus } from "./wifi-types";
 
@@ -11,6 +11,7 @@ export type {
   DroneEndpoint,
   DroneMode,
   LogEntry,
+  MarkResult,
   ProbeResult,
   Snapshot,
 } from "./controller-types";
@@ -37,6 +38,15 @@ export class FlightController extends ControllerVideo {
   uiEvent(action: unknown, source: unknown): void {
     if (!isUiAction(action) || !isUiSource(source)) return;
     this.opts.recorder?.record({ type: "ui", action, source });
+  }
+
+  /** Writes the next numbered mark (1, 2, 3...) to the flight log. Log only: nothing is sent to the drone. */
+  mark(): MarkResult {
+    if (!this.recording) return { ok: false, message: "No flight is being recorded" };
+    const n = ++this.markCount;
+    this.opts.recorder?.record({ type: "mark", n });
+    this.emit();
+    return { ok: true, n };
   }
 
   /** Connect to the drone; a second call while one is running shares the same attempt. */

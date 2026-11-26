@@ -42,6 +42,8 @@ export class ControllerBase {
   protected unsubs: Array<() => void> = [];
   protected closed = false;
   protected recording = false;
+  /** How many marks the current flight log has; starts at 0 for each new log. */
+  protected markCount = 0;
   protected lastHint: string | null = null;
   protected lastAlert: string | null = null;
   /** Actions waiting for the drone, oldest first. */
@@ -88,6 +90,7 @@ export class ControllerBase {
       motorsDown: this.motorsDown,
       videoOn: this.video !== null,
       relayPort: this.opts.relayPort ?? DEFAULT_RELAY_PORT,
+      recording: this.recording,
     };
   }
 

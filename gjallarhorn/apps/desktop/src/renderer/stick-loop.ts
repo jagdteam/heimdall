@@ -1,6 +1,6 @@
 import type { Sticks } from "@gjallarhorn/tello-core";
 import type { StickLoopDeps } from "./stick-loop-types";
-import { ARROWS, KEY_CODES, LIGHTS, NEUTRAL } from "./app-constants";
+import { ARROWS, KEY_CODES, LIGHTS, MARK_BUTTON, NEUTRAL } from "./app-constants";
 import { gateSticks, inputActive } from "./input-gate";
 import { report, ui } from "./ipc";
 import { currentPad } from "./pad-storage";
@@ -35,7 +35,7 @@ export class StickLoop {
   private lastListKey = "";
   private lastIndex: number | null = null;
   private lastPreview: Sticks = NEUTRAL;
-  private lastLit = "000000";
+  private lastLit = "0000000";
   private lastTrig = "0,0";
   private lastShown: Sticks = NEUTRAL;
   private readonly arming = new StickArming();
@@ -161,7 +161,7 @@ export class StickLoop {
     return isActive;
   }
 
-  /** Act on gamepad button presses: take-off hold (A), speed limit (D-pad), land (B), emergency hold (LB + RB). */
+  /** Act on gamepad button presses: take-off hold (A), speed limit (D-pad), land (B), emergency hold (LB + RB), mark (Y, once per press). */
   private handleButtons(pressed: number[], released: number[], buttons: boolean[]): void {
     const { padTakeoff, vmRef } = this.d;
     const vmNow = vmRef.current;
@@ -175,6 +175,7 @@ export class StickLoop {
       this.d.landNow("gamepad");
     }
     this.handleEmergencyButtons(pressed, buttons);
+    if (pressed.includes(MARK_BUTTON) && this.d.snapRef.current.recording) this.d.markNow();
     if (!vmNow.takeoffEnabled && padTakeoff.holding) padTakeoff.end();
   }
 

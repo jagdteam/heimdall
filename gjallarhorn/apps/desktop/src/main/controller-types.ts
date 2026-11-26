@@ -60,6 +60,8 @@ export interface Snapshot {
   videoOn: boolean;
   /** The local port the video is relayed to. */
   relayPort: number;
+  /** True while a flight log is open: the Mark control works only then. */
+  recording: boolean;
 }
 
 /** What the controller needs from the app that creates it. */
@@ -89,6 +91,9 @@ export interface ControllerOptions {
 
 /** The answer to a pilot action that has no data to return. */
 export type ActionResult = { ok: true } | { ok: false; message: string };
+
+/** The answer to Mark: the number of the mark just written to the flight log, or a refusal. */
+export type MarkResult = { ok: true; n: number } | { ok: false; message: string };
 
 /** The answer to the ground-only probe: each command with its reply, or a refusal. */
 export type ProbeResult =

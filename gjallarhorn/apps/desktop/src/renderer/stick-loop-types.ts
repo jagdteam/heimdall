@@ -30,4 +30,6 @@ export interface StickLoopDeps extends StickLoopSetters {
   padTakeoff: HoldToConfirm;
   padEmergency: HoldToConfirm;
   landNow: (source: UiSource) => void;
+  /** Write a mark to the flight log (the Y button). */
+  markNow: () => void;
 }

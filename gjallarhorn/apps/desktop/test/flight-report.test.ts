@@ -70,3 +70,21 @@ describe("parseFlightLog", () => {
     expect(out[0]).toMatchObject({ type: "error", message: "a" });
   });
 });
+
+describe("renderFlightReport marks", () => {
+  it("lists every mark with its number and time", () => {
+    const events: FlightEvent[] = [
+      ...sample(),
+      { ...at(2500), type: "mark", n: 1 },
+      { ...at(4000), type: "mark", n: 2 },
+    ];
+    const html = renderFlightReport(events, "Marks");
+    expect(html).toContain("<dt>Marks</dt>");
+    expect(html).toContain("Mark 1 at +2.50 s");
+    expect(html).toContain("Mark 2 at +4.00 s");
+  });
+
+  it("says none when the flight has no marks", () => {
+    expect(renderFlightReport(sample(), "No marks")).toMatch(/<dt>Marks<\/dt><dd>none<\/dd>/);
+  });
+});
