@@ -2,6 +2,27 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## The dashboard's reject tiles counted harmless duplicate resends (HMDL-80)
+
+- Found: 2026-11-21, by Johnny in review, after #41 had merged.
+- Resolved: 2026-11-21, by PR #51.
+- The problem: "Rejected messages" and "Signatures verified" summed every `node_reject` point, including `duplicate`, which is a QoS 1 resend of a reading already stored (`docs/data-schema.md`) and not a failure. The 72 h run had 2, so both tiles would have read red at the checkoff for nothing.
+- The fix: both tiles leave out `duplicate`, as the node state's `rejecting` already did. "Readings accepted and rejected" still shows it by reason. The dashboard tests now write duplicates and expect neither tile to count them.
+
+## The first dashboard test could query Grafana before it had loaded (HMDL-79)
+
+- Found: 2026-11-18, as a one-off CI failure on #40 ("exited 404, expected 200") that passed on a rerun; diagnosed 2026-11-21.
+- Resolved: 2026-11-21, by PR #50.
+- The problem: the infra test stack counted as ready once Grafana's `/api/health` answered, but Grafana kept loading its admin login, data source, and dashboard for a few seconds after. Reproduced locally: right after start, queries got 500 then 404 for about a second in one start, and 401 for over 12 s in another.
+- The fix: `start_test_stack` in `infra/tests/stack-helpers.sh` now waits until a query on the data source and the dashboard both answer 200, or fails after 60 s with the last status codes. The compose file and the running stack are unchanged.
+
+## The gap report missed single missed readings and quick reboots (HMDL-76)
+
+- Found: 2026-11-21, by Johnny in review of #44, against two real ones in the 72 h run (boot 127, seq 6825 and 16367).
+- Resolved: 2026-11-21, in PR #44 before it merged.
+- The problem: the report listed only stretches over 15 s between readings, and worked out `seq-jump` and `reboot` only inside those, so a single missed reading (a 10 s gap) or a quick reboot got no line and no cause.
+- The fix: every seq jump and boot change between neighbouring readings is listed whatever the time gap; short ones do not count against uptime, and a long gap holding one stays a single entry. Checked on 72 h of made-up data on 2026-11-22: every planted gap was found, in 0.6 s.
+
 ## Any broker login could take over the server's session (HMDL-62)
 
 - Found: 2026-11-14, in a review of the whole repo; confirmed on a test broker.
