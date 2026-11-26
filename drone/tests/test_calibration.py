@@ -148,16 +148,28 @@ def test_every_nth_frame_is_looked_at_and_near_duplicates_are_left_out(monkeypat
     assert len(looked_at) == 14
 
 
-def test_max_views_stops_the_calibration_reading():
+def test_max_views_are_picked_evenly_from_the_whole_clip(monkeypatch):
     read = []
+    fitted = []
+    real_fit = calibration._fit
 
     def counted(frames):
         for frame in frames:
             read.append(frame.index)
             yield frame
 
+    def recorded_fit(views, *rest):
+        fitted.extend(views)
+        return real_fit(views, *rest)
+
+    monkeypatch.setattr(calibration, "_fit", recorded_fit)
     model = calibrate(counted(to_frames(views())), PATTERN, SQUARE_MM, max_views=11)
-    assert (model.views, len(read)) == (11, 11)
+    every_view = [calibration.find_corners(image, PATTERN) for image in views()]
+    picked = [next(i for i, c in enumerate(every_view) if np.array_equal(c, f)) for f in fitted]
+    assert (model.views, len(read)) == (11, 14)
+    assert picked == sorted(set(picked))
+    assert (picked[0], picked[-1]) == (0, 13)
+    assert max(b - a for a, b in zip(picked, picked[1:], strict=False)) <= 2
 
 
 def test_too_few_views_says_how_many_were_found():
