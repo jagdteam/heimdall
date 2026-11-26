@@ -22,18 +22,17 @@ export interface DroneStateClient {
 
 /**
  * Build the drone state body exactly as docs/data-schema.md lays it out: fixed key order, no
- * spaces. Returns null when any of baro, h, tof, bat or time is missing or not a finite number,
- * since a half-empty message would fail the server's checks.
+ * spaces. Returns null when any of baro, h, tof, bat or time is missing or not finite, or when
+ * h, tof, bat or time is not a whole number: the server needs whole JSON integers for those
+ * (no ".0"), and a half-valid message would fail its checks.
  */
 export function buildBody(state: Partial<TelloState>, nowMs: number): string | null {
   const { baro, h, tof, bat, time } = state;
-  const numbers = [baro, h, tof, bat, time];
-  if (!numbers.every((n): n is number => typeof n === "number" && Number.isFinite(n))) return null;
-  // The Tello sends whole numbers for h, tof, bat and time; round in case a value is not whole.
-  const whole = (n: number | undefined): number => Math.round(n as number);
+  if (typeof baro !== "number" || !Number.isFinite(baro)) return null;
+  if (![h, tof, bat, time].every((n) => Number.isInteger(n))) return null;
   return (
     `{"v":1,"drone":"${DRONE_ID}","ts":${Math.trunc(nowMs)},"baro_m":${JSON.stringify(baro)}` +
-    `,"h_cm":${whole(h)},"tof_cm":${whole(tof)},"bat_pct":${whole(bat)},"motor_s":${whole(time)}}`
+    `,"h_cm":${h},"tof_cm":${tof},"bat_pct":${bat},"motor_s":${time}}`
   );
 }
 
@@ -65,6 +64,8 @@ export class DroneStatePublisher {
   skipped = 0;
   /** Packets that failed while building, signing or publishing. */
   failed = 0;
+  /** The last ts used; the server drops a ts that is not newer than this one as a replay. */
+  private lastTs = 0;
   private readonly opts: DroneStatePublisherOptions;
 
   constructor(opts: DroneStatePublisherOptions) {
@@ -75,11 +76,14 @@ export class DroneStatePublisher {
   handleState(state: Partial<TelloState>, mode: DroneMode): void {
     if (mode === "pretend" && !this.opts.publishPretend) return;
     try {
-      const body = buildBody(state, (this.opts.now ?? Date.now)());
+      // Strictly increasing, even for two packets in the same millisecond.
+      const ts = Math.max(Math.trunc((this.opts.now ?? Date.now)()), this.lastTs + 1);
+      const body = buildBody(state, ts);
       if (body === null) {
         this.skipped++;
         return;
       }
+      this.lastTs = ts;
       if (!this.opts.client.connected) {
         this.dropped++; // live data only: a late reading is worse than none
         return;

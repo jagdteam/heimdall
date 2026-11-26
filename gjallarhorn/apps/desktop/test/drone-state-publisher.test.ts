@@ -36,6 +36,16 @@ describe("buildBody", () => {
     expect(buildBody({ ...FULL, [key]: undefined }, 1)).toBeNull();
   });
 
+  it.each(["h", "tof", "bat", "time"] as const)("is null when %s is not a whole number", (key) => {
+    expect(buildBody({ ...FULL, [key]: 72.5 }, 1)).toBeNull();
+  });
+
+  it("writes baro_m as a plain number and the rest as whole integers", () => {
+    const body = buildBody({ ...FULL, baro: -23 }, 1)!;
+    expect(body).toContain('"baro_m":-23,');
+    expect(body).not.toContain(".0");
+  });
+
   it("is null when a field is not finite", () => {
     expect(buildBody({ ...FULL, baro: Number.NaN }, 1)).toBeNull();
     expect(buildBody({ ...FULL, h: Infinity }, 1)).toBeNull();
@@ -123,6 +133,27 @@ describe("DroneStatePublisher", () => {
     expect(p.failed).toBe(1);
     expect(log).toHaveBeenCalled();
     log.mockRestore();
+  });
+
+  it("gives two packets in the same millisecond increasing ts values", () => {
+    const { client, publish } = fakeClient();
+    const p = make(client); // the clock is fixed, so both packets see the same millisecond
+    p.handleState(FULL, "real");
+    p.handleState(FULL, "real");
+    p.handleState(FULL, "real");
+    const ts = publish.mock.calls.map(
+      (c) => JSON.parse(Buffer.from((c[1] as string).split(".")[1]!, "base64url").toString()).ts as number,
+    );
+    expect(ts).toEqual([1794212345702, 1794212345703, 1794212345704]);
+  });
+
+  it("does not use up a ts on a packet that is skipped", () => {
+    const { client, publish } = fakeClient();
+    const p = make(client);
+    p.handleState({ ...FULL, h: 1.5 }, "real");
+    p.handleState(FULL, "real");
+    const body = Buffer.from((publish.mock.calls[0]![1] as string).split(".")[1]!, "base64url").toString();
+    expect(body).toBe(SCHEMA_EXAMPLE);
   });
 
   it("ends the client on close", () => {
