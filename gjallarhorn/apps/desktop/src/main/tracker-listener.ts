@@ -14,6 +14,10 @@ export const TRACKER_PORT = 11113;
 export const MAX_AGE_MS = 500;
 /** A message stamped further ahead of the clock than this is refused. */
 export const MAX_FUTURE_MS = 100;
+/** No accepted message for this long counts as a tracker restart: the sequence check starts over. */
+export const RESTART_GAP_MS = 1000;
+/** Refusals are logged at most once per this many ms. */
+export const REFUSAL_LOG_MS = 5000;
 
 export type RefusalReason = "malformed" | "bad_mac" | "too_old" | "too_new" | "not_newer";
 
@@ -96,6 +100,8 @@ export interface TrackerListenerOptions {
   port?: number;
   /** Clock in epoch ms; default Date.now. */
   now?: () => number;
+  /** Where refusal log lines go; default console.warn. */
+  log?: (line: string) => void;
 }
 
 /** Listens for the live tracker's signed UDP messages, verifies them and passes the accepted ones on. */
@@ -105,6 +111,9 @@ export class TrackerListener implements TrackerSource {
   private key: Buffer | null = null;
   private sock: dgram.Socket | null = null;
   private lastSeq: number | null = null;
+  private lastAcceptedAt = 0;
+  private pendingRefusals: Partial<Record<RefusalReason, number>> = {};
+  private lastRefusalLogAt = -Infinity;
   private failure: string | null;
   private readonly handlers = new Set<(m: TrackerMessage) => void>();
   private readonly now: () => number;
@@ -150,13 +159,29 @@ export class TrackerListener implements TrackerSource {
   /** Verify one datagram and pass it on if accepted. Public so tests can feed bytes without a socket. */
   receive(data: Buffer, key: Buffer | null = this.key): void {
     if (key === null) return;
-    const r = verifyDatagram(data, key, this.now(), this.lastSeq);
+    const now = this.now();
+    // The Python tracker restarts seq at 0 every run: after a quiet gap the old seq no longer counts.
+    if (this.lastSeq !== null && now - this.lastAcceptedAt > RESTART_GAP_MS) this.lastSeq = null;
+    const r = verifyDatagram(data, key, now, this.lastSeq);
     if (!r.ok) {
       this.refusals[r.reason]++;
+      this.logRefusal(r.reason, now);
       return;
     }
     this.lastSeq = r.msg.seq;
+    this.lastAcceptedAt = now;
     for (const h of [...this.handlers]) h(r.msg);
+  }
+
+  /** Count a refusal and, at most once per REFUSAL_LOG_MS, log the counts per reason since the last line. */
+  private logRefusal(reason: RefusalReason, now: number): void {
+    this.pendingRefusals[reason] = (this.pendingRefusals[reason] ?? 0) + 1;
+    if (now - this.lastRefusalLogAt < REFUSAL_LOG_MS) return;
+    this.lastRefusalLogAt = now;
+    const parts = Object.entries(this.pendingRefusals);
+    const total = parts.reduce((n, [, c]) => n + c, 0);
+    this.pendingRefusals = {};
+    (this.opts.log ?? console.warn)(`Tracker refused ${total} message${total === 1 ? "" : "s"}: ${parts.map(([r, c]) => `${r} ${c}`).join(", ")}`);
   }
 
   onMessage(handler: (m: TrackerMessage) => void): () => void {

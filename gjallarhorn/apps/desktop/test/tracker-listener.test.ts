@@ -114,6 +114,41 @@ describe("TrackerListener", () => {
     expect(got.map((m) => m.seq)).toEqual([2]);
   });
 
+  it("accepts a restarted tracker (seq back to 0) after a 1 s gap, but not inside it", () => {
+    let now = 1000;
+    l = new TrackerListener({ keyText: TEST_KEY_TEXT, now: () => now, log: () => {} });
+    const got: number[] = [];
+    l.onMessage((m) => got.push(m.seq));
+    const body = (seq: number) => `{"v":1,"seq":${seq},"ts":${now},"sent":${now},"dx":1,"dy":2,"ok":true}`;
+    l.receive(Buffer.from(sign(body(5))));
+    now = 1900;
+    l.receive(Buffer.from(sign(body(0))));
+    expect(got).toEqual([5]);
+    expect(l.refusals.not_newer).toBe(1);
+    now = 2100;
+    l.receive(Buffer.from(sign(body(0))));
+    l.receive(Buffer.from(sign(body(1))));
+    l.receive(Buffer.from(sign(body(1))));
+    expect(got).toEqual([5, 0, 1]);
+  });
+
+  it("logs refusals at most once per 5 s, with a count per reason", () => {
+    let now = 1000;
+    const lines: string[] = [];
+    l = new TrackerListener({ keyText: TEST_KEY_TEXT, now: () => now, log: (t) => lines.push(t) });
+    l.receive(Buffer.from("junk"));
+    expect(lines).toEqual(["Tracker refused 1 message: malformed 1"]);
+    now = 2000;
+    l.receive(Buffer.from("junk"));
+    l.receive(Buffer.from("junk2"));
+    now = 5999;
+    l.receive(Buffer.from("junk3"));
+    expect(lines).toHaveLength(1);
+    now = 6000;
+    l.receive(Buffer.from("junk4"));
+    expect(lines).toEqual(["Tracker refused 1 message: malformed 1", "Tracker refused 4 messages: malformed 4"]);
+  });
+
   it("receives over a real UDP socket", async () => {
     const port = await freePort();
     l = new TrackerListener({ keyText: TEST_KEY_TEXT, port });
