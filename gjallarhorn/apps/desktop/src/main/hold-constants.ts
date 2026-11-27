@@ -16,3 +16,7 @@ export const PX_PER_YAW_DEG = -14.6;
 export const STALE_MS = 500;
 /** No fresh tracker message for this long turns Hold off, in ms. */
 export const OFF_AFTER_MS = 2000;
+/** One message moves the hold point by at most this many pixels: the drift that already gives a full nudge (MAX_NUDGE / KP_LR). */
+export const MAX_STEP_PX = MAX_NUDGE / KP_LR;
+/** One message moves ln(scale) by at most this: the drift that already gives a full nudge (MAX_NUDGE / KF_FB). */
+export const MAX_STEP_LN = MAX_NUDGE / KF_FB;

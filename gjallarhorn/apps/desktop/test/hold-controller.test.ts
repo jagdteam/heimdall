@@ -27,7 +27,7 @@ describe("HoldController", () => {
     const h = started();
     h.onMessage(msg({ dx: 500 }));
     expect(h.nudge(0).lr).toBe(20);
-    h.onMessage(msg({ dx: -1000 }));
+    for (let i = 0; i < 4; i++) h.onMessage(msg({ dx: -1000 }));
     expect(h.nudge(0).lr).toBe(-20);
   });
 
@@ -93,5 +93,17 @@ describe("HoldController", () => {
     expect(h.staleFor(1000)).toBe(450);
     expect(h.nudge(1050).lr).toBe(10);
     expect(h.nudge(1051)).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
+  });
+
+  it("one huge message moves the hold point by at most the cap (200 px, ln 0.1), either way", () => {
+    const h = started();
+    h.onMessage(msg({ dx: 1e6, ds: 1e6 }));
+    expect(h.driftX).toBe(200);
+    expect(h.driftZ).toBeCloseTo(0.1, 12);
+    h.onMessage(msg({ dx: -1e9, ds: 1e-9 }));
+    expect(h.driftX).toBe(0);
+    expect(h.driftZ).toBeCloseTo(0, 12);
+    h.onMessage(msg({ dx: -150, ds: 1 }));
+    expect(h.driftX).toBe(-150);
   });
 });

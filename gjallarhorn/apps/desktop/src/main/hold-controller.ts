@@ -1,4 +1,4 @@
-import { DEAD_LN, DEAD_PX, KF_FB, KP_LR, MAX_NUDGE, PX_PER_YAW_DEG, STALE_MS } from "./hold-constants";
+import { DEAD_LN, DEAD_PX, KF_FB, KP_LR, MAX_NUDGE, MAX_STEP_LN, MAX_STEP_PX, PX_PER_YAW_DEG, STALE_MS } from "./hold-constants";
 import type { TrackerMessage } from "./tracker-types";
 
 /** The four assist stick values Hold asks for. */
@@ -45,8 +45,8 @@ export class HoldController {
   /** A tracker message: a read frame adds its shift and scale and counts as fresh from its own frame time (msg.ts); an unread frame does neither. */
   onMessage(msg: TrackerMessage): void {
     if (!msg.ok) return;
-    this.x += msg.dx;
-    this.z += Math.log(msg.ds);
+    this.x += Math.max(-MAX_STEP_PX, Math.min(MAX_STEP_PX, msg.dx));
+    this.z += Math.max(-MAX_STEP_LN, Math.min(MAX_STEP_LN, Math.log(msg.ds)));
     this.freshAt = msg.ts;
   }
 
