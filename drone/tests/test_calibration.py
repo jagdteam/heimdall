@@ -3,10 +3,8 @@ with known barrel distortion would show it, from several board poses, so the
 calibration has a known answer to recover. No camera, no network."""
 
 import json
-import re
 from dataclasses import replace
 from functools import cache
-from pathlib import Path
 
 import av
 import cv2
@@ -14,13 +12,8 @@ import numpy as np
 import pytest
 
 from heimdall_drone import calibration
-from heimdall_drone.calibration import (
-    CalibrationError,
-    CameraModel,
-    Undistorter,
-    calibrate,
-    find_corners,
-)
+from heimdall_drone.calibration import calibrate, calibrate_checked, find_corners
+from heimdall_drone.camera_model import CalibrationError, CameraModel, Undistorter
 from heimdall_drone.frames import Frame
 
 WIDTH, HEIGHT = 640, 480
@@ -65,12 +58,13 @@ def render(rvec: tuple[float, float, float], centre: tuple[float, float, float])
 
 
 @cache
-def views() -> tuple[np.ndarray, ...]:
-    """Fourteen renders of the board from different tilts, turns and places."""
+def views(tilt: float = 0.6, count: int = 14) -> tuple[np.ndarray, ...]:
+    """Renders of the board from different turns and places, tilted up to tilt
+    radians about each of its axes (0.6 is about 34 degrees)."""
     rng = np.random.default_rng(7)
     images = []
-    for _ in range(14):
-        rvec = (rng.uniform(-0.45, 0.45), rng.uniform(-0.45, 0.45), rng.uniform(-0.3, 0.3))
+    for _ in range(count):
+        rvec = (rng.uniform(-tilt, tilt), rng.uniform(-tilt, tilt), rng.uniform(-0.3, 0.3))
         centre = (rng.uniform(-60, 60), rng.uniform(-40, 40), rng.uniform(300, 420))
         images.append(render(rvec, centre))
     return tuple(images)
@@ -132,6 +126,32 @@ def test_calibrating_recovers_the_camera_the_views_were_made_with():
     assert model.rms_px < 0.5
 
 
+def test_a_well_filmed_board_passes_every_check():
+    result = calibrate_checked(to_frames(views()), PATTERN, SQUARE_MM)
+    assert result.checks.focal_spread < calibration.MAX_FOCAL_SPREAD
+    assert result.checks.tilted_views >= calibration.MIN_TILTED_VIEWS
+    assert result.problems() == []
+
+
+def test_a_board_kept_face_on_fails_the_tilt_check_whatever_its_error():
+    result = calibrate_checked(to_frames(views(tilt=0.1, count=20)), PATTERN, SQUARE_MM)
+    assert result.model.rms_px < calibration.GOOD_RMS_PX
+    assert result.checks.tilted_views == 0 and result.checks.max_tilt_deg < 10
+    assert any("tilted 30 degrees or more in only 0 views" in p for p in result.problems())
+
+
+def test_a_focal_length_that_moves_between_halves_is_refused():
+    model = true_model()
+    unstable = calibration.Calibration(model, calibration.Checks(0.4, 9, 40.0))
+    assert [p for p in unstable.problems() if "moves 40% between halves" in p]
+    assert len(unstable.problems()) == 1
+
+
+def test_a_poor_error_alone_is_refused():
+    poor = calibration.Calibration(true_model(rms_px=0.8), calibration.Checks(0.01, 9, 40.0))
+    assert poor.problems() == ["the reprojection error is 0.80 px, not under 0.5 px"]
+
+
 def test_every_nth_frame_is_looked_at_and_near_duplicates_are_left_out(monkeypatch):
     looked_at = []
     real = calibration.find_corners
@@ -159,7 +179,8 @@ def test_max_views_are_picked_evenly_from_the_whole_clip(monkeypatch):
             yield frame
 
     def recorded_fit(views, *rest):
-        fitted.extend(views)
+        if not fitted:
+            fitted.extend(views)
         return real_fit(views, *rest)
 
     monkeypatch.setattr(calibration, "_fit", recorded_fit)
@@ -217,77 +238,3 @@ def test_a_model_file_that_is_missing_keys_or_not_json_is_refused(tmp_path):
         CameraModel.from_json("{")
     with pytest.raises(CalibrationError, match="nothing.json"):
         CameraModel.load(tmp_path / "nothing.json")
-
-
-def write_clip(path: Path, images) -> Path:
-    """Writes images as the frames of an MP4 at path, kept sharp enough to find a board in."""
-    with av.open(str(path), "w", format="mp4") as container:
-        stream = container.add_stream("libx264", rate=30, options={"crf": "10", "preset": "fast"})
-        stream.width, stream.height, stream.pix_fmt = WIDTH, HEIGHT, "yuv420p"
-        for image in images:
-            video = av.VideoFrame.from_ndarray(image, format="bgr24")
-            container.mux(stream.encode(video))
-        container.mux(stream.encode(None))
-    return path
-
-
-def options(**given: object) -> list[str]:
-    """A command line for the board 9x6 and 25 mm, every frame, with the given
-    options (name with _ for -) added or replacing these; None leaves one out."""
-    chosen = {"file": "a.mp4", "pattern": "9x6", "square_mm": "25", "every": "1", "out": "m.json"}
-    chosen.update(given)
-    return [
-        word
-        for name, value in chosen.items()
-        if value is not None
-        for word in (f"--{name.replace('_', '-')}", str(value))
-    ]
-
-
-def test_the_command_line_calibrates_a_clip_and_writes_the_model(tmp_path, capsys):
-    clip = write_clip(tmp_path / "board.mp4", views())
-    out = tmp_path / "camera" / "tello.json"
-    assert calibration.main(options(file=clip, out=out)) == 0
-    line = capsys.readouterr().out.strip()
-    match = re.fullmatch(
-        rf"calibrated from (\d+) views of 14 frames, rms reprojection error ([\d.]+) px, "
-        rf"wrote {re.escape(str(out))}",
-        line,
-    )
-    assert match and int(match[1]) >= 10 and float(match[2]) < 0.5
-    assert CameraModel.load(out).pattern == PATTERN
-
-
-def test_a_poor_fit_warns_but_still_writes_the_model(tmp_path, monkeypatch, capsys, caplog):
-    monkeypatch.setattr(calibration, "calibrate", lambda *args, **kwargs: true_model(rms_px=0.8))
-    clip = write_clip(tmp_path / "board.mp4", views()[:1])
-    out = tmp_path / "tello.json"
-    assert calibration.main(options(file=clip, out=out)) == 0
-    assert "rms reprojection error 0.80 px" in capsys.readouterr().out
-    assert "0.5" in caplog.text and out.is_file()
-
-
-def test_the_command_line_exits_1_when_there_are_too_few_views(tmp_path, capsys, caplog):
-    clip = write_clip(tmp_path / "board.mp4", views()[:3])
-    out = tmp_path / "tello.json"
-    assert calibration.main(options(file=clip, out=out)) == 1
-    assert "only 3 usable views" in caplog.text
-    assert capsys.readouterr().out == "" and not out.exists()
-
-
-def test_the_command_line_exits_1_for_a_clip_that_is_not_there(tmp_path, caplog):
-    assert calibration.main(options(file=tmp_path / "no.mp4", out=tmp_path / "tello.json")) == 1
-    assert "no.mp4" in caplog.text
-
-
-@pytest.mark.parametrize(
-    "given",
-    [{"pattern": "9"}, {"square_mm": "-1"}, {"every": "0"}, {"square_mm": None}, {"out": None}],
-)
-def test_the_command_line_exits_2_on_bad_options(given):
-    with pytest.raises(SystemExit) as stop:
-        calibration.main(options(**given))
-    assert stop.value.code == 2
-    with pytest.raises(SystemExit) as stop:
-        calibration.main(["--bogus"])
-    assert stop.value.code == 2

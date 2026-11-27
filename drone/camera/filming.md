@@ -31,7 +31,7 @@ Hold the board 0.3 to 0.6 m from the camera so it fills about a third to half of
 
 1. **Centre, flat (5 s):** board facing the camera, in the middle.
 2. **Corners (20 s):** slide it into each of the four corners of the picture and hold about 2 s in each, then along the top, bottom, left, and right edges. This matters most: the lens bends the picture most at the edges.
-3. **Tilts (15 s):** in the middle, tilt the board left, right, up, and down by about 30 to 40 degrees, holding each about 2 s.
+3. **Tilts (15 s):** in the middle, tilt the board left, right, up, and down by about 30 to 40 degrees, holding each about 2 s. Really tilt it: a board kept nearly face-on gives a tiny error with a wrong focal length, and the calibration refuses it.
 4. **Distance (10 s):** move it closer (about 0.3 m) and further (about 0.6 m), tilted a little, in a few places in the picture.
 
 Every view only counts if the **whole board** is in the picture, so near the edges keep all of it just inside the frame.
@@ -46,9 +46,10 @@ Every view only counts if the **whole board** is in the picture, so near the edg
 
    On Windows the start is `.venv\Scripts\python` instead of `.venv/bin/python`. It reads the whole clip and calibrates from up to 40 views spread across it.
 
-4. Check the result line:
-   - **Under 0.5 px** and **20 views or more**: done. Make the side-by-side picture (`README.md`, "Checking it by eye") and look at it; door frames and table edges should be straight on the right side.
-   - **0.5 px or more**, or fewer than 20 views: film again, slower, with more time in the corners.
+4. Check the result:
+   - **It wrote the file** (exit 0, every check passed) and used **20 views or more**: done. Make the side-by-side picture (`README.md`, "Checking it by eye") and look at it; door frames and table edges should be straight on the right side.
+   - **"the reprojection error is ... not under 0.5 px"**: film again, slower, with more time in the corners.
+   - **"the focal length moves ...%"** or **"tilted 30 degrees or more in only ... views"**: the board stayed too face-on. Film again with real 30 to 40 degree tilts, held still for a second or two each.
    - **"too few views"**: the board was not found. Check the square count, the light, and that the whole board was in view.
 5. Share the result line, the side-by-side picture, and the Drive link in `#heimdall`. Only `camera/tello.json` is committed, never the clip.
 
@@ -59,4 +60,5 @@ Every view only counts if the **whole board** is in the picture, so near the edg
 | "too few views" | wrong square count, glare, or the board cut off by the edge | count 10 by 7, move out of the glare, keep the whole board in view |
 | Error over 0.5 px | blur, or a bent board | move slower, tape the paper flatter |
 | Few views from a long clip | the board barely moved | cover the corners and tilts, not just the middle |
+| "the focal length moves" or "tilted ... in only" | the board stayed nearly face-on | tilt it 30 to 40 degrees each way and hold each tilt still |
 | The picture freezes in Gjallarhorn | the Tello overheated or the Wi-Fi dropped | stop, let it cool, reconnect, record a new clip |
