@@ -98,7 +98,20 @@ describe("TrackerListener", () => {
     l.receive(Buffer.from("junk"));
     l.receive(Buffer.from(sign(body(3)).replace('"dx":1', '"dx":9')));
     expect(got.map((m) => m.seq)).toEqual([1]);
-    expect(l.refusals).toEqual({ malformed: 1, bad_mac: 1, too_old: 1, not_newer: 1 });
+    expect(l.refusals).toEqual({ malformed: 1, bad_mac: 1, too_old: 1, too_new: 0, not_newer: 1 });
+  });
+
+  it("refuses a message stamped more than 100 ms in the future", () => {
+    const now = 1000;
+    l = new TrackerListener({ keyText: TEST_KEY_TEXT, now: () => now });
+    const got: TrackerMessage[] = [];
+    l.onMessage((m) => got.push(m));
+    const body = (seq: number, ts: number) => `{"v":1,"seq":${seq},"ts":${ts},"sent":${ts},"dx":1,"dy":2,"ok":true}`;
+    l.receive(Buffer.from(sign(body(1, 1101))));
+    expect(got).toEqual([]);
+    expect(l.refusals.too_new).toBe(1);
+    l.receive(Buffer.from(sign(body(2, 1100))));
+    expect(got.map((m) => m.seq)).toEqual([2]);
   });
 
   it("receives over a real UDP socket", async () => {

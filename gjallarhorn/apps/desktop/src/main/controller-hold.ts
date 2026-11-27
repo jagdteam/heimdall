@@ -24,7 +24,7 @@ export class ControllerHold extends ControllerActions {
     super(opts, onSnapshot);
     this.unsubTracker = this.opts.tracker?.onMessage((m) => {
       if (!this.holding) return;
-      this.holdMath.onMessage(m, Date.now());
+      this.holdMath.onMessage(m);
       this.pushNudge();
     });
   }

@@ -12,8 +12,10 @@ export const TRACKER_HOST = "127.0.0.1";
 export const TRACKER_PORT = 11113;
 /** A message older than this, counted from the frame's arrival, is refused. */
 export const MAX_AGE_MS = 500;
+/** A message stamped further ahead of the clock than this is refused. */
+export const MAX_FUTURE_MS = 100;
 
-export type RefusalReason = "malformed" | "bad_mac" | "too_old" | "not_newer";
+export type RefusalReason = "malformed" | "bad_mac" | "too_old" | "too_new" | "not_newer";
 
 export type KeyResult = { ok: true; key: Buffer } | { ok: false; reason: string };
 
@@ -65,7 +67,7 @@ function parseBody(body: Buffer): TrackerMessage | null {
 
 /**
  * Check one datagram (body, a dot, 43 characters of signature) like verify_datagram in the Python reference.
- * Refusal order: malformed, bad_mac, too_old, not_newer.
+ * Refusal order: malformed, bad_mac, too_old, too_new, not_newer.
  */
 export function verifyDatagram(
   datagram: Buffer,
@@ -82,6 +84,7 @@ export function verifyDatagram(
   const msg = parseBody(body);
   if (msg === null) return { ok: false, reason: "malformed" };
   if (nowMs - msg.ts > MAX_AGE_MS) return { ok: false, reason: "too_old" };
+  if (msg.ts - nowMs > MAX_FUTURE_MS) return { ok: false, reason: "too_new" };
   if (lastSeq !== null && msg.seq <= lastSeq) return { ok: false, reason: "not_newer" };
   return { ok: true, msg };
 }
@@ -98,7 +101,7 @@ export interface TrackerListenerOptions {
 /** Listens for the live tracker's signed UDP messages, verifies them and passes the accepted ones on. */
 export class TrackerListener implements TrackerSource {
   /** How many datagrams were refused, by reason. */
-  readonly refusals: Record<RefusalReason, number> = { malformed: 0, bad_mac: 0, too_old: 0, not_newer: 0 };
+  readonly refusals: Record<RefusalReason, number> = { malformed: 0, bad_mac: 0, too_old: 0, too_new: 0, not_newer: 0 };
   private key: Buffer | null = null;
   private sock: dgram.Socket | null = null;
   private lastSeq: number | null = null;

@@ -42,12 +42,12 @@ export class HoldController {
     void nowMs;
   }
 
-  /** A tracker message: a read frame adds its shift and scale and counts as fresh; an unread frame does neither. */
-  onMessage(msg: TrackerMessage, nowMs: number): void {
+  /** A tracker message: a read frame adds its shift and scale and counts as fresh from its own frame time (msg.ts); an unread frame does neither. */
+  onMessage(msg: TrackerMessage): void {
     if (!msg.ok) return;
     this.x += msg.dx;
     this.z += Math.log(msg.ds);
-    this.freshAt = nowMs;
+    this.freshAt = msg.ts;
   }
 
   /** The drone's current heading in degrees. */
