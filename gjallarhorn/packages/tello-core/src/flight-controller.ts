@@ -48,6 +48,11 @@ export class FlightController {
   private takeoffReplyPending = false;
   private replyTimer: ReturnType<typeof setTimeout> | undefined;
   private replyEpoch = 0;
+  /** Counts land runs and everything that ends one (emergency, motor stop, close), so a resend loop knows it was stopped. */
+  private landRun = 0;
+  /** True while a land sent after the early hand-over is waiting, so a ground-level tof can finish it. */
+  private earlyLandActive = false;
+  private landedByState = false;
 
   /** Keep the session's shared parts; this class owns only the land and emergency bookkeeping. */
   constructor(private readonly d: FlightDeps) {}
@@ -82,6 +87,7 @@ export class FlightController {
     this.deferredLand?.resolve({ ok: false, reason: "cancelled" });
     this.deferredLand = null;
     this.landSentAt = null;
+    this.landRun++;
     this.clearReplyWait();
   }
 
@@ -134,14 +140,17 @@ export class FlightController {
     }
   }
 
-  /** Land now, or when called during takeoff, wait until the takeoff is over because the Tello ignores land then. */
+  /**
+   * Land now, or when called during takeoff, wait until the takeoff is over because the Tello ignores land then.
+   * Once the phase is flying it goes out at once, also while the Tello's own takeoff reply is still expected:
+   * that wait is dropped, so the reply swallow cannot eat land's reply, and a silent Tello gets land resent.
+   */
   async land(): Promise<CommandResult> {
     if (this.base !== "sdk" && this.base !== "takingoff" && this.base !== "flying") {
       return this.invalidPhase();
     }
-    if (this.base === "takingoff" || (this.takeoffReplyPending && this.base === "flying")) {
-      // the Tello ignores land while its takeoff runs (also after we released it by state, until its
-      // own reply comes): hold the sticks and wait
+    if (this.base === "takingoff") {
+      // the Tello ignores land while its takeoff runs: hold the sticks and wait
       if (this.deferredLand) return this.deferredLand.promise;
       this.d.rcLoop.hold(true);
       let resolve!: (r: CommandResult) => void;
@@ -151,7 +160,13 @@ export class FlightController {
       this.deferredLand = { promise, resolve };
       return promise;
     }
-    return this.runLand(this.d.epoch());
+    const early = this.takeoffReplyPending;
+    if (early) this.clearReplyWait();
+    const deferred = this.deferredLand; // a land pressed during takeoff and still waiting: send it now
+    this.deferredLand = null;
+    const r = await this.runLand(this.d.epoch(), early);
+    deferred?.resolve(r);
+    return r;
   }
 
   /** Pilot-initiated retry of a land that got no reply. Sends one new land. */
@@ -164,11 +179,12 @@ export class FlightController {
   }
 
   /** Send land with the sticks held neutral, then pick the phase from the reply and the last known height. */
-  private async runLand(epoch: number): Promise<CommandResult> {
+  private async runLand(epoch: number, early = false): Promise<CommandResult> {
     this.d.phases.set("landing");
     this.d.rcLoop.hold(true);
     this.landSentAt = Date.now();
-    const r = await this.d.enqueue(land());
+    const run = ++this.landRun;
+    const r = early ? await this.sendLandEarly(epoch, run) : await this.d.enqueue(land());
     if (epoch !== this.d.epoch()) return r;
     if (!r.ok && r.reason === "cancelled") {
       // an emergency pre-empted it, or a retry replaced it; the new owner handles the phase
@@ -190,6 +206,63 @@ export class FlightController {
     return r;
   }
 
+  /**
+   * Send land right after the early hand-over. The Tello may still be in its takeoff routine and ignore land
+   * without any reply (2026-11-05 flight), so while no ok comes: resend every landResendMs unless the tof has
+   * fallen landResendDescentCm since the send, until an ok, a landing confirmed by state, an emergency or
+   * takeoffReplyWaitMs after the takeoff send. An "error" counts like silence. Returns the last result.
+   */
+  private async sendLandEarly(epoch: number, run: number): Promise<CommandResult> {
+    const cancelled: CommandResult = { ok: false, reason: "cancelled" };
+    const startTof = this.freshTof();
+    const deadline = this.takeoffStartedAt + TELLO_DEFAULTS.takeoffReplyWaitMs;
+    let last: CommandResult = { ok: false, reason: "timeout" };
+    this.earlyLandActive = true;
+    this.landedByState = false;
+    try {
+      let p = this.d.enqueue(land());
+      for (;;) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const tick = new Promise<"tick">((res) => {
+          timer = setTimeout(() => res("tick"), TELLO_DEFAULTS.landResendMs);
+        });
+        try {
+          const first = await Promise.race([p, tick]);
+          if (first !== "tick") {
+            if (first.ok || first.reason === "cancelled") return first;
+            last = first;
+            await tick;
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+        if (epoch !== this.d.epoch() || run !== this.landRun) return cancelled;
+        if (this.landedByState) return { ok: true, reply: "confirmed by state" };
+        if (Date.now() >= deadline) {
+          this.d.queue.cancelInFlight();
+          return last;
+        }
+        const tof = this.freshTof();
+        const descending = !Number.isNaN(startTof) && !Number.isNaN(tof) && startTof - tof >= TELLO_DEFAULTS.landResendDescentCm;
+        if (!descending) {
+          this.d.queue.cancelInFlight();
+          p = this.d.enqueue(land());
+        }
+      }
+    } finally {
+      this.earlyLandActive = false;
+    }
+  }
+
+  /** Called on each state packet: a land sent after the early hand-over is done once the tof is at ground level, reply or not. */
+  checkLandedByState(): void {
+    if (!this.earlyLandActive || this.base !== "landing") return;
+    const tof = this.freshTof();
+    if (Number.isNaN(tof) || tof > TELLO_DEFAULTS.landedTofCm) return;
+    this.landedByState = true;
+    if (this.d.queue.inFlight?.text === "land") this.d.queue.resolveInFlight({ ok: true, reply: "confirmed by state" });
+  }
+
   /** Stop the motors at once. Jumps the queue; a deferred land is cancelled and rc stops right away. */
   async emergency(): Promise<CommandResult> {
     if (this.base === "idle" || this.base === "connecting") return this.invalidPhase();
@@ -198,6 +271,7 @@ export class FlightController {
     const deferred = this.deferredLand;
     this.deferredLand = null;
     this.landSentAt = null;
+    this.landRun++;
     deferred?.resolve({ ok: false, reason: "cancelled" });
     this.d.rcLoop.stop();
     this.clearReplyWait();
@@ -356,6 +430,7 @@ export class FlightController {
     const reason = this.emergencyPending ? "emergency" : landing ? "landed" : "crash";
     this.d.rcLoop.stop();
     this.landSentAt = null;
+    this.landRun++;
     const deferred = this.deferredLand;
     this.deferredLand = null;
     deferred?.resolve({ ok: false, reason: "cancelled" });

@@ -45,4 +45,10 @@ export const TELLO_DEFAULTS = {
   takeoffEarlySpanCm: 6,
   /** After a takeoff was released by state, how long to wait for the Tello's own reply, in ms from the send (that flight: ok at 8.77 s). */
   takeoffReplyWaitMs: 12000,
+  /** A land sent right after the early hand-over: resend it every this many ms while the Tello stays silent (it ignores land during its takeoff routine, 2026-11-05 flight). */
+  landResendMs: 1000,
+  /** A land sent after the early hand-over is not resent while the tof has fallen at least this many cm since the send (the drone is coming down). */
+  landResendDescentCm: 10,
+  /** A land sent after the early hand-over counts as done by state when the fresh tof is at most this many cm (the ground reads about 10 cm). */
+  landedTofCm: 15,
 } as const;

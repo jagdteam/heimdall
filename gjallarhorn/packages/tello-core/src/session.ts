@@ -79,6 +79,7 @@ export class TelloSession {
     this.events.emit("state", st);
     this.linkMonitor.heartbeat();
     this.flight.checkStuckTakeoff();
+    this.flight.checkLandedByState();
     this.flight.checkMotorStop();
   }
 

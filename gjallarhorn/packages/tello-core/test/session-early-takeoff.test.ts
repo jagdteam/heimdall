@@ -106,32 +106,111 @@ describe("early takeoff release by settled height", () => {
     await expect(tk).resolves.toEqual({ ok: true, reply: "confirmed by state" });
   });
 
-  it("a land pressed at 6 s waits for the late ok, then goes out", async () => {
+  /** Fly to the early hand-over, then keep state coming until 5900 ms; the clock ends at 6000. */
+  async function handedOver(): Promise<void> {
     await startTakeoff();
     const at = (await replay(0, 8000))!;
     await keep(at + 100, 5900);
-    const ln = s.land();
-    await keep(6000, 8700);
-    expect(cmdTexts()).toEqual(["command", "takeoff"]);
-    t.emit(CMD, "ok"); // the takeoff's own late ok
+  }
+
+  /** State at 10 Hz for ms with a fixed tof (h in 10 cm steps). */
+  async function hold(ms: number, tof: number): Promise<void> {
+    for (let i = 0; i < ms / 100; i++) {
+      stTof(tof);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+  }
+
+  const lands = () => cmdTexts().filter((x) => x === "land").length;
+
+  it("a land pressed right after the hand-over is sent at once", async () => {
+    await handedOver();
+    void s.land();
     await vi.advanceTimersByTimeAsync(0);
     expect(cmdTexts().at(-1)).toBe("land");
     expect(s.basePhase).toBe("landing");
+    expect(s.landPending).toBe(false);
+  });
+
+  it("a silent Tello: land is resent after 1 s, then an ok lands", async () => {
+    await handedOver();
+    const ln = s.land();
+    await hold(900, 74);
+    expect(lands()).toBe(1);
+    await hold(200, 74);
+    expect(lands()).toBe(2);
     t.emit(CMD, "ok");
     await expect(ln).resolves.toMatchObject({ ok: true });
     expect(s.basePhase).toBe("sdk");
   });
 
-  it("a land pressed at 6 s goes out at 12 s when no ok ever comes", async () => {
-    await startTakeoff();
-    const at = (await replay(0, 8000))!;
-    await keep(at + 100, 5900);
+  it("an error reply to land is resent after 1 s, then an ok lands", async () => {
+    await handedOver();
+    const ln = s.land();
+    await vi.advanceTimersByTimeAsync(200);
+    t.emit(CMD, "error");
+    await hold(900, 74);
+    expect(lands()).toBe(2);
+    t.emit(CMD, "ok");
+    await expect(ln).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("a silent Tello whose tof falls to the ground lands with no reply", async () => {
+    await handedOver();
+    const ln = s.land();
+    await hold(500, 74);
+    await hold(300, 40);
+    expect(s.basePhase).toBe("landing");
+    await hold(200, 12);
+    await expect(ln).resolves.toEqual({ ok: true, reply: "confirmed by state" });
+    expect(s.basePhase).toBe("sdk");
+    expect(lands()).toBe(1);
+  });
+
+  it("a descending drone is not sent a second land", async () => {
+    await handedOver();
     void s.land();
-    await keep(6000, 11800);
-    // (the keepalive battery query may go out meanwhile; the land must not)
-    expect(cmdTexts()).not.toContain("land");
-    await keep(11900, 12200);
-    expect(cmdTexts().at(-1)).toBe("land");
+    await hold(500, 74);
+    await hold(1500, 55);
+    expect(lands()).toBe(1);
+  });
+
+  it("the late takeoff ok then land ok lands", async () => {
+    await handedOver();
+    const ln = s.land();
+    await hold(300, 74);
+    t.emit(CMD, "ok"); // the late takeoff ok: the wait is cleared, so it is not swallowed
+    await expect(ln).resolves.toMatchObject({ ok: true });
+    expect(s.basePhase).toBe("sdk");
+    t.emit(CMD, "ok"); // nothing in flight: dropped
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("emergency during the resend loop stops it and sends nothing more", async () => {
+    await handedOver();
+    const ln = s.land();
+    await hold(1100, 74);
+    expect(lands()).toBe(2);
+    const em = s.emergency();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cmdTexts().at(-1)).toBe("emergency");
+    t.emit(CMD, "ok");
+    await expect(em).resolves.toMatchObject({ ok: true });
+    await expect(ln).resolves.toMatchObject({ ok: false, reason: "cancelled" });
+    await hold(3000, 74);
+    expect(lands()).toBe(2);
+    expect(s.basePhase).toBe("sdk");
+  });
+
+  it("a land that never gets a reply gives the sticks back at takeoffReplyWaitMs after the send", async () => {
+    await handedOver();
+    const ln = s.land();
+    await hold(TELLO_DEFAULTS.takeoffReplyWaitMs, 74);
+    const r = await ln;
+    expect(r.ok).toBe(false);
+    expect(s.basePhase).toBe("flying");
   });
 
   it("the late ok does not complete a command sent after the release", async () => {
@@ -161,7 +240,8 @@ describe("early takeoff release by settled height", () => {
     t.emit(CMD, "ok");
     await expect(em).resolves.toMatchObject({ ok: true });
     expect(s.basePhase).toBe("sdk");
-    expect(cmdTexts()).not.toContain("land");
+    // the land went out at once (Land is immediate once flying); the emergency cancelled it
+    expect(cmdTexts().filter((x) => x === "land")).toHaveLength(1);
   });
 });
 
