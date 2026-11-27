@@ -1,6 +1,6 @@
 import { ControllerActions } from "./controller-act";
 import type { ActionResult, ControllerOptions, HoldInfo, HoldSource, HoldWhy, Snapshot } from "./controller-types";
-import { CANCEL_STICK, OFF_AFTER_MS, STALE_MS } from "./hold-constants";
+import { OFF_AFTER_MS, STALE_MS } from "./hold-constants";
 import { HoldController } from "./hold-controller";
 
 /** How often Hold checks that the camera messages are still coming, in ms. */
@@ -73,10 +73,10 @@ export class ControllerHold extends ControllerActions {
     this.addLog(`Hold off (${why})`);
   }
 
-  /** Cancel Hold when a pilot stick passes the cancel limit. Call before forwarding the sticks. */
+  /** Cancel Hold when the pilot touches any stick (any axis not 0). Call before forwarding the sticks. */
   protected cancelHoldOnSticks(s: { lr: number; fb: number; ud: number; yaw: number }): void {
     if (!this.holding) return;
-    if ([s.lr, s.fb, s.ud, s.yaw].some((v) => Math.abs(v) > CANCEL_STICK)) this.holdOff("stick");
+    if ([s.lr, s.fb, s.ud, s.yaw].some((v) => v !== 0)) this.holdOff("stick");
   }
 
   /** A state packet arrived: note the heading and send a fresh nudge. */

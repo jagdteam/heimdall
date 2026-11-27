@@ -184,6 +184,22 @@ describe("RcLoop assist", () => {
     expect(texts().at(-1)).toBe("rc 0 0 0 7");
   });
 
+  it("a pilot stick of 1 on any axis beats assist", async () => {
+    loop.start();
+    loop.setAssist(A);
+    const cases = [
+      [{ lr: 1, fb: 0, ud: 0, yaw: 0 }, "rc 1 0 0 0"],
+      [{ lr: 0, fb: -1, ud: 0, yaw: 0 }, "rc 0 -1 0 0"],
+      [{ lr: 0, fb: 0, ud: 1, yaw: 0 }, "rc 0 0 1 0"],
+      [{ lr: 0, fb: 0, ud: 0, yaw: -1 }, "rc 0 0 0 -1"],
+    ] as const;
+    for (const [sticks, want] of cases) {
+      loop.setSticks(sticks);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(texts().at(-1)).toBe(want);
+    }
+  });
+
   it("neutral or stale pilot sticks let assist through", async () => {
     loop.start();
     loop.setSticks({ lr: 0, fb: 0, ud: 0, yaw: 0 });

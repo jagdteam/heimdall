@@ -163,17 +163,26 @@ describe("Hold rule 2: nudges never exceed 20", () => {
   });
 });
 
-describe("Hold rule 3: a stick past 5 cancels at once", () => {
-  it("a stick of 5 does not cancel, 6 does, and the event says stick", async () => {
+describe("Hold rule 3: any stick touch cancels at once", () => {
+  it("a stick of 1 on any axis cancels, and the event says stick", async () => {
     await fly();
     ctl.hold("button");
     tracker.send({ dx: 100 });
-    ctl.setSticks({ lr: 5, fb: 0, ud: 0, yaw: 0 });
+    ctl.setSticks({ lr: 0, fb: 0, ud: 0, yaw: 0 });
     expect(holdState()).toBe("holding");
-    ctl.setSticks({ lr: 0, fb: -6, ud: 0, yaw: 0 });
+    ctl.setSticks({ lr: 0, fb: -1, ud: 0, yaw: 0 });
     expect(holdState()).toBe("off");
     expect(holdEvents()).toEqual([[true, "button"], [false, "stick"]]);
-    await vi.waitFor(() => expect(rcSent).toContain("rc 0 -6 0 0"), { timeout: 1000 });
+    await vi.waitFor(() => expect(rcSent).toContain("rc 0 -1 0 0"), { timeout: 1000 });
+  });
+
+  it("each axis cancels at 1", async () => {
+    await fly();
+    for (const s of [{ lr: 1 }, { ud: -1 }, { yaw: 1 }]) {
+      ctl.hold("button");
+      ctl.setSticks({ lr: 0, fb: 0, ud: 0, yaw: 0, ...s });
+      expect(holdState()).toBe("off");
+    }
   });
 });
 
@@ -224,7 +233,7 @@ describe("Hold rule 5: emergency, land, link lost and leaving flying turn Hold o
 });
 
 describe("Hold rule 6: the pilot wins inside the rc loop", () => {
-  it("small stick input (5 or less) beats the nudge without cancelling", async () => {
+  it("a small stick input cancels Hold and is sent alone, never mixed with the nudge", async () => {
     await fly();
     ctl.hold("button");
     tracker.send({ dx: 100 });
@@ -232,7 +241,7 @@ describe("Hold rule 6: the pilot wins inside the rc loop", () => {
     rcSent.length = 0;
     ctl.setSticks({ lr: 0, fb: 0, ud: 0, yaw: 4 });
     await vi.waitFor(() => expect(rcSent).toContain("rc 0 0 0 4"), { timeout: 1000 });
-    expect(holdState()).toBe("holding");
+    expect(holdState()).toBe("off");
     expect(rcSent.at(-1)).toBe("rc 0 0 0 4");
   });
 });

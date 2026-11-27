@@ -12,8 +12,6 @@ export const DEAD_LN = Math.log(1.02);
 export const MAX_NUDGE = 20;
 /** The picture slides this many pixels per degree of yaw increase (a right turn slides the scene left). */
 export const PX_PER_YAW_DEG = -14.6;
-/** A pilot stick past this (of 100) cancels Hold. */
-export const CANCEL_STICK = 5;
 /** A tracker message older than this counts as no camera, in ms. */
 export const STALE_MS = 500;
 /** No fresh tracker message for this long turns Hold off, in ms. */
