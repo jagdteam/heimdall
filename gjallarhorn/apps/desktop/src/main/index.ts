@@ -125,6 +125,7 @@ handle("gj:probe", () => controller.probe());
 handle("gj:video", (_e, on) => (on === true ? controller.startVideo() : controller.stopVideo()));
 handle("gj:mark", () => controller.mark());
 handle("gj:hold", (_e, source) => controller.hold(source));
+handle("gj:hold-off", (_e, why) => controller.releaseHold(why));
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:reset", () => controller.reset());
 handle("gj:confirmOnGround", () => controller.confirmOnGround());

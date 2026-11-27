@@ -50,9 +50,11 @@ function useKeyListeners(
     };
     /** Key release goes to the shared key handler. */
     const ku = (e: KeyboardEvent) => onKeyUp(e, deps);
-    /** Window lost focus or went hidden: every hold ends. */
-    const bl = () => {
+    /** Window lost focus or went hidden: every hold ends and Hold mode goes off. */
+    const bl = (why: "blur" | "hidden") => {
       onBlur(deps);
+      // the rc loop passes assist nudges through once the sticks go neutral, so Hold must go off too
+      void window.gjallarhorn.holdOff(why);
       takeoffBtn.end();
       hopBtn.end();
       resetBtn.end();
@@ -60,16 +62,17 @@ function useKeyListeners(
     };
     /** A hidden window ends every hold, like losing focus. */
     const vis = () => {
-      if (document.hidden) bl();
+      if (document.hidden) bl("hidden");
     };
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
-    window.addEventListener("blur", bl);
+    const onWindowBlur = () => bl("blur");
+    window.addEventListener("blur", onWindowBlur);
     document.addEventListener("visibilitychange", vis);
     return () => {
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
-      window.removeEventListener("blur", bl);
+      window.removeEventListener("blur", onWindowBlur);
       document.removeEventListener("visibilitychange", vis);
     };
   }, [deps, hold, takeoffBtn, hopBtn, resetBtn, groundBtn, markNow, holdNow]);

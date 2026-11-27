@@ -15,6 +15,7 @@ export interface GjallarhornApi {
   video(on: boolean): Promise<ActionResult>;
   mark(): Promise<MarkResult>;
   hold(source: HoldSource): Promise<ActionResult>;
+  holdOff(why: "blur" | "hidden"): Promise<ActionResult>;
   disconnect(): Promise<ActionResult>;
   reset(): Promise<ActionResult>;
   confirmOnGround(): Promise<ActionResult>;

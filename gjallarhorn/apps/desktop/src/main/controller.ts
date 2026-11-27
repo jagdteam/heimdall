@@ -61,6 +61,13 @@ export class FlightController extends ControllerVideo {
     return this.toggleHold(source satisfies HoldSource);
   }
 
+  /** Turn Hold off because the window lost focus ("blur") or went hidden ("hidden"). Never turns Hold on; does nothing when it is off. */
+  releaseHold(why: unknown): ActionResult {
+    if (why !== "blur" && why !== "hidden") return { ok: false, message: "Unknown reason" };
+    this.holdOff(why);
+    return { ok: true };
+  }
+
   /** Connect to the drone; a second call while one is running shares the same attempt. */
   connect(): Promise<CommandResult> {
     if (this.connecting) return this.connecting;

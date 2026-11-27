@@ -186,6 +186,37 @@ describe("Hold rule 3: any stick touch cancels at once", () => {
   });
 });
 
+describe("Hold off on blur or hidden (off only, never on)", () => {
+  it("turns Hold off when on, with the reason in the log, and stays off when called again", async () => {
+    await fly();
+    ctl.hold("button");
+    expect(ctl.releaseHold("blur")).toEqual({ ok: true });
+    expect(holdState()).toBe("off");
+    expect(ctl.releaseHold("hidden")).toEqual({ ok: true });
+    expect(holdState()).toBe("off");
+    expect(holdEvents()).toEqual([[true, "button"], [false, "blur"]]);
+  });
+
+  it("does not turn Hold on when it is off, even after a camera timeout turned it off", async () => {
+    await fly();
+    expect(ctl.releaseHold("hidden")).toEqual({ ok: true });
+    expect(holdState()).toBe("off");
+    ctl.hold("button");
+    tracker.send({ dx: 100 });
+    await vi.waitFor(() => expect(holdState()).toBe("off"), { timeout: 4500 });
+    expect(ctl.releaseHold("blur")).toEqual({ ok: true });
+    expect(holdState()).toBe("off");
+    expect(holdEvents()).toEqual([[true, "button"], [false, "camera"]]);
+  });
+
+  it("refuses an unknown reason and leaves Hold alone", async () => {
+    await fly();
+    ctl.hold("button");
+    expect(ctl.releaseHold("mouse").ok).toBe(false);
+    expect(holdState()).toBe("no-camera");
+  });
+});
+
 describe("Hold log lines", () => {
   it("log a nudge with the drift behind it, and only when the nudge changes", async () => {
     await fly();
