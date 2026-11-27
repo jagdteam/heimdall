@@ -221,6 +221,7 @@ export class FlightController {
     this.landedByState = false;
     try {
       let p = this.d.enqueue(land());
+      let pending = true;
       for (;;) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const tick = new Promise<"tick">((res) => {
@@ -228,6 +229,7 @@ export class FlightController {
         });
         try {
           const first = await Promise.race([p, tick]);
+          pending = first === "tick";
           if (first !== "tick") {
             if (first.ok || first.reason === "cancelled") return first;
             last = first;
@@ -239,8 +241,8 @@ export class FlightController {
         if (epoch !== this.d.epoch() || run !== this.landRun) return cancelled;
         if (this.landedByState) return { ok: true, reply: "confirmed by state" };
         if (Date.now() >= deadline) {
-          this.d.queue.cancelInFlight();
-          return last;
+          // stop resending, but never cancel a land the Tello may be running: wait for its own reply or timeout
+          return pending ? await p : last;
         }
         const tof = this.freshTof();
         const descending = !Number.isNaN(startTof) && !Number.isNaN(tof) && startTof - tof >= TELLO_DEFAULTS.landResendDescentCm;

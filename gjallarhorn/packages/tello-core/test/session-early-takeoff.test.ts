@@ -204,10 +204,17 @@ describe("early takeoff release by settled height", () => {
     expect(s.basePhase).toBe("sdk");
   });
 
-  it("a land that never gets a reply gives the sticks back at takeoffReplyWaitMs after the send", async () => {
+  it("a land that never gets a reply stops resending at takeoffReplyWaitMs, then waits out its own timeout", async () => {
     await handedOver();
     const ln = s.land();
     await hold(TELLO_DEFAULTS.takeoffReplyWaitMs, 74);
+    const sent = cmdTexts().filter((c) => c === "land").length;
+    let done = false;
+    void ln.then(() => (done = true));
+    await hold(1000, 74);
+    expect(done).toBe(false); // the last land is not cancelled at the deadline
+    expect(cmdTexts().filter((c) => c === "land").length).toBe(sent); // and no more resends
+    await hold(TELLO_DEFAULTS.takeoffLandTimeoutMs, 74);
     const r = await ln;
     expect(r.ok).toBe(false);
     expect(s.basePhase).toBe("flying");
