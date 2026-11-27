@@ -83,7 +83,7 @@ export interface HoldInfo {
 /** What turned Hold on: the on-screen button, the pad's X, or the H key. */
 export type HoldSource = "button" | "pad" | "key";
 
-/** Why Hold went off: the pilot's switch (the source), a stick past 5, no camera for 2 s, emergency, land, link lost, or leaving the flying phase. */
+/** Why Hold went off: the pilot's switch (the source), any stick touch, the window blurring or hiding, no camera for 2 s, emergency, land, link lost, or leaving the flying phase. */
 export type HoldWhy = HoldSource | "blur" | "hidden" | "stick" | "camera" | "emergency" | "land" | "link" | "phase";
 
 /** What the controller needs from the app that creates it. */
