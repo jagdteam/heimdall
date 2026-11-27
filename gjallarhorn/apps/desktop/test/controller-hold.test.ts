@@ -186,6 +186,17 @@ describe("Hold rule 3: any stick touch cancels at once", () => {
   });
 });
 
+describe("Hold log lines", () => {
+  it("log a nudge with the drift behind it, and only when the nudge changes", async () => {
+    await fly();
+    ctl.hold("button");
+    tracker.send({ dx: 100, ds: 1.05 });
+    tracker.send({ dx: 0 });
+    const lines = () => ctl.snapshot().log.map((e) => e.text).filter((t) => t.startsWith("Hold nudge"));
+    expect(lines()).toEqual(["Hold nudge lr 10 fb -10 (driftX 100.0 px, driftZ 0.049)"]);
+  });
+});
+
 describe("Hold rule 4: no fresh message for 2 s turns Hold off", () => {
   it("goes off with why camera, and shows no-camera on the way", async () => {
     await fly();

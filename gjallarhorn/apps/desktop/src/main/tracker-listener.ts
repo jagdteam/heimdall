@@ -170,7 +170,13 @@ export class TrackerListener implements TrackerSource {
     }
     this.lastSeq = r.msg.seq;
     this.lastAcceptedAt = now;
-    for (const h of [...this.handlers]) h(r.msg);
+    for (const h of [...this.handlers]) {
+      try {
+        h(r.msg);
+      } catch (err) {
+        (this.opts.log ?? console.warn)(`Tracker handler failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   /** Count a refusal and, at most once per REFUSAL_LOG_MS, log the counts per reason since the last line. */

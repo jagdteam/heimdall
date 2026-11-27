@@ -149,6 +149,24 @@ describe("TrackerListener", () => {
     expect(lines).toEqual(["Tracker refused 1 message: malformed 1", "Tracker refused 4 messages: malformed 4"]);
   });
 
+  it("a handler that throws does not escape receive, and the others still run", () => {
+    let now = 1000;
+    const lines: string[] = [];
+    l = new TrackerListener({ keyText: TEST_KEY_TEXT, now: () => now, log: (t) => lines.push(t) });
+    const got: number[] = [];
+    l.onMessage(() => {
+      throw new Error("boom");
+    });
+    l.onMessage((m) => got.push(m.seq));
+    const body = (seq: number) => `{"v":1,"seq":${seq},"ts":${now},"sent":${now},"dx":1,"dy":2,"ok":true}`;
+    expect(() => l!.receive(Buffer.from(sign(body(1))))).not.toThrow();
+    expect(got).toEqual([1]);
+    expect(lines).toEqual(["Tracker handler failed: boom"]);
+    now = 1100;
+    l.receive(Buffer.from(sign(body(2))));
+    expect(got).toEqual([1, 2]);
+  });
+
   it("receives over a real UDP socket", async () => {
     const port = await freePort();
     l = new TrackerListener({ keyText: TEST_KEY_TEXT, port });

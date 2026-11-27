@@ -17,6 +17,7 @@ export class ControllerHold extends ControllerActions {
   private holdStartedAt = 0;
   private holdTimer: ReturnType<typeof setInterval> | undefined;
   private holdShown: string | null = null;
+  private lastNudgeKey = "";
   private unsubTracker: (() => void) | undefined;
 
   /** Keep the options; listen to the tracker's accepted messages (they only matter while Hold is on). */
@@ -57,6 +58,7 @@ export class ControllerHold extends ControllerActions {
     this.holdMath.start(this.latest!.yaw!, now);
     this.holdTimer = setInterval(() => this.checkHold(), HOLD_CHECK_MS);
     this.holdShown = this.holdInfo().state;
+    this.lastNudgeKey = "";
     this.opts.recorder?.record({ type: "hold", on: true, why: source });
     this.addLog("Hold on");
     return { ok: true };
@@ -95,7 +97,13 @@ export class ControllerHold extends ControllerActions {
 
   /** Give the session the nudge for now. */
   private pushNudge(): void {
-    this.session?.setAssist(this.holdMath.nudge(Date.now()));
+    const n = this.holdMath.nudge(Date.now());
+    this.session?.setAssist(n);
+    // one line per change of the nudge (not per packet), so the log stays readable
+    const key = `${n.lr} ${n.fb}`;
+    if (key === this.lastNudgeKey) return;
+    this.lastNudgeKey = key;
+    this.addLog(`Hold nudge lr ${n.lr} fb ${n.fb} (driftX ${this.holdMath.driftX.toFixed(1)} px, driftZ ${this.holdMath.driftZ.toFixed(3)})`);
   }
 
   /** Every 100 ms while holding: off after 2 s without a fresh message; show a change between Holding and No camera. */
