@@ -16,6 +16,11 @@ function limit(v: number): number {
   return Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, Math.round(v))) + 0;
 }
 
+/** A turn in degrees brought into [-180, 180), so a step across the +-180 seam is the short way round. */
+function wrapDeg(d: number): number {
+  return ((((d + 180) % 360) + 360) % 360) - 180;
+}
+
 /**
  * The maths of Hold: adds up the picture's drift since Hold went on and turns it into small stick nudges.
  * Pure: no I/O and no clock of its own (the time is passed in).
@@ -52,7 +57,7 @@ export class HoldController {
 
   /** Sideways drift in pixels with the turn taken out. */
   get driftX(): number {
-    return this.x - PX_PER_YAW_DEG * (this.yaw - this.yawAtStart);
+    return this.x - PX_PER_YAW_DEG * wrapDeg(this.yaw - this.yawAtStart);
   }
 
   /** The scale drift as ln(scale). */

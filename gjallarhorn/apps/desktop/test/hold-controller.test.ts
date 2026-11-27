@@ -78,4 +78,12 @@ describe("HoldController", () => {
     h.onMessage(msg(), 10);
     expect(h.nudge(10)).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
   });
+
+  it("wraps the turn across +-180: start 179, yaw -179 is a +2 degree turn", () => {
+    const h = started(179);
+    h.onYaw(-179);
+    expect(h.driftX).toBeCloseTo(-14.6 * 2 * -1, 9);
+    h.onYaw(177);
+    expect(h.driftX).toBeCloseTo(-14.6 * -2 * -1, 9);
+  });
 });
