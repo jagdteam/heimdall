@@ -128,6 +128,21 @@ describe("Hold rule 1: on only while flying and with the tracker available", () 
     expect(holdEvents()).toEqual([[true, "pad"], [false, "pad"]]);
   });
 
+  it("is refused with no heading from the drone, and allowed with one", async () => {
+    await fly();
+    const inner = ctl as unknown as { latest: { yaw?: number } | null };
+    const real = inner.latest;
+    // set and checked in one step, so no state packet can slip in between
+    inner.latest = { ...real };
+    delete inner.latest.yaw;
+    expect(ctl.snapshot().hold).toEqual({ state: "unavailable", reason: "No heading from the drone yet" });
+    expect(ctl.hold("button")).toEqual({ ok: false, message: "No heading from the drone yet" });
+    expect(holdEvents()).toEqual([]);
+    inner.latest = { ...real, yaw: 12 };
+    expect(ctl.hold("button")).toEqual({ ok: true });
+    expect(holdState()).toBe("no-camera");
+  });
+
   it("refuses an unknown source", async () => {
     await fly();
     expect(ctl.hold("mouse").ok).toBe(false);

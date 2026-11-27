@@ -39,6 +39,7 @@ export class ControllerHold extends ControllerActions {
     if (!tracker.available) return { state: "unavailable", reason: `Tracker unavailable: ${tracker.reason ?? "not running"}` };
     if (this.session?.basePhase !== "flying") return { state: "unavailable", reason: "Hold works only while flying" };
     if (this.session.link === "lost") return { state: "unavailable", reason: "The drone link is lost" };
+    if (this.latest?.yaw === undefined) return { state: "unavailable", reason: "No heading from the drone yet" };
     return { state: "off", reason: null };
   }
 
@@ -53,7 +54,7 @@ export class ControllerHold extends ControllerActions {
     this.holding = true;
     const now = Date.now();
     this.holdStartedAt = now;
-    this.holdMath.start(this.latest?.yaw ?? 0, now);
+    this.holdMath.start(this.latest!.yaw!, now);
     this.holdTimer = setInterval(() => this.checkHold(), HOLD_CHECK_MS);
     this.holdShown = this.holdInfo().state;
     this.opts.recorder?.record({ type: "hold", on: true, why: source });
