@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   probe: () => ipcRenderer.invoke("gj:probe"),
   video: (on: boolean) => ipcRenderer.invoke("gj:video", on),
   mark: () => ipcRenderer.invoke("gj:mark"),
+  hold: (source: "button" | "pad" | "key") => ipcRenderer.invoke("gj:hold", source),
+  holdOff: (why: "blur" | "hidden") => ipcRenderer.invoke("gj:hold-off", why),
   disconnect: () => ipcRenderer.invoke("gj:disconnect"),
   reset: () => ipcRenderer.invoke("gj:reset"),
   confirmOnGround: () => ipcRenderer.invoke("gj:confirmOnGround"),

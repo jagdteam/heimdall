@@ -1,7 +1,7 @@
 import type { CommandResult, TelloSession } from "@gjallarhorn/tello-core";
 import { ControllerVideo } from "./controller-video";
 import { LAND_FIRST, LAND_WAIT_MS, LAND_WHILE_TAKEOFF_HINT, LOST_LINK_WAIT_MS, RESET_BUSY } from "./controller-text";
-import type { ActionResult, DroneMode, MarkResult, ProbeResult } from "./controller-types";
+import type { ActionResult, DroneMode, HoldSource, MarkResult, ProbeResult } from "./controller-types";
 import { isUiAction, isUiSource, resetBlock } from "./flight-types";
 import type { WifiStatus } from "./wifi-types";
 
@@ -11,6 +11,10 @@ export type {
   DroneEndpoint,
   DroneMode,
   LogEntry,
+  HoldInfo,
+  HoldSource,
+  HoldState,
+  HoldWhy,
   MarkResult,
   ProbeResult,
   Snapshot,
@@ -26,7 +30,9 @@ export class FlightController extends ControllerVideo {
     if (!v.every((x) => typeof x === "number" && Number.isFinite(x))) return;
     // "+ 0" turns a -0 from rounding into a plain 0
     const c = (x: unknown) => Math.max(-100, Math.min(100, Math.round(x as number))) + 0;
-    this.session.setSticks({ lr: c(o.lr), fb: c(o.fb), ud: c(o.ud), yaw: c(o.yaw) });
+    const sticks = { lr: c(o.lr), fb: c(o.fb), ud: c(o.ud), yaw: c(o.yaw) };
+    this.cancelHoldOnSticks(sticks);
+    this.session.setSticks(sticks);
   }
 
   /** True while a session (and so a flight log) is open. */
@@ -49,12 +55,30 @@ export class FlightController extends ControllerVideo {
     return { ok: true, n };
   }
 
+  /** Switch Hold on or off from the button, the pad's X or the H key. See ControllerHold. */
+  hold(source: unknown): ActionResult {
+    if (source !== "button" && source !== "pad" && source !== "key") return { ok: false, message: "Unknown source" };
+    return this.toggleHold(source satisfies HoldSource);
+  }
+
+  /** Turn Hold off because the window lost focus ("blur") or went hidden ("hidden"). Never turns Hold on; does nothing when it is off. */
+  releaseHold(why: unknown): ActionResult {
+    if (why !== "blur" && why !== "hidden") return { ok: false, message: "Unknown reason" };
+    this.holdOff(why);
+    return { ok: true };
+  }
+
   /** Connect to the drone; a second call while one is running shares the same attempt. */
   connect(): Promise<CommandResult> {
     if (this.connecting) return this.connecting;
-    const p = this.doConnect().finally(() => {
-      this.connecting = undefined;
-    });
+    const p = this.doConnect()
+      .then((r) => {
+        if (r.ok) this.autoStartVideo();
+        return r;
+      })
+      .finally(() => {
+        this.connecting = undefined;
+      });
     this.connecting = p;
     return p;
   }
@@ -171,6 +195,7 @@ export class FlightController extends ControllerVideo {
   /** Land. With no usable session but a possibly airborne drone, send land straight to the socket. */
   land(): Promise<CommandResult> {
     this.hopToken = null;
+    this.holdOff("land");
     if (this.mayBeAirborne && this.noSendingSession()) return this.rawSend("land");
     if (this.session?.basePhase === "takingoff") {
       this.hint = LAND_WHILE_TAKEOFF_HINT;
@@ -182,6 +207,7 @@ export class FlightController extends ControllerVideo {
   /** Pilot-initiated retry of a land that got no answer. The session refuses it before its wait is over. */
   retryLand(): Promise<CommandResult> {
     this.hopToken = null;
+    this.holdOff("land");
     const sentAt = this.session?.landSentAtMs ?? null;
     const waited = sentAt === null ? 0 : Math.round((Date.now() - sentAt) / 1000);
     return this.act("land", (s) => s.retryLand(), `Land again (no answer for ${waited} s)`);
@@ -190,6 +216,7 @@ export class FlightController extends ControllerVideo {
   /** Emergency stop. With no usable session but a possibly airborne drone, send it straight to the socket. */
   emergency(): Promise<CommandResult> {
     this.hopToken = null;
+    this.holdOff("emergency");
     if (this.mayBeAirborne && this.noSendingSession()) return this.rawSend("emergency");
     return this.act("emergency", (s) => s.emergency());
   }
@@ -242,6 +269,7 @@ export class FlightController extends ControllerVideo {
     if (this.closed) return;
     this.closed = true;
     this.clearStateTimer();
+    this.holdShutdown();
     await this.stopVideoPipeline();
     for (const u of this.unsubs) u();
     this.unsubs = [];

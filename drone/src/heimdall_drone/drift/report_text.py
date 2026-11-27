@@ -18,12 +18,17 @@ from heimdall_drone.drift.hover_stats import (
     tilt_stats,
 )
 from heimdall_drone.drift.live_csv import LiveRow, live_sum, percent_difference
+from heimdall_drone.drift.report_windows import NUDGE_LIMIT, Nudges
 from heimdall_drone.drift.shift_series import Shift, ShiftSeries
 
 # A gap between state packets longer than this (the drone sends about 10 a second) is counted.
 GAP_S = 0.25
 # A camera slide smaller than this is compared with the live one in px, not percent.
 SMALL_SLIDE_PX = 5.0
+# The drift a Hold comparison reads: the first this many seconds of a window.
+DRIFT_WINDOW_S = 10.0
+# Hold on passes when its 10 s drift is at most this share of Hold off's.
+PASS_RATIO = 0.25
 
 
 def clock(seconds: float) -> str:
@@ -157,9 +162,61 @@ def live_line(rows: list[LiveRow], window: Stretch, shift: Shift) -> str:
     )
 
 
-def hover_header(number: int, window: Stretch, flagged: bool) -> list[str]:
-    """The block's first line, and a flag line when sticks moved inside the hover."""
-    lines = [f"hover {number}: {clock(window.start_s)} UTC, {window.duration_s:.1f} s"]
-    if flagged:
+def hover_header(
+    number: int, window: Stretch, flagged: bool, hold: bool | None = None, pilot: bool = False
+) -> list[str]:
+    """The block's first line, and a flag line when sticks moved inside the
+    hover. hold is None when the log has no hold events (no label); else the
+    line says Hold on or Hold off, and for Hold on only an rc value over
+    NUDGE_LIMIT (pilot) is flagged, as Hold's own nudges are expected."""
+    label = "" if hold is None else f" (Hold {'on' if hold else 'off'})"
+    lines = [f"hover {number}{label}: {clock(window.start_s)} UTC, {window.duration_s:.1f} s"]
+    if hold:
+        if pilot:
+            lines.append(
+                f"  FLAG: pilot input inside this Hold-on window (rc value over {NUDGE_LIMIT})"
+            )
+    elif flagged:
         lines.append("  FLAG: a stick was off center inside this hover (nonzero rc)")
     return lines
+
+
+def window_drift(shift: Shift, turn: CameraTurn) -> float:
+    """The camera slide magnitude per second over a stretch, in px per second."""
+    return math.hypot(shift.drift_dx(turn), shift.dy) / (shift.end_s - shift.start_s)
+
+
+def drift_line(rate: float, seconds: float) -> str:
+    """The drift over the first DRIFT_WINDOW_S of a window; a shorter window
+    uses its own length and says so."""
+    value = "n/a" if math.isnan(rate) else f"{rate:.1f} px per second"
+    if seconds < DRIFT_WINDOW_S:
+        return f"  drift over its {seconds:.1f} s (shorter than {DRIFT_WINDOW_S:g} s): {value}"
+    return f"  drift over the first {DRIFT_WINDOW_S:g} s: {value}"
+
+
+def nudge_lines(nudges: Nudges, seconds: float) -> list[str]:
+    """The nudge summary of a Hold-on window."""
+    why = nudges.why or "none (the log ended first)"
+    return [
+        f"  nudges: max |lr| {nudges.max_lr}, max |fb| {nudges.max_fb}, "
+        f"{nudges.nonzero_share:.0%} of rc frames nonzero, "
+        f"lr sign flips {nudges.lr_flips / seconds:.2f} a second, Hold off because: {why}"
+    ]
+
+
+def comparison_lines(off: list[float], on: list[float], flips_per_s: list[float]) -> list[str]:
+    """The Hold comparison: the mean 10 s drift of the Hold-off and Hold-on
+    windows, their ratio, and PASS when on is at most PASS_RATIO of off."""
+    mean_off, mean_on = float(np.mean(off)), float(np.mean(on))
+    ratio = mean_on / mean_off if mean_off > 0 else float("nan")
+    verdict = "PASS" if ratio <= PASS_RATIO else "not yet"
+    shown = "n/a" if math.isnan(ratio) else f"{ratio:.2f}"
+    rocking = float(np.mean(flips_per_s))
+    return [
+        "Hold comparison (drift over the first 10 s of each window)",
+        f"  Hold off: {mean_off:.1f} px per second over {len(off)} window(s)",
+        f"  Hold on: {mean_on:.1f} px per second over {len(on)} window(s)",
+        f"  ratio on/off: {shown} ({verdict}; PASS is {PASS_RATIO:g} or less)",
+        f"  rocking hint: lr nudge flips sign {rocking:.2f} a second on average in Hold on",
+    ]

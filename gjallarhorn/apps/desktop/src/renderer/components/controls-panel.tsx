@@ -13,7 +13,7 @@ export function ControlsPanel(props: { snap: Snapshot; vm: ViewModel; input: Fli
   const { holds } = input;
   return (
     <section className="controls">
-      <ConnectRow snap={snap} vm={vm} mark={input.mark} reset={holds.reset} ground={holds.ground} probe={probe} />
+      <ConnectRow snap={snap} vm={vm} mark={input.mark} hold={input.hold} reset={holds.reset} ground={holds.ground} probe={probe} />
       <BigHoldButton hold={holds.takeoff} vm={vm} startAction="takeoff-hold-start" label="Take off" />
       <BigHoldButton hold={holds.hop} vm={vm} startAction="hop-hold-start" label="Hop test" />
       <LandButton vm={vm} landNow={input.landNow} />

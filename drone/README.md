@@ -123,7 +123,7 @@ export HEIMDALL_TRACKER_KEY=$(.venv/bin/python -c "import secrets,base64;print(b
 .venv/bin/python -m heimdall_drone.drift.live --relay-port 11112 --gj-port 11113 --record live.csv
 ```
 
-**Record.** `--record PATH` (optional, off by default) saves every message the tracker sends as one row of a CSV file, so a flight's live numbers can be checked afterwards. The header is `seq,ts,sent,dx,dy,ok`; each row has the same values as that message's body (`ts` and `sent` in UTC milliseconds, `ok` as `true` or `false`). A row is written after its message is sent and flushed at once, so recording never changes what is sent or when, and a crash keeps what was written. An existing file is replaced. If the file cannot be opened the tracker exits with code 2 before reading any video.
+**Record.** `--record PATH` (optional, off by default) saves every message the tracker sends as one row of a CSV file, so a flight's live numbers can be checked afterwards. The header is `seq,ts,sent,dx,dy,ok,ds` (older files without `ds` still read, as 1.0); each row has the same values as that message's body (`ts` and `sent` in UTC milliseconds, `ok` as `true` or `false`). A row is written after its message is sent and flushed at once, so recording never changes what is sent or when, and a crash keeps what was written. An existing file is replaced. If the file cannot be opened the tracker exits with code 2 before reading any video.
 
 **Message.** One datagram per frame: the body, a dot, and the signature, which is the unpadded base64url of HMAC-SHA256 of the body's bytes.
 
@@ -134,6 +134,7 @@ export HEIMDALL_TRACKER_KEY=$(.venv/bin/python -c "import secrets,base64;print(b
 - `seq` counts messages from 0. `ts` is when the frame arrived and `sent` when the message left, in UTC milliseconds.
 - `dx`, `dy` are the picture's shift since the previous frame in full-frame (960x720) pixels, raw: turns are not taken out, Gjallarhorn does that. Positive dx is right, positive dy is down.
 - `ok` is false, with dx and dy 0, for the first frame and any frame no shift could be read from.
+- `ds` (optional, always the last field) is the picture's scale since the previous frame: above 1 the drone moved toward the scene. It is a finite number above 0, and absent means 1.0 (it is left out when the scale could not be fitted). The version stays 1; `verify_datagram` returns `ds` as 1.0 when absent. Example ending: `..."ok":true,"ds":1.0125}`.
 - `verify_datagram(datagram, key, now_ms, max_age_ms=500, last_seq=None)` in `drift/tracker_message.py` is the reference check. It returns the body or raises `Refused` with a reason: `malformed`, `bad_mac`, `too_old` (now minus `ts`), or `not_newer` (`seq` not above `last_seq`).
 
 **Speed and scale.** Each frame is measured at 0.75 size (720x540) and the shift scaled back up. On `flight-20261116-145134` the hover totals stay within 10% or 5 px of full size (hover 2: dx -129.8 against -142.8), where half size read up to 33% low. Over the whole flight it runs at 32.9 frames a second including decoding, against 21 at full size. The margin over the Tello's 30 is thin.

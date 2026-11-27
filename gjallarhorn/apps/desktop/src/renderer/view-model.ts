@@ -17,6 +17,12 @@ export interface ViewModel {
   emergencyEnabled: boolean;
   /** Mark works only while a flight log is open. */
   markEnabled: boolean;
+  /** Hold can be pressed: the tracker is available and the drone is flying, or Hold is on (so it can be switched off). */
+  holdEnabled: boolean;
+  /** The Hold button text: "Hold: Off", "Holding" or "Hold: No camera". */
+  holdLabel: string;
+  /** The Hold button tooltip: the reason when unavailable, the keys otherwise. */
+  holdTitle: string;
   showLostBanner: boolean;
   batteryText: string;
   heightText: string;
@@ -124,6 +130,12 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     emergencyEnabled:
       base === "takingoff" || base === "flying" || base === "landing" || (base === "sdk" && aloft) || s.mayBeAirborne,
     markEnabled: s.recording,
+    holdEnabled: s.hold.state !== "unavailable",
+    holdLabel: s.hold.state === "holding" ? "Holding" : s.hold.state === "no-camera" ? "Hold: No camera" : "Hold: Off",
+    holdTitle:
+      s.hold.state === "unavailable"
+        ? `Hold is unavailable: ${s.hold.reason ?? "unknown reason"}`
+        : "Hold the picture still while the sticks rest. Keyboard H, controller X.",
     showLostBanner: s.phase === "lost",
     batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
     heightText: s.heightCm === null ? "–" : `${s.heightCm} cm${old}`,
@@ -141,4 +153,27 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     showJoinWifi: s.mode === "real" && s.wifi.supported && !s.wifi.onTello && base === "idle",
     heightPct: Math.min(Math.max(s.heightCm ?? 0, 0), 200) / 200,
   };
+}
+
+/** What the video indicator shows: a light colour, its word, and the elapsed mm:ss while recording. */
+export interface VideoIndicator {
+  light: "grey" | "red";
+  blink: boolean;
+  label: "Recording" | "Live" | "Not recording";
+  timer: string | null;
+}
+
+/** mm:ss for a number of ms (minutes keep counting past 59, so an hour reads 60:00). */
+export function mmss(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+}
+
+/** Off: grey "Not recording". On with an MP4: blinking red "Recording" and a timer. On without one: red "Live". */
+export function videoIndicator(s: Snapshot, nowMs: number = Date.now()): VideoIndicator {
+  if (!s.videoOn) return { light: "grey", blink: false, label: "Not recording", timer: null };
+  if (!s.videoRecording) return { light: "red", blink: false, label: "Live", timer: null };
+  return { light: "red", blink: true, label: "Recording", timer: mmss(nowMs - (s.videoSinceMs ?? nowMs)) };
 }

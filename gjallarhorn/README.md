@@ -24,10 +24,10 @@ Test it: `npm test` and `npm run typecheck` from this folder.
 
 ## Video
 
-Press **Video** after connecting. Gjallarhorn sends `streamon`, then for every video datagram from the drone (port 11111):
+Video starts by itself after **Connect** (one retry after 2 s if the drone does not answer); the **Video** button turns it off and on again. Gjallarhorn sends `streamon`, then for every video datagram from the drone (port 11111):
 
 1. It sends the datagram, unchanged, to `127.0.0.1:11112` at once. The vision code reads it there: from `drone/`, `python -m heimdall_drone --relay-port 11112`. Nothing listening there is fine; the datagrams are dropped.
-2. It cuts the stream into frames and writes them to `flight-<date>-<time>.mp4`, next to that flight's `.jsonl` log. The MP4 is fragmented, so a crash loses at most the last second. Pressing Video again in the same flight records a new file, `flight-<date>-<time>-2.mp4` and so on, so nothing is overwritten.
+2. It cuts the stream into frames and writes them to `flight-<date>-<time>.mp4`, next to that flight's `.jsonl` log. The MP4 is fragmented, so a crash loses at most the last second. Switching Video on again in the same flight records a new file, `flight-<date>-<time>-2.mp4` and so on, so nothing is overwritten.
 
 Press it again (or Disconnect, Reset or close the app) to stop. The flight log gets `video-start`, `video-first-frame` and `video-stop` lines; `video-stop` has the frame and datagram counts.
 

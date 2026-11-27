@@ -76,6 +76,11 @@ function logLines(path: string): Array<{ type: string; [k: string]: unknown }> {
     .map((l) => JSON.parse(l));
 }
 
+/** Connect does switch the video on by itself now; wait until that first start has finished. */
+async function waitForAutoVideo() {
+  await vi.waitFor(() => expect(ctl.snapshot().videoOn).toBe(true), { timeout: 5000 });
+}
+
 describe("FlightController video", () => {
   it("names the MP4 after the flight log", () => {
     expect(mp4PathFor("C:/logs/flight-20261115-101500.jsonl")).toBe("C:/logs/flight-20261115-101500.mp4");
@@ -99,7 +104,7 @@ describe("FlightController video", () => {
     await setup();
     expect((await ctl.connect()).ok).toBe(true);
     const logPath = recorder.path!;
-    expect(await ctl.startVideo()).toEqual({ ok: true });
+    await waitForAutoVideo(); // the first start is the automatic one after Connect
     expect(ctl.snapshot().videoOn).toBe(true);
     await vi.waitFor(() => expect(relayed).toBeGreaterThan(100), { timeout: 5000 });
     expect(await ctl.stopVideo()).toEqual({ ok: true });
@@ -123,7 +128,7 @@ describe("FlightController video across presses and disconnects", () => {
     await setup();
     expect((await ctl.connect()).ok).toBe(true);
     const logPath = recorder.path!;
-    expect((await ctl.startVideo()).ok).toBe(true);
+    await waitForAutoVideo();
     await vi.waitFor(() => expect(relayed).toBeGreaterThan(30), { timeout: 5000 });
     expect((await ctl.stopVideo()).ok).toBe(true);
     const seen = relayed;
@@ -141,10 +146,71 @@ describe("FlightController video across presses and disconnects", () => {
     await setup();
     expect((await ctl.connect()).ok).toBe(true);
     const logPath = recorder.path!;
-    expect((await ctl.startVideo()).ok).toBe(true);
+    await waitForAutoVideo();
     await vi.waitFor(() => expect(relayed).toBeGreaterThan(50), { timeout: 5000 });
     expect((await ctl.disconnect()).ok).toBe(true);
     expect(ctl.snapshot().videoOn).toBe(false);
     expect(logLines(logPath).some((l) => l.type === "video-stop")).toBe(true);
+  });
+});
+
+describe("FlightController automatic video after Connect", () => {
+  it("starts video once by itself after a connect that worked, and records it as automatic", async () => {
+    await setup();
+    const spy = vi.spyOn(ctl, "startVideo");
+    expect((await ctl.connect()).ok).toBe(true);
+    const logPath = recorder.path!;
+    await vi.waitFor(() => expect(ctl.snapshot().videoOn).toBe(true), { timeout: 5000 });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(ctl.snapshot().log.some((l) => l.text === "Video on: automatic")).toBe(true);
+    expect(logLines(logPath).some((l) => l.type === "ui" && l.action === "video-on" && l.source === "app")).toBe(true);
+  });
+
+  it("retries a failed first streamon once after 2 s, and not a third time", async () => {
+    await setup();
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const spy = vi.spyOn(ctl, "startVideo").mockResolvedValue({ ok: false, message: "timeout" });
+      expect((await ctl.connect()).ok).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(spy).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry when the session is gone by then", async () => {
+    await setup();
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const spy = vi.spyOn(ctl, "startVideo").mockResolvedValue({ ok: false, message: "timeout" });
+      expect((await ctl.connect()).ok).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect((await ctl.disconnect()).ok).toBe(true);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("FlightController video snapshot fields", () => {
+  it("sets videoRecording and videoSinceMs on video start and clears them on stop", async () => {
+    await setup();
+    expect(ctl.snapshot()).toMatchObject({ videoRecording: false, videoSinceMs: null });
+    const before = Date.now();
+    expect((await ctl.connect()).ok).toBe(true);
+    await waitForAutoVideo();
+    const on = ctl.snapshot();
+    expect(on.videoRecording).toBe(true);
+    expect(on.videoSinceMs).toBeGreaterThanOrEqual(before);
+    expect((await ctl.stopVideo()).ok).toBe(true);
+    expect(ctl.snapshot()).toMatchObject({ videoOn: false, videoRecording: false, videoSinceMs: null });
   });
 });

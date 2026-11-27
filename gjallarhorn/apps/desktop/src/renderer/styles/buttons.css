@@ -86,3 +86,41 @@
   font-weight: 400;
   opacity: 0.8;
 }
+
+/* The video button's recording light: red and slowly blinking while recording, solid red when live, grey when off. */
+.video-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rec-light {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.rec-light.red {
+  background: var(--bad);
+}
+
+.rec-light.blink {
+  animation: rec-blink 1s steps(1, end) infinite;
+}
+
+.rec-timer {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes rec-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-light.blink {
+    animation: none;
+  }
+}

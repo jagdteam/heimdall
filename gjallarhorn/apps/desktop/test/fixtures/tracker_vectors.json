@@ -1,0 +1,108 @@
+{
+ "note": "Vectors signed with the TEST-ONLY key whose bytes are 0..31 (never a real key); the key is built in the test, not stored here. ds absent means 1.0. frame_ok is the body's ok field.",
+ "cases": [
+  {
+   "name": "ok without ds",
+   "datagram": "{\"v\":1,\"seq\":5,\"ts\":1795457499900,\"sent\":1795457499910,\"dx\":12.5,\"dy\":-3.25,\"ok\":true}.jyoAD5_3DWnp5d2EvDBoIwQwkkAL2d8hHlfhPInMMkA",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "ok": true,
+    "seq": 5,
+    "dx": 12.5,
+    "dy": -3.25,
+    "ds": 1.0
+   }
+  },
+  {
+   "name": "ok with ds",
+   "datagram": "{\"v\":1,\"seq\":6,\"ts\":1795457499900,\"sent\":1795457499910,\"dx\":1.0,\"dy\":2.0,\"ok\":true,\"ds\":1.0125}.cG-AWW0Pw5MbbU3TWt41xylTqjOUx2GomJGE8dEsYpA",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "ok": true,
+    "seq": 6,
+    "dx": 1.0,
+    "dy": 2.0,
+    "ds": 1.0125
+   }
+  },
+  {
+   "name": "not read frame",
+   "datagram": "{\"v\":1,\"seq\":7,\"ts\":1795457499950,\"sent\":1795457499960,\"dx\":0.0,\"dy\":0.0,\"ok\":false}.HF4AVe-ei0WxbWu8hb8CeL3aAgU_2v-cJ0QrtRdlUz0",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "ok": true,
+    "seq": 7,
+    "dx": 0.0,
+    "dy": 0.0,
+    "ds": 1.0,
+    "frame_ok": false
+   }
+  },
+  {
+   "name": "tampered body",
+   "datagram": "{\"v\":1,\"seq\":5,\"ts\":1795457499900,\"sent\":1795457499910,\"dx\":99.5,\"dy\":-3.25,\"ok\":true}.jyoAD5_3DWnp5d2EvDBoIwQwkkAL2d8hHlfhPInMMkA",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "refused": "bad_mac"
+   }
+  },
+  {
+   "name": "wrong key",
+   "datagram": "{\"v\":1,\"seq\":5,\"ts\":1795457499900,\"sent\":1795457499910,\"dx\":12.5,\"dy\":-3.25,\"ok\":true}.nKo95mOR03krIdutNJEYUdNOzKXA6uAE6m02vyLuG3A",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "refused": "bad_mac"
+   }
+  },
+  {
+   "name": "too old",
+   "datagram": "{\"v\":1,\"seq\":8,\"ts\":1795457499499,\"sent\":1795457499500,\"dx\":1.0,\"dy\":1.0,\"ok\":true}.2Q-ujaXAkLzlWnzdOOPn1VPwF2SSLtoz8O42VLVFqBY",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "refused": "too_old"
+   }
+  },
+  {
+   "name": "not newer",
+   "datagram": "{\"v\":1,\"seq\":5,\"ts\":1795457499900,\"sent\":1795457499910,\"dx\":12.5,\"dy\":-3.25,\"ok\":true}.jyoAD5_3DWnp5d2EvDBoIwQwkkAL2d8hHlfhPInMMkA",
+   "now_ms": 1795457500000,
+   "last_seq": 5,
+   "expect": {
+    "refused": "not_newer"
+   }
+  },
+  {
+   "name": "no dot",
+   "datagram": "abc",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "refused": "malformed"
+   }
+  },
+  {
+   "name": "extra field",
+   "datagram": "{\"v\":1,\"seq\":9,\"ts\":1795457499990,\"sent\":1795457499995,\"dx\":1,\"dy\":1,\"ok\":true,\"zz\":1}.mVzS6q2xl2I46x5AWstEi2FLsgqEkTeI50mgWKJUdDg",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "refused": "malformed"
+   }
+  },
+  {
+   "name": "ds wrong type",
+   "datagram": "{\"v\":1,\"seq\":10,\"ts\":1795457499990,\"sent\":1795457499995,\"dx\":1.0,\"dy\":1.0,\"ok\":true,\"ds\":\"x\"}.OrxfnIn4JoudDT_R3XUxR3KJDruMSRUokciXTDbu6AU",
+   "now_ms": 1795457500000,
+   "last_seq": null,
+   "expect": {
+    "refused": "malformed"
+   }
+  }
+ ]
+}

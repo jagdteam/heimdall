@@ -6,6 +6,9 @@ A datagram is the body, a dot, and the signature:
 
     {"v":1,"seq":0,"ts":..,"sent":..,"dx":..,"dy":..,"ok":true}.<signature>
 
+The body may end with one more field, "ds" (the picture's scale since the
+previous frame; absent means 1.0). The version stays 1.
+
 The signature is the unpadded base64url of HMAC-SHA256 over the body's bytes,
 keyed with HEIMDALL_TRACKER_KEY. A base64url string never holds a dot, so the
 last dot splits the datagram."""
@@ -15,6 +18,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import math
 from collections.abc import Mapping
 
 # The environment variable holding the shared key: unpadded base64url of at
@@ -35,6 +39,8 @@ FIELDS: dict[str, tuple[type, ...]] = {
     "dy": (int, float),
     "ok": (bool,),
 }
+# The optional last field: the picture's scale since the previous frame.
+SCALE_FIELD = "ds"
 
 
 class TrackerKeyError(ValueError):
@@ -72,12 +78,19 @@ def load_key(environ: Mapping[str, str]) -> bytes:
     return key
 
 
-def write_body(seq: int, ts_ms: int, sent_ms: int, dx: float, dy: float, ok: bool) -> bytes:
+def write_body(
+    seq: int, ts_ms: int, sent_ms: int, dx: float, dy: float, ok: bool, ds: float | None = None
+) -> bytes:
     """The compact JSON body: seq counts messages from 0, ts is when the frame
     arrived and sent when the message left (UTC milliseconds), dx and dy are
     the picture's shift in pixels since the previous frame, and ok is false
-    (with dx and dy 0) when no shift could be read."""
+    (with dx and dy 0) when no shift could be read. ds is the picture's scale
+    since the previous frame, above 1 meaning the drone moved toward the scene;
+    it is added as the last field only when given and finite, and absent means
+    1.0. The version stays 1."""
     body = {"v": VERSION, "seq": seq, "ts": ts_ms, "sent": sent_ms, "dx": dx, "dy": dy, "ok": ok}
+    if ds is not None and math.isfinite(ds):
+        body[SCALE_FIELD] = ds
     return json.dumps(body, separators=(",", ":")).encode("ascii")
 
 
@@ -94,12 +107,16 @@ def sign_datagram(body: bytes, key: bytes) -> bytes:
 
 def _parse(body: bytes) -> dict:
     """The body's fields, or Refused("malformed") when it is not exactly the
-    agreed fields in the agreed types."""
+    agreed fields in the agreed types, optionally followed by ds (a finite
+    number above 0)."""
     try:
         fields = json.loads(body)
     except ValueError:
         raise Refused("malformed") from None
-    if not isinstance(fields, dict) or list(fields) != list(FIELDS):
+    if not isinstance(fields, dict):
+        raise Refused("malformed")
+    names = list(fields)
+    if names != list(FIELDS) and names != [*FIELDS, SCALE_FIELD]:
         raise Refused("malformed")
     for name, kinds in FIELDS.items():
         value = fields[name]
@@ -108,6 +125,12 @@ def _parse(body: bytes) -> dict:
             raise Refused("malformed")
     if fields["v"] != VERSION:
         raise Refused("malformed")
+    if SCALE_FIELD in fields:
+        ds = fields[SCALE_FIELD]
+        if type(ds) not in (int, float) or not math.isfinite(ds) or ds <= 0:
+            raise Refused("malformed")
+    else:
+        fields[SCALE_FIELD] = 1.0
     return fields
 
 
@@ -118,7 +141,8 @@ def verify_datagram(
     max_age_ms: int = MAX_AGE_MS,
     last_seq: int | None = None,
 ) -> dict:
-    """Checks one received datagram and returns its body as a dict, or raises
+    """Checks one received datagram and returns its body as a dict (with "ds"
+    set to 1.0 when the body has none), or raises
     Refused with the first reason that applies, in this order:
       malformed: not body.signature, or the body is not the agreed fields;
       bad_mac: the signature is not the key's signature of the body;

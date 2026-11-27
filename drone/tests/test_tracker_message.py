@@ -3,6 +3,7 @@ and the check Gjallarhorn runs on each datagram."""
 
 import base64
 import json
+from pathlib import Path
 
 import pytest
 
@@ -57,6 +58,7 @@ def test_a_signed_message_verifies_and_gives_its_body():
         "dx": 1.25,
         "dy": -0.5,
         "ok": True,
+        "ds": 1.0,
     }
 
 
@@ -156,3 +158,49 @@ def test_a_missing_short_or_invalid_key_is_refused_without_printing_it(value):
     assert KEY_ENV in str(caught.value)
     if value:
         assert value not in str(caught.value)
+
+
+VECTORS = json.loads((Path(__file__).parent / "fixtures" / "tracker_vectors.json").read_text())
+
+
+def test_a_body_without_ds_is_byte_identical_to_the_old_one():
+    """ds left out (or not finite) changes nothing in the body."""
+    old = b'{"v":1,"seq":3,"ts":10,"sent":12,"dx":1.25,"dy":-0.5,"ok":true}'
+    assert write_body(3, 10, 12, 1.25, -0.5, True) == old
+    assert write_body(3, 10, 12, 1.25, -0.5, True, None) == old
+    assert write_body(3, 10, 12, 1.25, -0.5, True, float("nan")) == old
+
+
+def test_ds_is_the_last_field_when_given():
+    """A finite ds follows ok."""
+    body = write_body(3, 10, 12, 1.25, -0.5, True, 1.0125)
+    assert body.endswith(b'"ok":true,"ds":1.0125}')
+    assert verify_datagram(sign_datagram(body, KEY), KEY, 20)["ds"] == 1.0125
+
+
+@pytest.mark.parametrize("ds", [0, -1.0, True, "1.0", None])
+def test_a_bad_ds_is_malformed(ds):
+    """ds must be a number above 0, not a bool, string or null."""
+    fields = json.loads(write_body(3, 10, 12, 1.0, 2.0, True))
+    fields["ds"] = ds
+    body = json.dumps(fields, separators=(",", ":")).encode("ascii")
+    with pytest.raises(Refused) as caught:
+        verify_datagram(sign_datagram(body, KEY), KEY, 20)
+    assert caught.value.reason == "malformed"
+
+
+@pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda case: case["name"])
+def test_the_shared_vectors(case):
+    """Every shared vector is refused for its reason or accepted with its fields."""
+    key = bytes(range(32))  # the test-only key the vectors are signed with
+    expect = case["expect"]
+    args = (case["datagram"].encode("ascii"), key, case["now_ms"])
+    if "refused" in expect:
+        with pytest.raises(Refused) as caught:
+            verify_datagram(*args, last_seq=case["last_seq"])
+        assert caught.value.reason == expect["refused"]
+        return
+    fields = verify_datagram(*args, last_seq=case["last_seq"])
+    names = ("seq", "dx", "dy", "ds")
+    assert {k: fields[k] for k in names} == {k: expect[k] for k in names}
+    assert fields["ok"] is expect.get("frame_ok", True)
