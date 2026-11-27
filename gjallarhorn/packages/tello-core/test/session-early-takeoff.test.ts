@@ -164,3 +164,35 @@ describe("early takeoff release by settled height", () => {
     expect(cmdTexts()).not.toContain("land");
   });
 });
+
+describe("settle check needs fresh height and enough samples", () => {
+  /** Emit state with the given tof at each ms after the send (clock moves between them); h as given. */
+  async function feed(times: number[], tof: number, h: number): Promise<void> {
+    let now = 0;
+    for (const at of times) {
+      await vi.advanceTimersByTimeAsync(at - now);
+      now = at;
+      t.emit(STATE, `h:${h};tof:${tof};bat:87;`);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+  }
+
+  it("2 settled samples that span the window do not hand over", async () => {
+    await startTakeoff();
+    await feed([3600, 4300], 80, 80);
+    expect(s.basePhase).toBe("takingoff");
+  });
+
+  it("4 settled samples with h above 0 hand over", async () => {
+    const { tk } = await startTakeoff();
+    await feed([3600, 3900, 4100, 4400], 80, 80);
+    expect(s.basePhase).toBe("flying");
+    await expect(tk).resolves.toEqual({ ok: true, reply: "confirmed by state" });
+  });
+
+  it("4 settled samples with h equal to 0 do not hand over", async () => {
+    await startTakeoff();
+    await feed([3600, 3900, 4100, 4400], 80, 0);
+    expect(s.basePhase).toBe("takingoff");
+  });
+});

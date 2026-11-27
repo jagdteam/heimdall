@@ -276,9 +276,10 @@ export class FlightController {
   private heightSettled(now: number, since: number, tof: number): boolean {
     if (since < TELLO_DEFAULTS.takeoffEarlyMinMs) return false;
     if (!(tof >= TELLO_DEFAULTS.takeoffEarlyMinTofCm)) return false;
+    if (!(this.freshHeight() > 0)) return false;
     const win = this.tofSamples.filter((x) => x.at >= now - TELLO_DEFAULTS.takeoffEarlyWindowMs);
-    // the window must really be covered by readings (state comes at about 10 Hz)
-    if (win.length < 2 || now - win[0]!.at < TELLO_DEFAULTS.takeoffEarlyWindowMs * 0.85) return false;
+    // the window must really be covered by readings (state comes at about 10 Hz): at least 4, so a gap cannot pass
+    if (win.length < 4 || now - win[0]!.at < TELLO_DEFAULTS.takeoffEarlyWindowMs * 0.85) return false;
     const vals = win.map((x) => x.tof);
     return Math.max(...vals) - Math.min(...vals) <= TELLO_DEFAULTS.takeoffEarlySpanCm;
   }
