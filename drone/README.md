@@ -92,7 +92,7 @@ The live view (HMDL-50): Gjallarhorn's video in Rerun with a box on each person,
 
 It opens the Rerun viewer, waits for the relay, and stops 10 s after the video does (`--idle-s`), or at Ctrl-C. Only the newest frame is counted: when the count is slower than the video, older frames are dropped and the end line says how many. `--rrd file.rrd` saves to a file instead of opening a viewer. `--model camera/tello.json` undistorts each frame before the count; without it, frames are used as they come, which is all there is until a trustworthy model exists.
 
-The server's feed comes from the broker (`docs/data-schema.md`, Server to drone laptop). It logs in as `tello-01`; the password is read from `MQTT_TELLO_01_PASSWORD` in the environment, which `.env.example` names, and never from a flag. `--broker`, `--port` and `--ca` default to `MQTT_HOST`, `MQTT_PORT` and `MQTT_CA_FILE`, so after `set -a; . ../.env; set +a` only `--relay-port` is needed. The server's public key is `keys/server.pub` (`--server-key`). With no broker, the video and the count work on their own and the panel shows "SERVER LOST".
+The server's feed comes from the broker (`docs/data-schema.md`, Server to drone laptop). It logs in as `floor-view`, a read-only login of its own, since the broker allows one connection per login and Gjallarhorn publishes as `tello-01`. The password is read from `MQTT_FLOOR_VIEW_PASSWORD` in the environment, which `.env.example` names, and never from a flag. `--broker`, `--port` and `--ca` default to `MQTT_HOST`, `MQTT_PORT` and `MQTT_CA_FILE`, so after `set -a; . ../.env; set +a` only `--relay-port` is needed. The server's public key is `keys/server.pub` (`--server-key`). With no broker, the video and the count work on their own and the panel shows "SERVER LOST".
 
 What the panel shows is only what the server's signed messages say, checked in the schema's order (the form, the signature, the body, then replay and a `ts` within 5 s of this laptop's clock); a message that fails is dropped, counted, and logged by reason, never shown. The laptop never works out a node state, a correction, or an alert of its own (decision 0008):
 
@@ -100,7 +100,7 @@ What the panel shows is only what the server's signed messages say, checked in t
 - **Height:** shown as corrected only when the message says so, the node's state is `ok`, and the server is not lost. Otherwise it reads NOT CORRECTED. With no altitude message for 1 s (about 10 missed; they come about 10 a second) it reads none: the drone is on the ground, or the server has no drone state.
 - **Ceiling alert:** the server's `ceiling_alert`, with the room left, shown even when the height is not corrected.
 
-The broker's ACL (`infra/mosquitto/acl`) must let `tello-01` read `heimdall/v1/node/+/state` and `heimdall/v1/drone/tello-01/altitude`, which the server work (HMDL-16) adds; until it does the broker delivers nothing and the panel reads SERVER LOST. This only reads Gjallarhorn's relay and the broker's feed: it never opens the Tello's own ports, never sends the drone a command, and publishes nothing.
+The broker's ACL (`infra/mosquitto/acl`) must have a `floor-view` user that may only read `heimdall/v1/node/+/state` and `heimdall/v1/drone/tello-01/altitude`, which the server work (HMDL-16) adds with its password in `infra/mosquitto/start.sh`; until it does the broker delivers nothing and the panel reads SERVER LOST. This only reads Gjallarhorn's relay and the broker's feed: it never opens the Tello's own ports, never sends the drone a command, and publishes nothing.
 
 ## Tests
 

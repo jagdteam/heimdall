@@ -210,7 +210,7 @@ def test_the_tellos_own_ports_are_refused_before_anything_loads(port):
 
 
 def test_a_broker_with_no_password_is_refused(monkeypatch, tmp_path):
-    """An empty MQTT_TELLO_01_PASSWORD means the login does not exist yet."""
+    """An empty MQTT_FLOOR_VIEW_PASSWORD means the login does not exist yet."""
     monkeypatch.delenv(floor.LOGIN_ENV, raising=False)
     args = floor.parse_args(["--relay-port", "5000", "--broker", "example.invalid"])
     with pytest.raises(ValueError, match=floor.LOGIN_ENV):

@@ -34,8 +34,8 @@ log = logging.getLogger("heimdall_drone.floor")
 REPO = Path(__file__).resolve().parents[3]
 # What the feed shows with no broker: the server is lost, so nothing is corrected.
 NO_FEED = Shown(server_lost=True, node_state=None, node_age_s=None, height=None)
-# The drone laptop's login password, the name .env.example gives it.
-LOGIN_ENV = "MQTT_TELLO_01_PASSWORD"
+# The floor demo's login password, the name .env.example gives it.
+LOGIN_ENV = "MQTT_FLOOR_VIEW_PASSWORD"
 
 
 class LatestFrame:
@@ -183,7 +183,7 @@ def start_feed(args: argparse.Namespace) -> tuple[Feed | None, FeedClient | None
         return None, None
     password = os.environ.get(LOGIN_ENV, "")
     if not password:
-        raise ValueError(f"{LOGIN_ENV} is empty: the drone laptop has no broker login yet")
+        raise ValueError(f"{LOGIN_ENV} is empty: the floor demo has no broker login yet")
     feed = Feed(load_public_key(args.server_key))
     client = FeedClient(BrokerSettings(args.broker, args.port, args.ca, password), feed.on_message)
     client.start()

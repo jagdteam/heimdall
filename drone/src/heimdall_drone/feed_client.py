@@ -1,5 +1,5 @@
 """The drone laptop's MQTT connection to the broker, for the server's feed:
-logs in as tello-01 over TLS, subscribes to the node's state and the drone's
+logs in as floor-view over TLS, subscribes to the node's state and the drone's
 altitude at QoS 0, and hands every message to the Feed to check. It publishes
 nothing, so the floor demo cannot send the server or the drone anything.
 
@@ -16,8 +16,9 @@ import paho.mqtt.client as mqtt
 
 log = logging.getLogger(__name__)
 
-# The drone laptop's broker login (infra/mosquitto/acl).
-USERNAME = "tello-01"
+# The floor demo's own read-only broker login (infra/mosquitto/acl). Not tello-01:
+# the broker allows one connection per login, and Gjallarhorn publishes as tello-01.
+USERNAME = "floor-view"
 # The topics the server's feed uses (docs/data-schema.md); + is any one node id.
 NODE_STATE_TOPIC = "heimdall/v1/node/+/state"
 ALTITUDE_TOPIC = "heimdall/v1/drone/tello-01/altitude"

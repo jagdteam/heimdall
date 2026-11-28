@@ -90,7 +90,7 @@ def test_a_refused_login_subscribes_to_nothing_and_logs_no_password(ca_file, cap
     with caplog.at_level(logging.ERROR):
         feed._handle_connect(broker, None, None, refused, None)
     assert broker.subscribed == [] and not feed.connected
-    assert "tello-01" in caplog.text and LOGIN_TEXT not in caplog.text
+    assert "floor-view" in caplog.text and LOGIN_TEXT not in caplog.text
 
 
 def test_each_message_is_handed_on_with_its_topic_and_bytes(ca_file):
