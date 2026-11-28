@@ -8,7 +8,7 @@ from pathlib import Path
 import av
 import pytest
 
-from heimdall_drone import calibration
+from heimdall_drone import calibration, calibration_checks
 from heimdall_drone.camera_model import CameraModel
 from tests.test_calibration import HEIGHT, PATTERN, WIDTH, true_model, views
 
@@ -45,7 +45,7 @@ def test_the_command_line_calibrates_a_clip_and_writes_the_model(tmp_path, capsy
     line = capsys.readouterr().out.strip()
     match = re.fullmatch(
         rf"calibrated from (\d+) views of 14 frames, rms reprojection error ([\d.]+) px, "
-        rf"focal length \d+ px \(moves [\d.]+% across halves\), "
+        rf"focal length \d+ px \(moves up to [\d.]+% on half the views\), "
         rf"board tilted 30 degrees or more in \d+ views \(most \d+\), "
         rf"wrote {re.escape(str(out))}",
         line,
@@ -55,7 +55,9 @@ def test_the_command_line_calibrates_a_clip_and_writes_the_model(tmp_path, capsy
 
 
 def test_a_model_that_fails_a_check_is_not_written(tmp_path, monkeypatch, capsys, caplog):
-    failing = calibration.Calibration(true_model(rms_px=0.8), calibration.Checks(0.3, 0, 12.0))
+    failing = calibration_checks.Calibration(
+        true_model(rms_px=0.8), calibration_checks.Checks(0.3, 0, 12.0)
+    )
     monkeypatch.setattr(calibration, "calibrate_checked", lambda *args, **kwargs: failing)
     clip = write_clip(tmp_path / "board.mp4", views()[:1])
     out = tmp_path / "tello.json"
@@ -63,6 +65,15 @@ def test_a_model_that_fails_a_check_is_not_written(tmp_path, monkeypatch, capsys
     assert "rms reprojection error 0.80 px" in capsys.readouterr().out
     assert "not under 0.5 px" in caplog.text and "moves 30%" in caplog.text
     assert "in only 0 views (the most is 12)" in caplog.text
+    assert "wrote nothing" in caplog.text and not out.exists()
+
+
+def test_the_command_line_refuses_a_clip_of_a_board_kept_face_on(tmp_path, capsys, caplog):
+    clip = write_clip(tmp_path / "board.mp4", views(tilt=0.02, count=20))
+    out = tmp_path / "tello.json"
+    assert calibration.main(options(file=clip, out=out)) == 1
+    assert "calibrated from" in capsys.readouterr().out
+    assert "refitted on half the views" in caplog.text and "in only 0 views" in caplog.text
     assert "wrote nothing" in caplog.text and not out.exists()
 
 

@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import pytest
 
-from heimdall_drone import calibration
+from heimdall_drone import calibration, calibration_checks
 from heimdall_drone.calibration import calibrate, calibrate_checked, find_corners
 from heimdall_drone.camera_model import CalibrationError, CameraModel, Undistorter
 from heimdall_drone.frames import Frame
@@ -127,28 +127,80 @@ def test_calibrating_recovers_the_camera_the_views_were_made_with():
 
 
 def test_a_well_filmed_board_passes_every_check():
-    result = calibrate_checked(to_frames(views()), PATTERN, SQUARE_MM)
-    assert result.checks.focal_spread < calibration.MAX_FOCAL_SPREAD
-    assert result.checks.tilted_views >= calibration.MIN_TILTED_VIEWS
+    result = calibrate_checked(to_frames(views(tilt=0.8)), PATTERN, SQUARE_MM)
+    assert result.checks.focal_spread < calibration_checks.MAX_FOCAL_SPREAD
+    assert result.checks.tilted_views >= 2 * calibration_checks.MIN_TILTED_VIEWS
     assert result.problems() == []
 
 
 def test_a_board_kept_face_on_fails_the_tilt_check_whatever_its_error():
     result = calibrate_checked(to_frames(views(tilt=0.1, count=20)), PATTERN, SQUARE_MM)
-    assert result.model.rms_px < calibration.GOOD_RMS_PX
+    assert result.model.rms_px < calibration_checks.GOOD_RMS_PX
     assert result.checks.tilted_views == 0 and result.checks.max_tilt_deg < 10
     assert any("tilted 30 degrees or more in only 0 views" in p for p in result.problems())
 
 
-def test_a_focal_length_that_moves_between_halves_is_refused():
+def test_a_board_kept_face_on_lets_the_focal_length_move_when_refitted():
+    # About 1 degree of tilt: clean renders pin the focal length down from as little as
+    # 0.1 rad, but a nearly flat board cannot, as C1 on 2026-11-24 could not.
+    result = calibrate_checked(to_frames(views(tilt=0.02, count=20)), PATTERN, SQUARE_MM)
+    assert result.checks.focal_spread > calibration_checks.MAX_FOCAL_SPREAD
+    assert any("so the views do not pin it down" in p for p in result.problems())
+
+
+def test_the_focal_length_is_refitted_on_alternate_views_and_each_half(monkeypatch):
+    fitted = []
+    real_fit = calibration._fit
+
+    def recorded_fit(views, *rest):
+        fitted.append([id(view) for view in views])
+        return real_fit(views, *rest)
+
+    monkeypatch.setattr(calibration, "_fit", recorded_fit)
+    calibrate_checked(to_frames(views()), PATTERN, SQUARE_MM)
+    every = fitted[0]
+    assert len(every) == 14
+    assert fitted[1:] == [every[0::2], every[1::2], every[:7], every[7:]]
+
+
+def test_a_half_that_opencv_cannot_fit_fails_the_focal_check(monkeypatch):
+    calls = []
+    real = cv2.calibrateCamera
+
+    def failing_on_a_half(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 3:
+            raise cv2.error("degenerate views")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cv2, "calibrateCamera", failing_on_a_half)
+    result = calibrate_checked(to_frames(views()), PATTERN, SQUARE_MM)
+    assert result.problems() == [
+        "OpenCV could not refit the camera on half the views, "
+        "so the views do not pin the focal length down"
+    ]
+
+
+def test_views_that_opencv_cannot_fit_at_all_raise_a_calibration_error(monkeypatch):
+    def failing(*args, **kwargs):
+        raise cv2.error("degenerate views")
+
+    monkeypatch.setattr(cv2, "calibrateCamera", failing)
+    with pytest.raises(CalibrationError, match="OpenCV could not fit the camera to 14 views"):
+        calibrate_checked(to_frames(views()), PATTERN, SQUARE_MM)
+
+
+def test_a_focal_length_that_moves_on_half_the_views_is_refused():
     model = true_model()
-    unstable = calibration.Calibration(model, calibration.Checks(0.4, 9, 40.0))
-    assert [p for p in unstable.problems() if "moves 40% between halves" in p]
+    unstable = calibration_checks.Calibration(model, calibration_checks.Checks(0.4, 9, 40.0))
+    assert [p for p in unstable.problems() if "moves 40% from the full fit" in p]
     assert len(unstable.problems()) == 1
 
 
 def test_a_poor_error_alone_is_refused():
-    poor = calibration.Calibration(true_model(rms_px=0.8), calibration.Checks(0.01, 9, 40.0))
+    poor = calibration_checks.Calibration(
+        true_model(rms_px=0.8), calibration_checks.Checks(0.01, 9, 40.0)
+    )
     assert poor.problems() == ["the reprojection error is 0.80 px, not under 0.5 px"]
 
 

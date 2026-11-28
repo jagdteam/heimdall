@@ -5,7 +5,7 @@ coefficients, saved as JSON (drone/camera/README.md) to undistort later frames.
 
 A low error alone does not prove a calibration: a board kept nearly face-on fits
 almost any focal length (decision 0007, step 2). So the focal length must also
-hold across halves of the views, with the board tilted 30 degrees in enough of them.
+hold when refitted on half the views, with the board tilted 30 degrees in enough of them.
 
     python -m heimdall_drone.calibration --file clip.mp4 --pattern 9x6 --square-mm 25 \\
         --out drone/camera/tello.json [--every 10]
@@ -13,15 +13,20 @@ hold across halves of the views, with the board tilted 30 degrees in enough of t
 
 import argparse
 import logging
+import math
 import sys
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
 from pathlib import Path
 
 import av
 import cv2
 import numpy as np
 
+from heimdall_drone.calibration_checks import (
+    MIN_TILT_DEG,
+    Calibration,
+    Checks,
+)
 from heimdall_drone.camera_model import (
     CalibrationError,
     CameraModel,
@@ -34,14 +39,6 @@ from heimdall_drone.recording import RecordingError, read_recording
 
 log = logging.getLogger("heimdall_drone.calibration")
 
-# The ticket's bar: a calibration is good when its reprojection error is under this.
-GOOD_RMS_PX = 0.5
-# Refitting on each half of the views (alternate views, first and second half)
-# must land within this fraction of the focal length found from all of them.
-MAX_FOCAL_SPREAD = 0.05
-# Views that must show the board tilted this much from face-on, and how many.
-MIN_TILT_DEG = 30.0
-MIN_TILTED_VIEWS = 3
 # Fewer board views than this cannot pin the lens down.
 MIN_VIEWS = 10
 # A view whose corners moved less than this, on average, from the last kept view adds nothing.
@@ -63,46 +60,6 @@ def find_corners(bgr: np.ndarray, pattern: Pattern) -> np.ndarray | None:
     # OpenCV's builds differ on whether corners come as (N, 1, 2) or (N, 2); this gives (N, 1, 2).
     refined = cv2.cornerSubPix(gray, corners.reshape(-1, 1, 2), (11, 11), (-1, -1), criteria)
     return refined.reshape(-1, 1, 2)
-
-
-@dataclass(frozen=True)
-class Checks:
-    """How far a calibration can be trusted beyond its reprojection error: the
-    focal length's spread when refitted on halves of the views (a fraction of
-    the focal length), how many views show the board tilted MIN_TILT_DEG or
-    more, and the most it is tilted in any view, in degrees."""
-
-    focal_spread: float
-    tilted_views: int
-    max_tilt_deg: float
-
-
-@dataclass(frozen=True)
-class Calibration:
-    """A camera model and the checks on it."""
-
-    model: CameraModel
-    checks: Checks
-
-    def problems(self) -> list[str]:
-        """Why the model cannot be trusted, one line each; empty when it can."""
-        found = []
-        if self.model.rms_px >= GOOD_RMS_PX:
-            found.append(
-                f"the reprojection error is {self.model.rms_px:.2f} px, not under {GOOD_RMS_PX} px"
-            )
-        if self.checks.focal_spread > MAX_FOCAL_SPREAD:
-            found.append(
-                f"the focal length moves {self.checks.focal_spread:.0%} between halves of the "
-                f"views, more than {MAX_FOCAL_SPREAD:.0%}, so the views do not pin it down"
-            )
-        if self.checks.tilted_views < MIN_TILTED_VIEWS:
-            found.append(
-                f"the board is tilted {MIN_TILT_DEG:.0f} degrees or more in only "
-                f"{self.checks.tilted_views} views (the most is {self.checks.max_tilt_deg:.0f}), "
-                f"and {MIN_TILTED_VIEWS} are needed"
-            )
-        return found
 
 
 def calibrate(
@@ -167,7 +124,13 @@ def _check(
     each view's tilt: the angle between the board's normal and the camera's axis."""
     focal = _focal(model)
     halves = [views[0::2], views[1::2], views[: len(views) // 2], views[len(views) // 2 :]]
-    spread = max(abs(_focal(_fit(half, size, pattern, square_mm)[0]) - focal) for half in halves)
+    try:
+        spread = max(
+            abs(_focal(_fit(half, size, pattern, square_mm)[0]) - focal) for half in halves
+        )
+    except CalibrationError as error:
+        log.warning("%s", error)
+        spread = math.inf
     tilts = [float(np.degrees(np.arccos(abs(cv2.Rodrigues(r)[0][2, 2])))) for r in rotations]
     return Checks(
         spread / focal, sum(tilt >= MIN_TILT_DEG for tilt in tilts), max(tilts, default=0.0)
@@ -194,12 +157,18 @@ def _fit(
     views: list[np.ndarray], size: tuple[int, int], pattern: Pattern, square_mm: float
 ) -> tuple[CameraModel, list[np.ndarray]]:
     """Runs OpenCV's calibration on the corners of the kept views: the model,
-    and each view's board rotation."""
+    and each view's board rotation. Raises CalibrationError when OpenCV cannot fit them."""
     board = np.zeros((pattern[0] * pattern[1], 3), np.float32)
     board[:, :2] = np.mgrid[0 : pattern[0], 0 : pattern[1]].T.reshape(-1, 2) * square_mm
-    rms, matrix, distortion, rotations, _ = cv2.calibrateCamera(
-        [board] * len(views), views, size, None, None, flags=FLAGS
-    )
+    try:
+        rms, matrix, distortion, rotations, _ = cv2.calibrateCamera(
+            [board] * len(views), views, size, None, None, flags=FLAGS
+        )
+    except cv2.error as error:
+        reason = getattr(error, "err", None) or error
+        raise CalibrationError(
+            f"OpenCV could not fit the camera to {len(views)} views: {reason}"
+        ) from error
     model = CameraModel(
         size[0],
         size[1],
@@ -276,7 +245,8 @@ def main(argv: list[str]) -> int:
     summary = (
         f"calibrated from {model.views} views of {seen} frames, "
         f"rms reprojection error {model.rms_px:.2f} px, "
-        f"focal length {_focal(model):.0f} px (moves {checks.focal_spread:.1%} across halves), "
+        f"focal length {_focal(model):.0f} px "
+        f"(moves up to {checks.focal_spread:.1%} on half the views), "
         f"board tilted {MIN_TILT_DEG:.0f} degrees or more in {checks.tilted_views} views "
         f"(most {checks.max_tilt_deg:.0f})"
     )

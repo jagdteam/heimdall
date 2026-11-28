@@ -20,7 +20,7 @@ From `drone/`, with the clip of the board:
   barely moved from the last kept view are left out.
 
 It prints one line, like `calibrated from 40 views of 1308 frames, rms
-reprojection error 0.31 px, focal length 1050 px (moves 1.2% across halves),
+reprojection error 0.31 px, focal length 1050 px (moves up to 1.2% on half the views),
 board tilted 30 degrees or more in 9 views (most 41), wrote camera/tello.json`.
 
 A low error alone does not prove the model: a board kept nearly face-on fits
