@@ -1,0 +1,94 @@
+"""The ORB-SLAM3 runner's stdout protocol: JSON lines, one per frame with the
+camera pose, and one map of points every 15 frames. Also the counts the bridge
+keeps, which become its summary line."""
+
+import json
+import threading
+from dataclasses import dataclass, field
+
+import numpy as np
+
+# A camera pose is a row-major 4x4 matrix, so 16 numbers.
+POSE_VALUES = 16
+# The tracking state that counts as good in the summary.
+OK_STATE = "OK"
+
+
+@dataclass(frozen=True)
+class FrameResult:
+    """What the runner says about one frame: its index, the time it gave it,
+    its tracking state (OK, LOST, NOT_INITIALIZED...), and the camera-to-world
+    4x4 pose, or None when it has none."""
+
+    index: int
+    time_s: float
+    state: str
+    pose: np.ndarray | None
+
+
+@dataclass(frozen=True)
+class MapPoints:
+    """The runner's map as of frame index: an n x 3 array of world points."""
+
+    index: int
+    points: np.ndarray
+
+
+def parse_line(line: str) -> FrameResult | MapPoints:
+    """Reads one runner stdout line. Raises ValueError, saying what is wrong,
+    for anything that is not a frame line or a map line, so the reader can log
+    it and go on."""
+    try:
+        data = json.loads(line)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"not JSON: {error}") from error
+    if not isinstance(data, dict) or "i" not in data:
+        raise ValueError("not an object with an i")
+    try:
+        index = int(data["i"])
+        if "points" in data:
+            points = np.array(data["points"], dtype=float).reshape(-1, 3)
+            return MapPoints(index, points)
+        pose = data["pose"]
+        matrix = None if pose is None else np.array(pose, dtype=float)
+        if matrix is not None and matrix.shape != (POSE_VALUES,):
+            raise ValueError(f"a pose has {POSE_VALUES} numbers, not {matrix.size}")
+        return FrameResult(
+            index,
+            float(data["t"]),
+            str(data["state"]),
+            None if matrix is None else matrix.reshape(4, 4),
+        )
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"missing or wrong field: {error!r}") from error
+
+
+@dataclass
+class SlamStats:
+    """What a run did: frames written to the runner, frames dropped because it
+    was slow, frame results read back (and how many were OK), lines that were
+    not the protocol, and the size of the latest map."""
+
+    frames_sent: int = 0
+    frames_dropped: int = 0
+    results: int = 0
+    ok: int = 0
+    bad_lines: int = 0
+    last_map_points: int = 0
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def add_result(self, result: FrameResult) -> None:
+        """Counts one frame result, and whether it was OK."""
+        with self._lock:
+            self.results += 1
+            self.ok += result.state == OK_STATE
+
+    def summary(self) -> str:
+        """The run in one line: frames sent and dropped, the share of results
+        that were OK, and the points in the last map."""
+        share = 100 * self.ok / self.results if self.results else 0.0
+        return (
+            f"{self.frames_sent} frames sent, {self.frames_dropped} dropped, "
+            f"{share:.1f}% of {self.results} results OK, "
+            f"{self.last_map_points} points in the last map"
+        )
