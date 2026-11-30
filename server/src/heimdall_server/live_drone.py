@@ -21,7 +21,7 @@ from pathlib import Path
 from heimdall_server.altitude import AltitudeTracker, NodeReference
 from heimdall_server.checks import UNKNOWN_NODE, NodeKeys
 from heimdall_server.drone_checks import STATE_TOPIC, DroneAccepted, DroneChecker, DroneRejected
-from heimdall_server.drone_flight import DroneFlight, DroneWriter
+from heimdall_server.drone_flight import Announce, DroneFlight, DroneWriter
 from heimdall_server.drop_log import DropLog
 from heimdall_server.settings import DroneSettings, InfluxSettings, SettingsError
 from heimdall_server.store import Store, StoreError, now_ms
@@ -52,10 +52,13 @@ class DroneFeed:
         settings: DroneSettings,
         reference: Callable[[int], NodeReference | None],
         writer: DroneWriter,
+        announce: Announce | None = None,
     ) -> None:
         """Checks with checker, measures against the settings' ceiling and alert
         margin, corrects with reference(ts), the node's newest pressure and
-        whether it is ok, and stores with writer."""
+        whether it is ok, stores with writer, and hands each altitude to
+        announce for the drone laptop."""
+        self._announce = announce
         self._checker = checker
         self._settings = settings
         self._reference = reference
@@ -108,7 +111,8 @@ class DroneFeed:
         """The drone's flight, started the first time it sends an accepted state."""
         if drone not in self._flights:
             tracker = AltitudeTracker(self._settings.ceiling_m, self._settings.alert_margin_m)
-            self._flights[drone] = DroneFlight(drone, tracker, self._reference, self._writer)
+            flight = DroneFlight(drone, tracker, self._reference, self._writer, self._announce)
+            self._flights[drone] = flight
         return self._flights[drone]
 
 
@@ -136,9 +140,12 @@ class LiveDronePlan:
             raise SettingsError(f"{KEY_SETTING}: {error}") from error
         return cls(keys, DroneSettings.from_env(env), InfluxSettings.from_env(env))
 
-    def open(self, reference: Callable[[int], NodeReference | None]) -> "RunningLiveDrone":
-        """Opens the feed, ready to receive; its thread starts with start()."""
-        return RunningLiveDrone(self, reference)
+    def open(
+        self, reference: Callable[[int], NodeReference | None], announce: Announce | None = None
+    ) -> "RunningLiveDrone":
+        """Opens the feed, ready to receive, handing each altitude to announce
+        for the drone laptop; its thread starts with start()."""
+        return RunningLiveDrone(self, reference, announce)
 
 
 class RunningLiveDrone:
@@ -146,10 +153,16 @@ class RunningLiveDrone:
     InfluxDB and its own thread. An unexpected failure ends it: the error is
     kept for the server to report, and on_failure asks the server to stop."""
 
-    def __init__(self, plan: LiveDronePlan, reference: Callable[[int], NodeReference | None]):
+    def __init__(
+        self,
+        plan: LiveDronePlan,
+        reference: Callable[[int], NodeReference | None],
+        announce: Announce | None = None,
+    ):
         """Opens the store and the feed."""
         self._store = Store(plan.influx)
-        self._feed = DroneFeed(DroneChecker(plan.keys), plan.drone, reference, self._store)
+        checker = DroneChecker(plan.keys)
+        self._feed = DroneFeed(checker, plan.drone, reference, self._store, announce)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.error: Exception | None = None

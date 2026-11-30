@@ -10,6 +10,10 @@ from typing import Protocol
 
 from heimdall_server.altitude import Altitude, AltitudeTracker, DroneState, NodeReference
 
+# Where a live flight hands each altitude for the drone laptop: the drone, the
+# laptop's ts of the state it is for, and the altitude.
+Announce = Callable[[str, int, Altitude], None]
+
 log = logging.getLogger(__name__)
 
 
@@ -25,7 +29,8 @@ class DroneWriter(Protocol):
 
 class DroneFlight:
     """Follows one drone: works out each state's altitude, logs each takeoff
-    and landing, and stores the state and, while flying, its altitude."""
+    and landing, and stores the state and, while flying, its altitude, which a
+    live flight also announces for the drone laptop."""
 
     def __init__(
         self,
@@ -33,9 +38,13 @@ class DroneFlight:
         tracker: AltitudeTracker,
         reference: Callable[[int], NodeReference | None],
         writer: DroneWriter,
+        announce: Announce | None = None,
     ) -> None:
         """Follows the given drone with its own tracker. reference(ts) gives the
-        node's newest pressure and whether the node is ok at ts."""
+        node's newest pressure and whether the node is ok at ts. announce, for
+        a live flight only, takes each altitude for the drone laptop; a replayed
+        flight has none, since its old ts would mean nothing to the laptop."""
+        self._announce = announce
         self._drone = drone
         self._tracker = tracker
         self._reference = reference
@@ -44,11 +53,14 @@ class DroneFlight:
     def take(self, state: DroneState) -> Altitude | None:
         """Takes the drone's next state, stores it and its altitude, and returns
         the altitude, or None on the ground. A store failure is raised, after
-        the tracker has taken the state, so the flight is followed either way."""
+        the tracker has taken the state and the altitude is announced, so the
+        flight is followed and the laptop told either way."""
         was_flying = self._tracker.flying
         altitude = self._tracker.update(state, self._reference(state.ts))
         if self._tracker.flying != was_flying:
             log.info("%s %s", self._drone, "took off" if self._tracker.flying else "landed")
+        if altitude is not None and self._announce is not None:
+            self._announce(self._drone, state.ts, altitude)
         self._writer.write_drone_state(state)
         if altitude is not None:
             self._writer.write_drone_altitude(self._drone, state.ts, altitude)
