@@ -21,8 +21,9 @@ from heimdall_server.altitude import Altitude, DroneState
 from heimdall_server.position_queries import (
     FAR_FUTURE,
     LATEST_DROP_FLUX,
+    LATEST_POSITION_FLUX,
     LATEST_RESET_FLUX,
-    NEWEST_READING_FLUX,
+    READING_AT_FLUX,
 )
 from heimdall_server.reading_fields import DECIMAL_FIELDS, FLAG_FIELDS, INTEGER_FIELDS, Reading
 
@@ -210,17 +211,42 @@ class Store:
         reset = self._query(LATEST_RESET_FLUX.format(**quoted), f"node_reset {node}")
         reset_ms = time_ms(reset[0]) if reset else None
         start = (EPOCH + (reset_ms or 0) * ONE_MS).isoformat()
-        flux = NEWEST_READING_FLUX.format(start=flux_string(start), **quoted)
-        newest = self._query(flux, f"the last node_reading of {node}")
+        reading = self._newest_reading(node, start, quoted)
         flux = LATEST_DROP_FLUX.format(start=flux_string(start), **quoted)
         drop = self._query(flux, f"the newest node_reject of {node}")
-        reading = stored_reading(node, newest[0]) if newest else None
         return NodePosition(
             last=(reading.boot, reading.seq) if reading else None,
             reset_ms=reset_ms,
             newest=reading,
             last_drop_ms=time_ms(drop[0]) if drop else None,
         )
+
+    def _newest_reading(self, node: str, start: str, quoted: dict) -> Reading | None:
+        """The node's reading with the highest (boot, seq) from start on, or
+        None when it has none: its time, boot, and seq first, then that one
+        reading whole from its millisecond, so only boot and seq of the others
+        are read. A stored reading the server cannot read back raises
+        StoreError naming the node, which the callers retry, as for InfluxDB
+        being down, rather than a ValueError that would stop the server."""
+        flux = LATEST_POSITION_FLUX.format(start=flux_string(start), **quoted)
+        top = self._query(flux, f"the last node_reading of {node}")
+        if not top:
+            return None
+        boot, seq, at_ms = top[0].values.get("boot"), top[0].values.get("seq"), time_ms(top[0])
+        at = EPOCH + at_ms * ONE_MS
+        what = f"the node_reading of {node} at {at.isoformat()}"
+        if not isinstance(boot, int) or not isinstance(seq, int):
+            raise StoreError(f"could not read back {what}: boot {boot!r} and seq {seq!r}")
+        span = {"start": at.isoformat(), "stop": (at + ONE_MS).isoformat()}
+        span = {name: flux_string(value) for name, value in span.items()}
+        flux = READING_AT_FLUX.format(boot=boot, seq=seq, **span, **quoted)
+        found = self._query(flux, what)
+        if not found:
+            raise StoreError(f"could not read back {what}: boot {boot} seq {seq} is gone")
+        try:
+            return stored_reading(node, found[0])
+        except ValueError as error:
+            raise StoreError(f"could not read back {what}: {error}") from error
 
     def _write(self, point: Point, what: str) -> None:
         """Sends one point to the bucket, raising StoreError that names what it was for."""
