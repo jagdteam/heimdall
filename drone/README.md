@@ -156,6 +156,29 @@ So the tracker does not always keep every message under 100 ms. Gjallarhorn's 0.
 .venv/bin/python -m heimdall_drone.drift.replay flight.mp4 --port 11112 --seconds 60
 ```
 
+## Find the beacon
+
+While armed, the node blinks its orange (D2) and blue (D4) LEDs together at 2 Hz, 250 ms on and 250 ms off (HMDL-93). The beacon finder looks for that blink in the Tello's picture so Gjallarhorn's Home mode can turn toward the node. Colour and shape are too blurred in the Tello's video to use, so the blink is the signal.
+
+**How.** Each frame is shrunk to 480x360. Over the last 1 s of frames, every pixel's brightness (the brightest of blue, green, red, so the blue LED counts) is fitted with a 2 Hz wave by least squares. A pixel is blinking when the wave's swing is at least 6 gray levels, the wave explains at least half of its brightness changes, and its swing is at least a quarter of the picture's strongest. Steady lamps and windows have no swing; other rates and single flickers fit badly (on test scenes, 1.75 to 2.25 Hz passes, 1.5 and 2.5 Hz do not). Blinking pixels are grouped into blobs, and the beacon is the strongest pair that sits side by side (tilted at most 35 degrees), blinks in phase (at most 60 degrees apart in the cycle) and is at most 0.3 of the picture's width apart, so a dimmer reflection below loses. With no such pair it is the strongest blob alone. Nothing is reported until 0.75 s of video has been seen. One frame takes about 18 ms on the laptop.
+
+**Tee.** Only one program can listen on the relay's port, so the tee listens on 11112 and passes every datagram on unchanged to SLAM (11116) and the finder (11117).
+
+```
+.venv/bin/python -m heimdall_drone.beacon.tee
+.venv/bin/python -m heimdall_drone.beacon.live --relay-port 11117 --gj-port 11114 --record beacon.csv
+```
+
+**Message.** The live tracker's envelope and key (`HEIMDALL_TRACKER_KEY`), one datagram per measured frame to 127.0.0.1:11114, with `ds` always present: `{"v":1,"seq":..,"ts":..,"sent":..,"dx":..,"dy":..,"ok":..,"ds":..}`. `dx`, `dy` are the beacon's centre (halfway between the two LEDs, or the one LED seen) from the picture's centre in full-frame pixels, + right and + down. `ds` is the pixel distance between the two LEDs, 1.0 when one or none was found. `ok` is false, with dx, dy 0, when no beacon is seen.
+
+**Recorded flight.** Prints, per second, frames found and the median dx, dy, ds where found; `--csv` saves a row per frame and `--debug-mp4` the shrunk frames with every blinking blob ringed and the beacon's pair joined.
+
+```
+.venv/bin/python -m heimdall_drone.beacon.offline --file flight.mp4 --csv beacon.csv --debug-mp4 beacon-debug.mp4
+```
+
+So far this is checked only on made-up scenes (with H.264 compression), not yet on a real flight.
+
 ## Count people
 
 YOLOv8s finds the people in each frame and ByteTrack follows each one from frame to frame, through Ultralytics, on the Mac's GPU. Frames are shrunk to the Tello's 960 px first, and phone clips filmed in portrait are turned upright. Installing it brings PyTorch, about 1 GB. The model (22 MB) downloads into `drone/models/` the first time, which git ignores.
