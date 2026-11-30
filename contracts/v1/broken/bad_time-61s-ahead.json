@@ -1,0 +1,14 @@
+{
+  "reason": "bad_time",
+  "what": "61s-ahead",
+  "about": "ts is 61 s ahead of the server clock; at most 60 s is allowed.",
+  "topic": "heimdall/v1/node/node-01/reading",
+  "now_ms": 1794212284678,
+  "reset_ms": null,
+  "before": [],
+  "message": [
+    "eyJhbGciOiJFUzI1NiJ9",
+    "eyJ2IjoxLCJub2RlIjoibm9kZS0wMSIsImJvb3QiOjMsInNlcSI6NTEyMDQsInRzIjoxNzk0MjEyMzQ1Njc4LCJ1cF9tcyI6OTAxNTAwMCwicF9ocGEiOjEwMDkuODQyLCJ0ZW1wX2MiOjIxLjYzLCJ0aWx0X2RlZyI6MC4yLCJhcm1lZCI6dHJ1ZSwidGFtcGVyIjpmYWxzZX0",
+    "ZeXuLJNQxkXZ_OuGBW6wuDc8r_bNrZ8dsg4NADlKjt-4p0MW283Mkb3bHhIIFusRbXqBxN0us-0o_WznnEmdfA"
+  ]
+}

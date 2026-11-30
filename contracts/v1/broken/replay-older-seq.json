@@ -1,18 +1,20 @@
 {
   "reason": "replay",
+  "what": "older-seq",
   "about": "seq 51203 after seq 51204 of the same boot.",
   "topic": "heimdall/v1/node/node-01/reading",
   "now_ms": 1794212345678,
+  "reset_ms": null,
   "before": [
     [
       "eyJhbGciOiJFUzI1NiJ9",
       "eyJ2IjoxLCJub2RlIjoibm9kZS0wMSIsImJvb3QiOjMsInNlcSI6NTEyMDQsInRzIjoxNzk0MjEyMzQ1Njc4LCJ1cF9tcyI6OTAxNTAwMCwicF9ocGEiOjEwMDkuODQyLCJ0ZW1wX2MiOjIxLjYzLCJ0aWx0X2RlZyI6MC4yLCJhcm1lZCI6dHJ1ZSwidGFtcGVyIjpmYWxzZX0",
-      "ymmBFPWd4I9pAmSzeNoF40kJruXhbXiOeMAB3cDX6O71ve86V1PsuFBJduyIAt89ciT9Lel-Uh1j5NPImpbKVg"
+      "ZeXuLJNQxkXZ_OuGBW6wuDc8r_bNrZ8dsg4NADlKjt-4p0MW283Mkb3bHhIIFusRbXqBxN0us-0o_WznnEmdfA"
     ]
   ],
   "message": [
     "eyJhbGciOiJFUzI1NiJ9",
     "eyJ2IjoxLCJub2RlIjoibm9kZS0wMSIsImJvb3QiOjMsInNlcSI6NTEyMDMsInRzIjoxNzk0MjEyMzQ1Njc4LCJ1cF9tcyI6OTAxNTAwMCwicF9ocGEiOjEwMDkuODQyLCJ0ZW1wX2MiOjIxLjYzLCJ0aWx0X2RlZyI6MC4yLCJhcm1lZCI6dHJ1ZSwidGFtcGVyIjpmYWxzZX0",
-    "fcbvIkTN9Wwl4SPaAplSzie5SNokH1gXYTK3IciI-D460EkSVvYOP1ZXsohXBmpc-ydz-gPKLUFT0LEB2nQgbw"
+    "q2h9Za7g2QrQwbzSfOWxO7XIgyVjgSaYepOTtI1OpZGE5peVPFb-kXT2O1EoSvH4ZuUSCnRR03IskvSriu09Rw"
   ]
 }
