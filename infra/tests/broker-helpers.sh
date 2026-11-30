@@ -48,7 +48,7 @@ write_env_file() {
 # server rights to publish each node's state and each drone's altitude, so the
 # tests can show what floor-view receives. They stand in for the server's own
 # rules for those topics, which come with the server's code for them
-# (docs/data-schema.md, Server to drone laptop). The file is rewritten in
+# (docs/data-schema.md, Messages at a glance). The file is rewritten in
 # place, so a running broker's mount keeps pointing at it.
 write_test_acl() {
   {
