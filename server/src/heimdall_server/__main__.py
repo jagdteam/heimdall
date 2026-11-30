@@ -11,6 +11,8 @@ python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from 
     from a Gjallarhorn flight log with --replay-flight (server/README.md).
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
+python -m heimdall_server [--env-file PATH] clear-tamper NODE --reason TEXT
+    Ends NODE's held tamper once it has been checked, within 5 s (server/README.md).
 python -m heimdall_server [--env-file PATH] gap-report [--node NODE] --start TIME --end TIME
         [--csv PATH]
     Reports the readings a node sent in a time range against those expected,
@@ -23,12 +25,8 @@ Log lines go to stderr and start with "server:".
 
 import argparse
 import logging
-import os
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
-
-from dotenv import dotenv_values
 
 from heimdall_server.acks import (
     AckSigner,
@@ -42,27 +40,19 @@ from heimdall_server.cli import parse_args
 from heimdall_server.gap_output import format_report, write_csv
 from heimdall_server.gap_reader import read_report, to_ms
 from heimdall_server.live_drone import LiveDronePlan
+from heimdall_server.operator_records import clear_tamper, reset_node
 from heimdall_server.replay import ReplayPlan
 from heimdall_server.serving import serve
-from heimdall_server.settings import InfluxSettings, Settings, SettingsError, server_key_path
+from heimdall_server.settings import (
+    InfluxSettings,
+    Settings,
+    SettingsError,
+    read_env,
+    server_key_path,
+)
 from heimdall_server.store import Store, StoreError
 
 log = logging.getLogger("heimdall_server")
-
-
-def read_env(env_file: Path) -> dict[str, str]:
-    """Reads every value from the env file. A variable already set in the
-    shell wins over the file, as usual for .env files. Values are read as
-    written, with no ${...} filled in, so a $ in a password is seen and refused."""
-    if not env_file.is_file():
-        raise SettingsError(f"no env file at {env_file}; copy .env.example to .env (README.md)")
-    values = {
-        key: value
-        for key, value in dotenv_values(env_file, interpolate=False).items()
-        if value is not None
-    }
-    values.update(os.environ)
-    return values
 
 
 def load_settings(env_file: Path) -> Settings:
@@ -106,24 +96,9 @@ def load_signer(settings: Settings) -> AckSigner:
         raise SettingsError(f"SERVER_PRIVATE_KEY_PATH: {error}") from error
 
 
-def reset_node(env_file: Path, node: str, why: str) -> int:
-    """Writes a node_reset point for the node now, with the reason, and returns
-    the exit code: 0 once InfluxDB has it, 1 when the settings are refused or
-    InfluxDB cannot take it. Needs only the InfluxDB settings."""
-    try:
-        settings = InfluxSettings.from_env(read_env(env_file))
-    except SettingsError as error:
-        log.error("%s", error)
-        return 1
-    with Store(settings) as store:
-        try:
-            at = store.write_reset(node, why)
-        except StoreError as error:
-            log.error("%s", error)
-            return 1
-    when = datetime.fromtimestamp(at / 1000, UTC).isoformat(timespec="milliseconds")
-    print(f"reset {node} at {when} ({why})", flush=True)
-    return 0
+# The operator's record commands: reset-node after a flash erase, clear-tamper
+# to end a held tamper (ADR 0006).
+OPERATOR_RECORDS = {"reset-node": reset_node, "clear-tamper": clear_tamper}
 
 
 def gap_report(env_file: Path, args: argparse.Namespace) -> int:
@@ -174,8 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="server: %(levelname)s %(message)s", stream=sys.stderr
     )
-    if args.command == "reset-node":
-        return reset_node(args.env_file, args.node, args.reason)
+    if args.command in OPERATOR_RECORDS:
+        return OPERATOR_RECORDS[args.command](args.env_file, args.node, args.reason)
     if args.command == "gap-report":
         return gap_report(args.env_file, args)
     if args.command == "make-server-key":

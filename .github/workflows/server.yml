@@ -55,8 +55,31 @@ jobs:
         with:
           python-version: "3.11"
 
+      # -c constraints.txt holds every package, and every package those need,
+      # to the exact version committed there, so CI installs the same versions
+      # on any day. server/README.md says how to update it.
       - name: Install the server and its dev tools
-        run: python -m pip install --no-input --disable-pip-version-check -e ".[dev]"
+        run: python -m pip install --no-input --disable-pip-version-check -c constraints.txt -e ".[dev]"
+
+      # pip installs a package missing from constraints.txt at whatever version
+      # is newest, so a dependency added to pyproject.toml without updating the
+      # file would slip in unpinned. Every installed package except the server
+      # itself and pip's own tools must be in it.
+      - name: Fail on any package not in constraints.txt
+        run: |
+          python - <<'EOF'
+          import re
+          import sys
+          from importlib.metadata import distributions
+          def norm(name):
+              return re.sub(r"[-_.]+", "-", name).lower()
+          pinned = {norm(line.split("==")[0]) for line in open("constraints.txt") if "==" in line}
+          installed = {norm(dist.metadata["Name"]) for dist in distributions()}
+          missing = sorted(installed - pinned - {"heimdall-server", "pip", "setuptools", "wheel"})
+          if missing:
+              sys.exit(f"not in constraints.txt: {', '.join(missing)}; see server/README.md")
+          print("every installed package is in constraints.txt")
+          EOF
 
       - name: Lint
         run: ruff check .

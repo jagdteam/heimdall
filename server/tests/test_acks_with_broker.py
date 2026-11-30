@@ -80,7 +80,8 @@ def test_an_accepted_reading_gets_a_signed_ok_ack(broker, node, server_env):
 
 def test_each_ack_carries_the_state_after_its_reading(broker, node, server_env):
     """Unarmed, tamper, and rejecting each reach the node in the ack of the
-    reading that caused them, and a re-armed fresh reading goes back to ok.
+    reading that caused them, and a re-armed fresh reading stays tamper, held
+    until an operator clears it.
     (Stale is in test_handling.py: here, the reset each test starts with
     drops a reading old enough to be stale as a replay.)"""
     server = ServerProcess(server_env)
@@ -92,7 +93,7 @@ def test_each_ack_carries_the_state_after_its_reading(broker, node, server_env):
             send(acks, node, tamper=True)
             assert checked_ack(acks, server_env)["state"] == "tamper"
             send(acks, node)
-            assert checked_ack(acks, server_env)["state"] == "ok"
+            assert checked_ack(acks, server_env)["state"] == "tamper"
             # A message that fails a check makes the node rejecting for 60 s.
             acks.publish("not.a.jws")
             server.wait_for("dropped a message from node-01: malformed")

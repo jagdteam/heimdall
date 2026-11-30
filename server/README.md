@@ -17,8 +17,21 @@ Once per clone, from this folder, make the virtualenv with Python 3.11 or newer 
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -c constraints.txt -e ".[dev]"
 ```
+
+`-c constraints.txt` installs the exact versions committed in `constraints.txt`, the same ones CI installs, so two installs a month apart get the same packages. `pyproject.toml` keeps the ranges each dependency may move within.
+
+## Update the pinned versions
+
+`constraints.txt` is made from `pyproject.toml` by [uv](https://docs.astral.sh/uv/). Update it after changing a dependency in `pyproject.toml`, or to take newer versions within its ranges, from this folder:
+
+```
+uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 --upgrade -o constraints.txt
+.venv/bin/pip install -c constraints.txt -e ".[dev]"
+```
+
+`--upgrade` takes the newest version of every package within the ranges; leave it out to keep every current pin and add only what is new. `--universal` writes one file for every operating system, and `--python-version 3.11` picks versions that work on the oldest Python the server allows. Run the tests (Test and lint), then commit `constraints.txt` with the change. CI fails if any installed package is missing from it.
 
 ## Configure
 
@@ -33,7 +46,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node; until then, see Try it without the node |
 | `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
-The server also needs the InfluxDB keys, refused the same way. The `reset-node` and `gap-report` commands below need only these:
+The server also needs the InfluxDB keys, refused the same way. The `reset-node` and `gap-report` commands below need only these, and `clear-tamper` these and `NODE_PUBLIC_KEY_PATH`:
 
 | Key | Value |
 |---|---|
@@ -72,7 +85,7 @@ One that fails is dropped, stored as a `node_reject` point, and logged with the 
 server: WARNING dropped a message from node-01: bad_signature (the signature does not verify; 1 bad_signature from it so far)
 ```
 
-A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the server started), `unarmed`, `ok`. It stores each one as a `node_state` point, with `age_s`, the age of the node's newest reading, left out before its first since the server started, and logs each node's first state and every change, such as `server: INFO node-01 state: ok`. If InfluxDB cannot take a state, that is logged and the next one goes 5 s later. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
+A message on the topic of a node with no key counts against `unknown`. Every 5 s the server works out each node's state, the first of these that matches: `rejecting` (a message on its topic dropped in the last 60 s, except a `duplicate`), `tamper`, `stale` (newest reading more than 15 s old, or none since the node's latest reset), `unarmed`, `ok`. At start, before its first state, the server reads each node's newest reading and newest drop that counts back from InfluxDB, so a restart neither ends a node's 60 s of `rejecting` nor turns it `stale`. A node that has said `tamper` stays `tamper`, even after a re-arm or a restart, until an operator clears it (Clear a held tamper, below). It stores each state as a `node_state` point, with `age_s`, the age of the node's newest reading, left out when it has none, and logs each node's first state and every change, such as `server: INFO node-01 state: ok`. If InfluxDB cannot take a state, that is logged and the next one goes 5 s later. Nothing in a message reaches the terminal unescaped: anything that is not plain printable text shows as `\xNN`. Log lines go to stderr and start with `server:`. Stop it with Ctrl-C.
 
 Readings that arrive while the server is stopped are kept by the broker and checked when it starts again, once it has run at least once. When the connection drops, it logs each failed reconnect and keeps trying. It stops with an error, rather than retrying, when the broker refuses its password, when the broker's certificate does not check out against `MQTT_CA_FILE` (at start or on a reconnect), or when another copy of the server logs in: run one server per broker. Use `--env-file PATH` to read another env file.
 
@@ -186,6 +199,20 @@ Erasing the node's flash starts its boot counter over at 1, and the server would
    Why the node stays off and you wait: the server counts any reading stamped after the reset as new, and it accepts readings stamped up to 60 s ahead of its own clock. A reading from before the erase stamped after the reset would count as the newest, and every reading after the erase, with its boot counter back at 1, would then drop as a replay until the next reset.
 3. Erase and flash the node now if you have not yet. Start the server again, then plug the node in.
 
+## Clear a held tamper
+
+Once a node's reading says `tamper: true`, the server keeps the node `tamper` until an operator clears it (`docs/data-schema.md`, Node state; `docs/adr/0006-server-holds-tamper-until-cleared.md`). Re-arming or disarming the node with its button is not enough, so whoever moved the node cannot hide it. While held, its acks say `tamper`, so its green REF OK LED stays off, and the drone altitude is not corrected with its pressure.
+
+1. Check the node: that it is where it should be and its mount is sound. Re-arm it with a short press, so its readings say `tamper: false` again. A reading that says `tamper: true` after the clear starts a new hold.
+2. From this folder, with the node's id and why:
+
+   ```
+   .venv/bin/python -m heimdall_server clear-tamper node-01 --reason "mount checked, re-armed"
+   ```
+
+   It prints `cleared tamper on node-01 at 2026-11-23T18:00:00.000+00:00 by andrew (mount checked, re-armed); a running server takes it up within 5 s, and a stopped one when it starts` once InfluxDB has it, and stores your login on this machine with the reason, so the record says who cleared it. It needs `NODE_PUBLIC_KEY_PATH` as well as the InfluxDB keys, and refuses a node the server has no key for, such as the typo `node-1`, with exit 1. It fails as `reset-node` does otherwise: exit 1 with an error when InfluxDB cannot take it, exit 2 for a bad node id or reason, and nothing is recorded either way. It does not reset the node's replay checks; that is `reset-node`, for a flash erase, which in turn does not clear a hold.
+3. No restart is needed: a running server reads the newest clear at every 5 s state tick and logs `server: INFO node-01 tamper cleared at ...`, then the node's new state. A reading that says `tamper: true` taken at or after the clear holds the node again (`docs/adr/0006-server-holds-tamper-until-cleared.md` has the clock limit).
+
 ## Gap report after the reliability run
 
 The 72 h run is graded on uptime, readings expected against received, and every gap with its cause. After the run, with InfluxDB up (it needs only the InfluxDB keys), from this folder, with the run's start and end as ISO 8601 UTC times:
@@ -223,4 +250,4 @@ A gap is not listed twice: a long gap that holds a seq jump or reboot is one ent
 .venv/bin/ruff format --check .
 ```
 
-`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, `tests/test_gaps_influxdb.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test; `tests/stand_in_node.py` uses it to send readings by hand (Try it without the node).
+`tests/test_server_with_broker.py` and `tests/test_subscriber_acks.py` start their own broker from `infra/` (project `heimdall-server-test`, host port 18886, plus `heimdall-server-test-own` on 18887 for tests that stop the broker or change its certificate) with throwaway certificates and passwords, and remove it afterwards; they need Docker running and are skipped, with the reason shown, when Docker is not. `tests/test_store.py`, `tests/test_store_events.py`, `tests/test_reset_node.py`, `tests/test_clear_tamper.py`, `tests/test_gaps_influxdb.py`, `tests/test_restart_state.py`, and the restart test in `tests/test_pipeline.py` start their own InfluxDB from `infra/` (project `heimdall-server-test-influxdb`, host port 18088) with throwaway passwords, make the server's token with `infra/influxdb/server-token.sh` as `infra/README.md` does, and remove it afterwards; they also need Docker and are skipped when it is not running. `tests/fake_node.py` stands in for the node: it signs readings as `docs/data-schema.md` defines them, with a throwaway key made for each test; `tests/stand_in_node.py` uses it to send readings by hand (Try it without the node).

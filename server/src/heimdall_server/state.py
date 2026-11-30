@@ -30,11 +30,13 @@ def state_of(
     now_ms: int,
 ) -> NodeState:
     """Works out a node's state at now_ms from when its last counted drop was
-    (by the server clock), and its newest accepted reading's ts, armed, and
-    tamper. With no reading yet, newest_ts is None and the node is stale."""
+    (by the server clock), its newest accepted reading's ts and armed, and
+    whether it is tamper: its newest reading says so, or a tamper is held
+    until an operator clears it (ADR 0006). With no reading yet, newest_ts is
+    None and the node is stale, unless a held tamper comes first."""
     if last_drop_ms is not None and now_ms - last_drop_ms <= REJECTING_FOR_MS:
         return NodeState.REJECTING
-    if newest_ts is not None and tamper:
+    if tamper:
         return NodeState.TAMPER
     if newest_ts is None or now_ms - newest_ts > STALE_AFTER_MS:
         return NodeState.STALE

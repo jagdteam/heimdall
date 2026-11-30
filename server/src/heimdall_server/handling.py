@@ -7,7 +7,7 @@ each node's state is worked out and stored as node_state.
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -17,6 +17,7 @@ from heimdall_server.nodes import Nodes
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.state import NodeState
 from heimdall_server.store import Reading, StoreError, now_ms
+from heimdall_server.subscriber import NotStored
 
 # How often each node's state is worked out, in seconds (docs/data-schema.md, Node state).
 TICK_SECONDS = 5.0
@@ -69,41 +70,93 @@ class StateWriter(Protocol):
         ...
 
 
+class TamperClears(Protocol):
+    """Where the 5 s tick reads each node's tamper clears: store.Store."""
+
+    def latest_tamper_clear(self, node: str) -> int | None:
+        """When the node's tamper was last cleared, or None."""
+        ...
+
+    def first_tamper_since(self, node: str, start_ms: int) -> int | None:
+        """The ts of the node's first tamper reading from start_ms on, or None."""
+        ...
+
+
 class NodeStates:
     """Works out every node's state every 5 s and stores it as node_state, and
     logs each node's first state and every change, not the same state every 5 s."""
 
-    def __init__(self, nodes: Nodes, node_ids: Iterable[str], writer: StateWriter) -> None:
+    def __init__(
+        self,
+        nodes: Nodes,
+        node_ids: Iterable[str],
+        writer: StateWriter,
+        start: Callable[[str], None] = lambda node: None,
+        clears: TamperClears | None = None,
+    ) -> None:
         """Covers the given nodes, every node with a key, as nodes remembers
-        them, and stores their states with writer."""
+        them, and stores their states with writer. start reads one node back
+        from InfluxDB (ReadingPipeline.start) before the first tick. Each tick
+        reads each node's newest tamper clear from clears, so a clear works on
+        the running server (ADR 0006); without clears, only start reads them."""
+        self._clears = clears
         self._nodes = nodes
         self._node_ids = tuple(node_ids)
         self._writer = writer
+        self._start = start
         self._shown: dict[str, NodeState] = {}
 
     def tick(self, at_ms: int) -> dict[str, NodeState]:
         """Works out every node's state at at_ms, stores and logs it, and returns them all."""
-        states = {node: self._nodes.state(node, at_ms) for node in self._node_ids}
-        for node, state in states.items():
+        states = {}
+        for node in self._node_ids:
+            self._read_clear(node)
+            # The state and age from one look, never from either side of a reading.
+            state, age_s = self._nodes.state_and_age(node, at_ms)
             if self._shown.get(node) != state:
                 log.info("%s state: %s", node, state)
                 self._shown[node] = state
-            self._store(node, state, at_ms)
+            self._store(node, state, age_s)
+            states[node] = state
         return states
 
-    def _store(self, node: str, state: NodeState, at_ms: int) -> None:
+    def _read_clear(self, node: str) -> None:
+        """Takes up the node's newest tamper clear, when there is a new one,
+        with the first tamper reading stored since it. A failed read is
+        logged and the hold stays: the next tick, 5 s later, reads it again."""
+        if self._clears is None:
+            return
+        try:
+            cleared_ms = self._clears.latest_tamper_clear(node)
+            if cleared_ms is None or not self._nodes.is_new_clear(node, cleared_ms):
+                return
+            since_ms = self._clears.first_tamper_since(node, cleared_ms)
+        except StoreError as error:
+            log.error("%s; reading the tamper clear again in 5 s", error)
+            return
+        if self._nodes.cleared(node, cleared_ms, since_ms):
+            at = datetime.fromtimestamp(cleared_ms / 1000, UTC).isoformat(timespec="milliseconds")
+            log.info("%s tamper cleared at %s", node, at)
+
+    def _store(self, node: str, state: NodeState, age_s: float | None) -> None:
         """Stores one node's state with the age of its newest reading. A failed
         write is logged and skipped, not retried: the next tick, 5 s later,
         stores a fresh state, and the readings are what must never be lost."""
-        newest_ts = self._nodes.newest_ts(node)
-        age_s = None if newest_ts is None else (at_ms - newest_ts) / 1000
         try:
             self._writer.write_state(node, str(state), age_s)
         except StoreError as error:
             log.error("%s; the next state goes in 5 s", error)
 
     def run(self, stopping: threading.Event) -> None:
-        """Ticks now and then every 5 s until stopping is set."""
+        """Reads every node back from InfluxDB, so the first state after a
+        restart is the one from before it, not stale, then ticks now and every
+        5 s until stopping is set. A server stopping while InfluxDB is down at
+        start ends it before the first tick."""
+        try:
+            for node in self._node_ids:
+                self._start(node)
+        except NotStored:
+            return
         self.tick(now_ms())
         while not stopping.wait(TICK_SECONDS):
             self.tick(now_ms())

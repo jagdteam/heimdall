@@ -1,0 +1,72 @@
+# Node check: run the host-side unit tests and build the firmware on each push
+# and pull request that changes node/ or the server key built into it, so a
+# change that breaks a test or the build turns the check red instead of
+# merging green.
+name: Node
+
+# The firmware build reads keys/server.pub (scripts/server_key_header.py), so a
+# change to it can break the build. Other pull requests skip this and save CI
+# minutes.
+on:
+  push:
+    paths:
+      - "node/**"
+      - "keys/server.pub"
+      - ".github/workflows/node.yml"
+  pull_request:
+    paths:
+      - "node/**"
+      - "keys/server.pub"
+      - ".github/workflows/node.yml"
+
+# A read-only token: no step needs to write, so no step can change the repo.
+permissions:
+  contents: read
+
+# bash with -e and -o pipefail for every run step, so any failed command fails
+# the step. Every command runs from node/, where its platformio.ini is.
+defaults:
+  run:
+    shell: bash
+    working-directory: node
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    # A fresh install, the tests, and the build take under 2 minutes on a
+    # laptop, most of it downloading the ESP32 toolchain, so a stuck step is
+    # stopped after 10 minutes instead of GitHub's default of 360.
+    timeout-minutes: 10
+    steps:
+      # Pinned to a full commit SHA, since a tag can be moved to other code.
+      # persist-credentials false means the token is not saved for later steps
+      # to use; nothing here pushes.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # PlatformIO is a Python tool. Python 3.11, the same as the server check.
+      # No cache, so every run installs fresh: the ESP32 platform and every
+      # library are pinned to exact versions in platformio.ini.
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      # PlatformIO pinned to the version the firmware was built with, so a new
+      # release cannot change the build unnoticed.
+      - name: Install PlatformIO
+        run: python -m pip install --no-input --disable-pip-version-check "platformio==6.2.0"
+
+      # Every test under test/ runs on the runner with its own compiler, the
+      # same as pio test -e native on a laptop. Any FAILED test exits 1.
+      - name: Run the host-side unit tests
+        run: pio test -e native
+
+      # The runner has no include/secrets.h, so the firmware builds with the
+      # placeholders in include/secrets.example.h, and no infra/certs/ca.crt,
+      # so scripts/ca_header.py writes an empty CA header. That build cannot
+      # connect, but it compiles every line a real one does.
+      - name: Build the firmware
+        run: pio run -e esp32

@@ -61,7 +61,9 @@ def serve(
             # Never started, but its store is open; closes it.
             drone.finish()
         return 1
-    states = NodeStates(nodes, keys.nodes, state_store)
+    # pipeline.start reads a node back from InfluxDB before the first tick, and
+    # clears lets an operator's clear-tamper end a held tamper on the running server.
+    states = NodeStates(nodes, keys.nodes, state_store, pipeline.start, clears=state_store)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
     if drone:
         drone.start(subscriber.request_stop)
