@@ -44,7 +44,9 @@ class SlamViewer:
         self._seen = self._ok = self._last_index = 0
         self._stream = rr.RecordingStream("heimdall_room_map")
         if rrd_path is None:
-            self._stream.spawn(executable_path=self._viewer_executable())
+            # rr.spawn, not RecordingStream.spawn: only rr.spawn takes the
+            # viewer's path (rerun 0.44).
+            rr.spawn(executable_path=self._viewer_executable(), recording=self._stream)
         else:
             self._stream.save(rrd_path)
         self._stream.log("world", rr.ViewCoordinates.RDF, static=True)

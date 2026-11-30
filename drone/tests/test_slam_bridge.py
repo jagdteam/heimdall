@@ -248,3 +248,27 @@ def test_the_runners_stderr_is_passed_through(tmp_path, capfd):
     )
     bridge.run(read_recording(write_mp4(tmp_path / "f.mp4", 3)))
     assert "runner log line" in capfd.readouterr().err
+
+
+def test_opening_the_live_viewer_uses_rerun_spawn_as_it_is(monkeypatch):
+    """Without --rrd the viewer is spawned. The call must fit rerun's own
+    spawn signature (a wrong keyword crashed the live demo path once), and it
+    must spawn the viewer for this recording, not the global one."""
+    import inspect
+
+    import rerun as rr
+
+    from heimdall_drone.slam.viewer import SlamViewer
+
+    real = rr.spawn
+    calls = []
+
+    def checked_spawn(*args, **kwargs):
+        """Fails like rerun would on a bad argument, and records the call."""
+        inspect.signature(real).bind(*args, **kwargs)
+        calls.append(kwargs)
+
+    monkeypatch.setattr(rr, "spawn", checked_spawn)
+    viewer = SlamViewer(WIDTH, HEIGHT, 30.0, None)
+    assert len(calls) == 1
+    assert calls[0]["recording"] is viewer._stream
