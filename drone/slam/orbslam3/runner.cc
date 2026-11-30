@@ -59,6 +59,14 @@ void PrintMapId(ORB_SLAM3::Map* map) {
   }
 }
 
+// The id of the atlas's current map, or -1 for none. Asking the atlas takes the
+// lock its mapping thread also uses, and can wait on or even create a map, so
+// the frame loop asks only now and then (see main).
+long CurrentMapId(ORB_SLAM3::System& slam) {
+  ORB_SLAM3::Map* map = slam.GetAtlas()->GetCurrentMap();
+  return map ? (long)map->GetId() : -1;
+}
+
 void EmitPoints(ORB_SLAM3::System& slam, int frame) {
   std::vector<ORB_SLAM3::MapPoint*> pts;
   ORB_SLAM3::Map* map = slam.GetAtlas()->GetCurrentMap();
@@ -122,6 +130,13 @@ int main(int argc, char** argv) {
   const size_t frame_bytes = (size_t)width * height * 3;
   std::vector<unsigned char> buf(frame_bytes);
   int i = 0;
+  // A new map only starts after tracking is lost, so the map id is asked for
+  // when the tracking state changes (which includes the first OK frame of a new
+  // map) and every kPointsEvery frames, never on every frame: asking on every
+  // frame took the atlas lock often enough to cost tracking 2 to 5 points on
+  // the 2026-11-30 hand-held walks.
+  int last_state = -2;
+  long map_id = -1;
   while (ReadFull(buf.data(), frame_bytes)) {
     cv::Mat img(height, width, CV_8UC3, buf.data());
     const double t = i / fps;
@@ -142,8 +157,14 @@ int main(int argc, char** argv) {
     } else {
       fputs("null", g_out);
     }
+    if (state != last_state || i % kPointsEvery == 0) map_id = CurrentMapId(slam);
+    last_state = state;
     fputs(",\"map\":", g_out);
-    PrintMapId(slam.GetAtlas()->GetCurrentMap());
+    if (map_id >= 0) {
+      fprintf(g_out, "%ld", map_id);
+    } else {
+      fputs("null", g_out);
+    }
     fputs("}\n", g_out);
     fflush(g_out);
 
