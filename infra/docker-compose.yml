@@ -29,6 +29,7 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
       MQTT_NODE_01_PASSWORD: ${MQTT_NODE_01_PASSWORD:?set MQTT_NODE_01_PASSWORD in .env}
       MQTT_TELLO_01_PASSWORD: ${MQTT_TELLO_01_PASSWORD:-}
+      MQTT_FLOOR_VIEW_PASSWORD: ${MQTT_FLOOR_VIEW_PASSWORD:-}
     volumes:
       - ./mosquitto/start.sh:/start.sh:ro
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
