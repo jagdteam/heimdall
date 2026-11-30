@@ -7,7 +7,9 @@ name: Server
 # messages docs/data-schema.md defines, so a change to either can break them.
 # Other pull requests skip this and save CI minutes.
 on:
+  # Pushes to main only: a branch push with an open pull request runs once, as that pull request.
   push:
+    branches: [main]
     paths:
       - "server/**"
       - "infra/**"
@@ -21,6 +23,12 @@ on:
       - "contracts/**"
       - "docs/data-schema.md"
       - ".github/workflows/server.yml"
+
+# One run per pull request: a newer push cancels the older run still going.
+# Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # A read-only token: no step needs to write, so no step can change the repo.
 permissions:

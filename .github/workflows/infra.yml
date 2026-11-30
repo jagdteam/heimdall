@@ -8,7 +8,9 @@ name: Infra
 # to this workflow can break what this checks, so other pull requests skip it
 # and save CI minutes.
 on:
+  # Pushes to main only: a branch push with an open pull request runs once, as that pull request.
   push:
+    branches: [main]
     paths:
       - "infra/**"
       - "dashboard/**"
@@ -18,6 +20,12 @@ on:
       - "infra/**"
       - "dashboard/**"
       - ".github/workflows/infra.yml"
+
+# One run per pull request: a newer push cancels the older run still going.
+# Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # A read-only token: no step needs to write, so no step can change the repo.
 permissions:
