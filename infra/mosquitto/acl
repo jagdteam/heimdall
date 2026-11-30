@@ -10,18 +10,23 @@ topic write heimdall/v1/node/node-01/reading
 topic read heimdall/v1/node/node-01/ack
 
 # The server: reads every node's readings and every drone's state, and
-# publishes acks. It cannot publish readings, so a stolen server login
-# cannot forge one.
+# publishes acks, each node's state, and each drone's altitude. It cannot
+# publish readings, so a stolen server login cannot forge one.
 user server
 topic read heimdall/v1/node/+/reading
 topic read heimdall/v1/drone/+/state
 topic write heimdall/v1/node/+/ack
+topic write heimdall/v1/node/+/state
+topic write heimdall/v1/drone/+/altitude
 
-# The drone laptop (step 7): publishes only its own drone state and reads node
-# readings. Its login exists only once MQTT_TELLO_01_PASSWORD is set in .env.
+# The drone laptop (step 7): publishes only its own drone state, and reads node
+# readings, each node's state, and its own altitude. Its login exists only once
+# MQTT_TELLO_01_PASSWORD is set in .env.
 user tello-01
 topic write heimdall/v1/drone/tello-01/state
 topic read heimdall/v1/node/+/reading
+topic read heimdall/v1/node/+/state
+topic read heimdall/v1/drone/tello-01/altitude
 
 # The floor display (drone/, floor demo): reads each node's state and the
 # drone's altitude, and publishes nothing. A login of its own, since the broker

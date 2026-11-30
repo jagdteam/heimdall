@@ -44,31 +44,14 @@ write_env_file() {
   } > "$2"
 }
 
-# Writes the ACL the test broker uses: a copy of infra/mosquitto/acl, then
-# server rights to publish each node's state and each drone's altitude, so the
-# tests can show what floor-view receives. They stand in for the server's own
-# rules for those topics, which come with the server's code for them
-# (docs/data-schema.md, Messages at a glance). The file is rewritten in
-# place, so a running broker's mount keeps pointing at it.
-write_test_acl() {
-  {
-    cat "$INFRA_DIR/mosquitto/acl"
-    printf '\n# Test only: the server publishes node state and drone altitude.\n'
-    printf 'user server\ntopic write heimdall/v1/node/+/state\n'
-    printf 'topic write heimdall/v1/drone/+/altitude\n'
-  } > "$TEST_ROOT/test-acl"
-}
-
 # Writes a compose override file that mounts the given folder as the broker's
-# certificates in place of infra/certs, and the test access rules
-# (write_test_acl) in place of infra/mosquitto/acl, and prints its path.
+# certificates in place of infra/certs, and prints its path. The broker keeps
+# the real access rules, infra/mosquitto/acl, so the tests check those.
 # Compose replaces a mount when an override names the same path inside the container.
 certs_override() {
   local file
   file="$TEST_ROOT/certs-override-$(basename "$(dirname "$1")").yml"
-  write_test_acl
-  printf 'services:\n  mosquitto:\n    volumes:\n      - "%s:/certs:ro"\n      - "%s:/acl:ro"\n' \
-    "$1" "$TEST_ROOT/test-acl" > "$file"
+  printf 'services:\n  mosquitto:\n    volumes:\n      - "%s:/certs:ro"\n' "$1" > "$file"
   printf '%s' "$file"
 }
 

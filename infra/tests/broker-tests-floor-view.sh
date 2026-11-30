@@ -22,8 +22,8 @@ floor_view_publish() {
   status=$?
 }
 
-# floor-view receives each node's state and the drone's altitude. The server
-# may publish both on the test broker only (write_test_acl in broker-helpers.sh).
+# floor-view receives each node's state and the drone's altitude, which the
+# server publishes (infra/mosquitto/acl).
 test_floor_view_reads_node_state_and_drone_altitude() {
   subscribe floor-view fv-feed heimdall/v1/node/+/state heimdall/v1/drone/tello-01/altitude
   publish server heimdall/v1/node/node-01/state state-1

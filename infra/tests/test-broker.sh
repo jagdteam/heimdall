@@ -27,6 +27,8 @@ source "$(dirname "$0")/broker-helpers.sh" || exit 1
 source "$(dirname "$0")/broker-tests-start.sh" || exit 1
 # shellcheck source-path=SCRIPTDIR source=broker-tests-floor-view.sh
 source "$(dirname "$0")/broker-tests-floor-view.sh" || exit 1
+# shellcheck source-path=SCRIPTDIR source=broker-tests-laptop.sh
+source "$(dirname "$0")/broker-tests-laptop.sh" || exit 1
 
 # ---- Delivery between the logins, as docs/adr/0005 lists them ----
 
