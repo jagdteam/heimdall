@@ -35,6 +35,14 @@ From Gjallarhorn's relay, with the port it relays to. Start this first: it waits
 .venv/bin/python -m heimdall_drone --relay-port <port>
 ```
 
+Gjallarhorn relays to one port, and only one program can read a port. For two readers at once, start a copy first, and point each reader at its own copy port:
+
+```
+.venv/bin/python -m heimdall_drone.video_copy --listen 11112 --to 11116 --to 11117
+```
+
+It sends every datagram on unchanged, in order, to each `--to` port, logs a count every 10 s, and runs until Ctrl-C. It refuses the Tello's own ports and its own listen port.
+
 Either one prints a line on what came through, for example:
 
 ```
