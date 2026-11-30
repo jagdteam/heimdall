@@ -90,6 +90,24 @@ It reads the manifest and checks every clip is there before counting, prints eac
 
 Ultralytics sends anonymous usage reports online by default; loading the people count turns them off for that run, without changing your Ultralytics settings. On macOS, PyAV and OpenCV (which Ultralytics brings) each bundle FFmpeg's camera-capture library, so Python prints a warning about duplicate `AVFFrameReceiver` classes. Nothing here captures from a camera, so it is harmless.
 
+## Room map (ORB-SLAM3)
+
+`python -m heimdall_drone.slam` feeds the drone's video to the ORB-SLAM3 runner (the `heimdall-orbslam3` Docker image, built in `drone/slam/orbslam3/`) and shows the camera, its path, the map points, the video, and the tracking state live in the Rerun viewer. It speaks the runner's protocol: raw BGR24 frames (960x720) on its stdin, JSON lines on its stdout, its log on stderr, which is passed through.
+
+From a recorded flight (every frame is fed):
+
+```
+.venv/bin/python -m heimdall_drone.slam --file flight.mp4
+```
+
+Live, from a copy port of Gjallarhorn's relay (default 11116, see the video copy above). A runner slower than the drone drops the oldest waiting frames, which are counted:
+
+```
+.venv/bin/python -m heimdall_drone.slam --relay-port 11116
+```
+
+`--rrd room.rrd` saves a file instead of opening the viewer (open it later with `rerun room.rrd`). `--fps` (default 30), `--width` and `--height` (default 960 and 720), `--vocabulary` and `--settings` (paths inside the image) and `--runner-cmd` (default `docker run --rm -i heimdall-orbslam3`; the vocabulary, settings, width, height, and fps are added after it) can be changed. It ends with a line such as `2093 frames sent, 0 dropped, 99.9% of 2093 results OK, 2085 points in the last map`. Ctrl-C or the video ending closes the runner's stdin, waits 5 s, then kills it. The camera shown in 3D uses an approximate pinhole (fx=fy=920), not the calibration. The tests use `tests/fake_orbslam_runner.py`, so they need no Docker.
+
 ## Tests
 
 ```
