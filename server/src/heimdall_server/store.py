@@ -149,23 +149,34 @@ class Store:
         at the time now, and returns that time in UTC milliseconds."""
         return self._write_operator_record("node_reset", node, reason)
 
-    def write_tamper_clear(self, node: str, reason: str) -> int:
+    def write_tamper_clear(self, node: str, reason: str, by: str) -> int:
         """Writes a node_tamper_clear point for the node, with the operator's
-        reason, at the time now, ending its held tamper (ADR 0006), and returns
-        that time in UTC milliseconds."""
-        return self._write_operator_record("node_tamper_clear", node, reason)
+        reason and login, at the time now, ending its held tamper (ADR 0006),
+        and returns that time in UTC milliseconds."""
+        return self._write_operator_record("node_tamper_clear", node, reason, by=by)
 
-    def _write_operator_record(self, measurement: str, node: str, reason: str) -> int:
-        """Writes one operator's record for the node, with its reason, at the
-        time now, and returns that time in UTC milliseconds."""
+    def _write_operator_record(self, measurement: str, node: str, reason: str, **more) -> int:
+        """Writes one operator's record for the node, with its reason and any
+        more text fields, at the time now, and returns that time in UTC milliseconds."""
         at = now_ms()
         point = Point(measurement).tag("node", node).field("reason", reason)
+        for name, value in more.items():
+            point.field(name, value)
         self._write(point.time(at, WritePrecision.MS), f"{measurement} {node}")
         return at
 
     def position(self, node: str) -> NodePosition:
         """Reads back where the node left off (readback.ReadBack.position)."""
         return self._read_back.position(node)
+
+    def latest_tamper_clear(self, node: str) -> int | None:
+        """When the node's tamper was last cleared (readback.ReadBack.latest_tamper_clear)."""
+        return self._read_back.latest_tamper_clear(node)
+
+    def first_tamper_since(self, node: str, start_ms: int) -> int | None:
+        """The ts of the node's first tamper reading from start_ms on
+        (readback.ReadBack.first_tamper_since)."""
+        return self._read_back.first_tamper_since(node, start_ms)
 
     def _write(self, point: Point, what: str) -> None:
         """Sends one point to the bucket, raising StoreError that names what it was for."""

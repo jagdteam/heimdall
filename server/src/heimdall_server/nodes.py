@@ -28,7 +28,8 @@ class NodeRecord:
     toward rejecting, by the server clock; when an operator last cleared its
     tamper, by the server clock, or None if never; the ts of its first reading
     that said tamper since then, which holds it tamper (ADR 0006), or None;
-    and its drops by reason since the server started."""
+    the ts of the newest reading that said tamper since the server started,
+    or None; and its drops by reason since the server started."""
 
     last: tuple[int, int] | None = None
     reset_ms: int | None = None
@@ -36,6 +37,7 @@ class NodeRecord:
     last_drop_ms: int | None = None
     tamper_cleared_ms: int | None = None
     tamper_since_ms: int | None = None
+    latest_tamper_ts: int | None = None
     drops: Counter[str] = field(default_factory=Counter)
 
 
@@ -75,12 +77,38 @@ class Nodes:
             record = self.record(reading.node)
             record.last = (reading.boot, reading.seq)
             record.newest = reading
+            if reading.tamper:
+                latest = record.latest_tamper_ts
+                record.latest_tamper_ts = reading.ts if latest is None else max(latest, reading.ts)
             cleared_ms = record.tamper_cleared_ms
             if reading.tamper and (cleared_ms is None or reading.ts >= cleared_ms):
                 since_ms = record.tamper_since_ms
                 record.tamper_since_ms = (
                     reading.ts if since_ms is None else min(since_ms, reading.ts)
                 )
+
+    def is_new_clear(self, node: str, cleared_ms: int) -> bool:
+        """True when cleared_ms is a tamper clear after the node's last known one."""
+        with self._lock:
+            known = self.record(node).tamper_cleared_ms
+            return known is None or cleared_ms > known
+
+    def cleared(self, node: str, cleared_ms: int, since_ms: int | None) -> bool:
+        """Takes up an operator's tamper clear at cleared_ms (the server
+        clock), read while the server runs, and returns whether it was new.
+        since_ms is the first stored tamper reading at or after the clear, as
+        InfluxDB had it when read; a tamper reading accepted since that read,
+        taken at or after the clear, holds the node too (ADR 0006)."""
+        with self._lock:
+            if not self.is_new_clear(node, cleared_ms):
+                return False
+            record = self.record(node)
+            record.tamper_cleared_ms = cleared_ms
+            held = (since_ms, record.latest_tamper_ts)
+            record.tamper_since_ms = min(
+                (ts for ts in held if ts is not None and ts >= cleared_ms), default=None
+            )
+            return True
 
     def dropped(self, node: str, reason: str, at_ms: int) -> int:
         """Counts one message dropped at at_ms (the server clock) for the node,

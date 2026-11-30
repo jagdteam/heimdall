@@ -65,7 +65,7 @@ class Settings:
             mqtt_port=_port(env),
             mqtt_password=_password(env),
             ca_file=_path(env, "MQTT_CA_FILE", base_dir),
-            node_key_file=_path(env, "NODE_PUBLIC_KEY_PATH", base_dir),
+            node_key_file=node_key_path(env, base_dir),
             server_key_file=server_key_path(env, base_dir),
         )
 
@@ -156,6 +156,12 @@ def server_key_path(env: Mapping[str, str], base_dir: Path) -> Path:
     """Returns SERVER_PRIVATE_KEY_PATH, taking a relative one from base_dir.
     The make-server-key command needs only this setting."""
     return _path(env, "SERVER_PRIVATE_KEY_PATH", base_dir)
+
+
+def node_key_path(env: Mapping[str, str], base_dir: Path) -> Path:
+    """Returns NODE_PUBLIC_KEY_PATH, taking a relative one from base_dir. The
+    clear-tamper command needs it to refuse a node the server has no key for."""
+    return _path(env, "NODE_PUBLIC_KEY_PATH", base_dir)
 
 
 def _path(env: Mapping[str, str], key: str, base_dir: Path) -> Path:

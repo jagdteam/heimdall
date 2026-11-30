@@ -97,29 +97,33 @@ class ReadBack:
         reading = self._newest_reading(node, start, quoted)
         flux = LATEST_DROP_FLUX.format(start=start, **quoted)
         drop = self._query(flux, f"the newest node_reject of {node}")
-        cleared_ms, since_ms = self._tamper_hold(node, quoted)
+        cleared_ms = self.latest_tamper_clear(node)
         return NodePosition(
             last=(reading.boot, reading.seq) if reading else None,
             reset_ms=reset_ms,
             newest=reading,
             last_drop_ms=time_ms(drop[0]) if drop else None,
             tamper_cleared_ms=cleared_ms,
-            tamper_since_ms=since_ms,
+            tamper_since_ms=self.first_tamper_since(node, cleared_ms or 0),
         )
 
     def _quoted(self, node: str) -> dict[str, str]:
         """What every query takes, each as Flux: the bucket, the node, and where reads stop."""
         return {"bucket": self._bucket, "node": flux_string(node), "far_future": FAR_FUTURE}
 
-    def _tamper_hold(self, node: str, quoted: dict[str, str]) -> tuple[int | None, int | None]:
-        """Reads back when the node's tamper was last cleared, and the ts of
-        its first reading that said tamper from then on, or from the start
-        when it was never cleared (ADR 0006). Either is None when there is none."""
-        clear = self._query(LATEST_TAMPER_CLEAR_FLUX.format(**quoted), f"tamper clear of {node}")
-        cleared_ms = time_ms(clear[0]) if clear else None
-        flux = FIRST_TAMPER_FLUX.format(start=flux_string(iso(cleared_ms or 0)), **quoted)
+    def latest_tamper_clear(self, node: str) -> int | None:
+        """When an operator last cleared the node's tamper, in UTC
+        milliseconds by the server clock, or None when never (ADR 0006)."""
+        flux = LATEST_TAMPER_CLEAR_FLUX.format(**self._quoted(node))
+        clear = self._query(flux, f"tamper clear of {node}")
+        return time_ms(clear[0]) if clear else None
+
+    def first_tamper_since(self, node: str, start_ms: int) -> int | None:
+        """The ts of the node's first reading that said tamper at or after
+        start_ms, which holds it tamper (ADR 0006), or None when there is none."""
+        flux = FIRST_TAMPER_FLUX.format(start=flux_string(iso(start_ms)), **self._quoted(node))
         tamper = self._query(flux, f"the first tamper reading of {node}")
-        return cleared_ms, time_ms(tamper[0]) if tamper else None
+        return time_ms(tamper[0]) if tamper else None
 
     def _newest_reading(self, node: str, start: str, quoted: dict[str, str]) -> Reading | None:
         """The node's reading with the highest (boot, seq) from start on, or

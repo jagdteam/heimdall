@@ -12,7 +12,7 @@ python -m heimdall_server [--env-file PATH] [--replay-flight LOG [--replay-from 
 python -m heimdall_server [--env-file PATH] reset-node NODE --reason TEXT
     Records that NODE's flash was erased, before it comes back (server/README.md).
 python -m heimdall_server [--env-file PATH] clear-tamper NODE --reason TEXT
-    Ends NODE's held tamper once it has been checked, from the next start (server/README.md).
+    Ends NODE's held tamper once it has been checked, within 5 s (server/README.md).
 python -m heimdall_server [--env-file PATH] gap-report [--node NODE] --start TIME --end TIME
         [--csv PATH]
     Reports the readings a node sent in a time range against those expected,
@@ -221,7 +221,7 @@ def serve(
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
         return 1
-    states = NodeStates(nodes, keys.nodes, state_store, pipeline.start)
+    states = NodeStates(nodes, keys.nodes, state_store, pipeline.start, clears=state_store)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
     # The replay corrects with the node's pressure as the server has it; there is one node.
     node = keys.nodes[0]
