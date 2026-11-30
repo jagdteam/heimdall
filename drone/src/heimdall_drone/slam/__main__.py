@@ -2,9 +2,12 @@
 runner and shows the room map live in Rerun.
 
     python -m heimdall_drone.slam --file flight.mp4
+    python -m heimdall_drone.slam --file flight.mp4 --flight-log flight.jsonl
     python -m heimdall_drone.slam --relay-port 11116
 
---rrd room.rrd saves to a file instead of opening the viewer. It reads video
+--rrd room.rrd saves to a file instead of opening the viewer. With a recording,
+--flight-log (Gjallarhorn's log of the same flight) gives the map in metres
+from the Tello's height, when the flight climbed enough while tracked. It reads video
 only from a recording or Gjallarhorn's relay (a copy port, see video_copy),
 never from the Tello (CLAUDE.md)."""
 
@@ -18,6 +21,7 @@ from pathlib import Path
 from heimdall_drone.recording import RecordingError, read_recording
 from heimdall_drone.relay import RelayReader, check_port
 from heimdall_drone.slam.bridge import SlamBridge
+from heimdall_drone.slam.scale import Heights, fit_scale, read_heights
 from heimdall_drone.slam.viewer import SlamViewer
 
 log = logging.getLogger("heimdall_drone.slam")
@@ -48,6 +52,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help=f"the local UDP copy port to read live video from (default {DEFAULT_RELAY_PORT})",
     )
     parser.add_argument("--rrd", type=Path, help="save to this .rrd file instead of opening Rerun")
+    parser.add_argument(
+        "--flight-log",
+        type=Path,
+        help="with --file: Gjallarhorn's flight log (.jsonl) of the same flight, to give the "
+        "map in metres from the Tello's height",
+    )
     parser.add_argument("--fps", type=float, default=DEFAULT_FPS, help="frame rate (default 30)")
     parser.add_argument("--width", type=int, default=DEFAULT_WIDTH, help="runner frame width")
     parser.add_argument("--height", type=int, default=DEFAULT_HEIGHT, help="runner frame height")
@@ -91,6 +101,25 @@ def run(args: argparse.Namespace, viewer: SlamViewer) -> SlamBridge:
     return bridge
 
 
+def show_scale(bridge: SlamBridge, heights: Heights, viewer: SlamViewer) -> str:
+    """Fits the map's scale to the Tello's height, shows the fitted map in
+    metres when it is accepted, and returns the line to print."""
+    poses = bridge.tracked_poses()
+    fit = fit_scale(poses, heights)
+    if fit.scale is None:
+        line = f"no scale: {fit.reason}"
+        viewer.log_note(line)
+        return line
+    line = (
+        f"scale: {fit.scale:.2f} m per map unit from the Tello's height "
+        f"(R² {fit.r2:.2f}, {fit.points} points)"
+    )
+    same_map = [tracked.pose for tracked in poses if tracked.map_id == fit.map_id]
+    note = f"path, map and camera in metres from here: {line}"
+    viewer.log_in_metres(fit.scale, same_map, bridge.map_points.get(fit.map_id), note)
+    return line
+
+
 def main(argv: list[str]) -> int:
     """Runs a session and prints its summary line. Returns 0, 1 when the video
     or the runner could not be used (reason on stderr), 2 for a port it may not read."""
@@ -99,18 +128,32 @@ def main(argv: list[str]) -> int:
     try:
         if args.file is None:
             check_port(args.relay_port)
+            if args.flight_log is not None:
+                raise ValueError("--flight-log works only with --file, on a finished flight")
     except ValueError as error:
         print(f"heimdall_drone.slam: {error}", file=sys.stderr)
         return 2
+    heights = None
+    if args.flight_log is not None:
+        try:
+            heights = read_heights(args.flight_log, args.file.name)
+        except (ValueError, OSError) as error:
+            log.error("%s", error)
+            return 1
     viewer = SlamViewer(args.width, args.height, args.fps, args.rrd)
+    scale_line = None
     try:
         bridge = run(args, viewer)
+        if heights is not None:
+            scale_line = show_scale(bridge, heights, viewer)
     except (RecordingError, ValueError, OSError) as error:
         log.error("%s", error)
         return 1
     finally:
         viewer.close()
     print(bridge.stats.summary())
+    if scale_line is not None:
+        print(scale_line)
     return 1 if bridge.failed.is_set() else 0
 
 

@@ -156,6 +156,46 @@ class SlamViewer:
                 rr.Points3D(points.points, radii=rr.Radius.ui_points(POINT_RADIUS_UI)),
             )
 
+    def log_in_metres(
+        self, scale: float, poses: list[np.ndarray], points: MapPoints | None, note: str
+    ) -> None:
+        """At the end of the run, shows one map in metres: its camera path,
+        its points, the camera, and a 1 m bar at the path's start, all scaled
+        by scale (metres per map unit), with a note saying so. poses are that
+        map's camera-to-world 4x4s in order."""
+        with self._lock:
+            self._set_time(self._last_index)
+            self._path = [(scale * pose[:3, 3]).tolist() for pose in poses]
+            self._log_path()
+            if points is not None:
+                self._stream.log(
+                    "world/map",
+                    rr.Points3D(scale * points.points, radii=rr.Radius.ui_points(POINT_RADIUS_UI)),
+                )
+            if poses:
+                last = poses[-1]
+                self._stream.log(
+                    "world/camera",
+                    rr.Transform3D(translation=scale * last[:3, 3], mat3x3=last[:3, :3]),
+                )
+                start = np.array(self._path[0])
+                self._stream.log(
+                    "world/scale_bar",
+                    rr.LineStrips3D(
+                        [[start, start + [1.0, 0.0, 0.0]]],
+                        radii=rr.Radius.ui_points(3.0),
+                        labels=["1 m"],
+                        colors=[[255, 200, 0]],
+                    ),
+                )
+            self._stream.log("slam/maps", rr.TextLog(note))
+
+    def log_note(self, note: str) -> None:
+        """Logs one line in the map notes at the end of the run."""
+        with self._lock:
+            self._set_time(self._last_index)
+            self._stream.log("slam/maps", rr.TextLog(note))
+
     def close(self) -> None:
         """Logs the final path and flushes everything to the sink."""
         with self._lock:

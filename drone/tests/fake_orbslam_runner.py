@@ -13,7 +13,8 @@ gets one "index first-byte" line per frame received, so a test can see which
 frames arrived and in what order; FAKE_RUNNER_DELAY_S makes each frame take that
 long, to play a runner that cannot keep up. FAKE_RUNNER_NEW_MAP_AT=k plays
 ORB-SLAM3 losing tracking for good at frame k: from there every line names map
-1, and that map starts like the first, 3 frames NOT_INITIALIZED, then OK from x = 0."""
+1, and that map starts like the first, 3 frames NOT_INITIALIZED, then OK from x = 0.
+FAKE_RUNNER_CLIMB=u also moves the camera up u map units a frame (up is -y)."""
 
 import json
 import os
@@ -37,9 +38,10 @@ def read_exactly(stream, size: int) -> bytes:
     return data
 
 
-def pose_at(index: int) -> list[float]:
-    """A row-major camera-to-world 4x4 with no rotation, at x = 1 cm per frame."""
-    return [1, 0, 0, 0.01 * index, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+def pose_at(index: int, climb: float = 0.0) -> list[float]:
+    """A row-major camera-to-world 4x4 with no rotation, at x = 1 cm per
+    frame, rising climb a frame."""
+    return [1, 0, 0, 0.01 * index, 0, 1, 0, -climb * index, 0, 0, 1, 0, 0, 0, 0, 1]
 
 
 def emit(line: str) -> None:
@@ -53,6 +55,7 @@ def main() -> int:
     log_path = os.environ.get("FAKE_RUNNER_LOG")
     delay_s = float(os.environ.get("FAKE_RUNNER_DELAY_S", "0"))
     new_map_at = int(os.environ.get("FAKE_RUNNER_NEW_MAP_AT", "-1"))
+    climb = float(os.environ.get("FAKE_RUNNER_CLIMB", "0"))
     log = open(log_path, "w") if log_path else None  # noqa: SIM115
     index = map_id = 0
     while True:
@@ -67,7 +70,7 @@ def main() -> int:
         in_map = index - new_map_at if map_id else index
         tracking = in_map >= NOT_INITIALIZED_FRAMES
         state = "OK" if tracking else "NOT_INITIALIZED"
-        pose = pose_at(in_map) if tracking else None
+        pose = pose_at(in_map, climb) if tracking else None
         t = index / float(sys.argv[5])
         emit(json.dumps({"i": index, "t": t, "state": state, "pose": pose, "map": map_id}))
         if index == 5:

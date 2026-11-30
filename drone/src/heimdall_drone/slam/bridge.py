@@ -13,7 +13,8 @@ import numpy as np
 
 from heimdall_drone.frames import Frame
 from heimdall_drone.slam.frame_queue import FrameQueue
-from heimdall_drone.slam.protocol import FrameResult, SlamStats, parse_line
+from heimdall_drone.slam.protocol import FrameResult, MapPoints, SlamStats, parse_line
+from heimdall_drone.slam.scale import TrackedPose
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +47,12 @@ class SlamBridge:
         self._viewer = viewer
         self._queue = FrameQueue(QUEUE_SIZE, drop_old)
         self.stats = SlamStats()
+        # The source time of each frame sent, by the runner's frame index (a
+        # recording's own clock, or the wall clock live), every result, and
+        # each map's latest points with any, for the scale fit after the run.
+        self.frame_times: list[float] = []
+        self.results: list[FrameResult] = []
+        self.map_points: dict[int | None, MapPoints] = {}
         # Set when the runner is gone or the viewer failed mid-run.
         self.failed = threading.Event()
         self._stopping = threading.Event()
@@ -105,6 +112,7 @@ class SlamBridge:
                 self._queue.abandon()
                 return
             self._show(self._viewer.log_image, self.stats.frames_sent, image)
+            self.frame_times.append(frame.time_s)
             self.stats.frames_sent += 1
 
     def _read(self, process: subprocess.Popen) -> None:
@@ -121,6 +129,7 @@ class SlamBridge:
                 log.warning("skipped a runner line (%s): %.80s", error, line)
                 continue
             if isinstance(message, FrameResult):
+                self.results.append(message)
                 if self.stats.add_result(message):
                     log.info("locked on after %.1f s", message.time_s)
                 self._show(self._viewer.log_result, message)
@@ -128,11 +137,21 @@ class SlamBridge:
                 # An empty map is ORB-SLAM3 starting over after it lost tracking:
                 # keep showing the last real map until the new one has points.
                 self.stats.last_map_points = len(message.points)
+                self.map_points[message.map_id] = message
                 self._show(self._viewer.log_map, message)
         if not self._stopping.is_set():
             log.error("the runner ended before the video did")
             self.failed.set()
             self._queue.abandon()
+
+    def tracked_poses(self) -> list[TrackedPose]:
+        """Every frame the runner gave a pose for, at its source time, in
+        order. Call after run()."""
+        return [
+            TrackedPose(self.frame_times[result.index], result.pose, result.map_id)
+            for result in self.results
+            if result.pose is not None and result.index < len(self.frame_times)
+        ]
 
     def _pass_stderr(self, process: subprocess.Popen) -> None:
         """Runs on the log thread: copies the runner's stderr (its own log) to

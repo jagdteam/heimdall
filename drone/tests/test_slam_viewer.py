@@ -3,6 +3,7 @@ ORB-SLAM3 starts a new map. The viewer's stream is swapped for one that keeps
 what it is given, so no Rerun viewer is needed."""
 
 import numpy as np
+import pytest
 import rerun as rr
 
 from heimdall_drone.slam.protocol import FrameResult, MapPoints
@@ -107,3 +108,21 @@ def test_the_status_panel_changes_only_when_the_status_does(tmp_path):
         pose = np.eye(4) if state == "OK" else None
         viewer.log_result(FrameResult(index, index / 30, state, pose, 0))
     assert texts(stream.at("slam/status", rr.TextDocument)) == [STARTING, TRACKING, LOST, TRACKING]
+
+
+def test_the_map_in_metres_scales_path_points_and_camera_and_adds_a_1_m_bar(tmp_path):
+    """After a scale fit, the path, the points and the camera are shown times
+    the scale, with a 1 m bar at the path's start and a note."""
+    viewer, stream = viewer_with_kept_stream(tmp_path)
+    poses = [ok(i, 0.1 * i, 0).pose for i in range(5)]
+    points = MapPoints(4, np.array([[1.0, 2.0, 3.0]]), 0)
+    viewer.log_in_metres(2.0, poses, points, "in metres")
+    path = stream.at("world/path", rr.LineStrips3D)[-1].strips.as_arrow_array().to_pylist()[0]
+    assert [p[0] for p in path] == pytest.approx([0.0, 0.2, 0.4, 0.6, 0.8])
+    shown = stream.at("world/map", rr.Points3D)[-1].positions.as_arrow_array().to_pylist()
+    assert shown[0] == pytest.approx([2.0, 4.0, 6.0])
+    camera = stream.at("world/camera", rr.Transform3D)[-1]
+    assert camera.translation.as_arrow_array().to_pylist()[0] == pytest.approx([0.8, 0.0, 0.0])
+    bar = stream.at("world/scale_bar", rr.LineStrips3D)[-1]
+    assert bar.labels.as_arrow_array().to_pylist() == ["1 m"]
+    assert texts(stream.at("slam/maps", rr.TextLog)) == ["in metres"]
