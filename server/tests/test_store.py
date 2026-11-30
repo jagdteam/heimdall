@@ -279,3 +279,14 @@ def test_the_test_helpers_see_a_reading_stamped_ahead_of_influxdbs_clock(store, 
     InfluxDB's clock runs a little behind the host's."""
     store.write_reading(reading(node_id, ts=now_ms() + 30_000))
     assert len(stored_points(influxdb, "node_reading", node_id)) == 1
+
+
+def test_what_moved_out_of_the_store_is_still_importable_from_it():
+    """Code that imports these from the store, as the drone state checks do,
+    keeps working after they moved to reading_fields.py and readback.py."""
+    from heimdall_server.store import EPOCH, ONE_MS, NodePosition, flux_string, is_finite
+
+    assert is_finite(1.5) and not is_finite(float("nan"))
+    assert (EPOCH + ONE_MS).timestamp() == 0.001
+    assert NodePosition(last=None, reset_ms=None).newest is None
+    assert flux_string('a"b') == '"a\\"b"'

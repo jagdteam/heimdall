@@ -114,7 +114,7 @@ def influx_env(influxdb: InfluxDB, store) -> dict[str, str]:
     as its last accepted, and its tamper is cleared, so a tamper another test
     stored for it is not held."""
     store.write_reset("node-01", "a new test")
-    store.write_tamper_clear("node-01", "a new test")
+    store.write_tamper_clear("node-01", "a new test", "tests")
     return influxdb.env()
 
 
