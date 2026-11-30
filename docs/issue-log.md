@@ -9,6 +9,13 @@ Significant bugs found and discussed, newest first: when each was found, when it
 - The problem: at start the server read back only where each node left off, not when its last counted drop was or its newest reading. A `bad_signature` drop, a restart 10 s later, and a good reading 5 s after that got an `ok` ack, though the schema keeps the node `rejecting` for 60 s. Until a node's first message after a restart, its state was `stale` with no `age_s`, even if its newest reading said `tamper`. Separately, the 5 s tick read a node's state and its reading's age under two separate locks, so a reading landing in between could store `stale` with an `age_s` of 0.1.
 - The fix: `Store.position` also reads back the node's newest reading whole and its newest `node_reject` other than `duplicate`, and the state tick reads every node back before its first state. The tick takes the state and the age from one locked call. `tests/test_restart_state.py` covers the restart on a real InfluxDB, and `tests/test_state_tick.py` the 5 s cadence and the race.
 
+## The late-flag ceiling alert test failed once when a check ran late (HMDL-87)
+
+- Found: 2026-11-23, as a one-off failure ("inactive", expected "firing") while testing HMDL-86; it passed on a rerun.
+- Resolved: 2026-11-23, on fix/HMDL-87-flaky-ceiling-alert-test.
+- The problem: the test wrote one flag stamped 4 s in the past (to the second, so up to 5 s) and the rule's 15 s window leaves 5 s over the 10 s between checks. The checks run on the 10 s clock ticks and the test starts just after one, so the next check saw the flag at 14 s old and the test had 1 s to spare: any check that ran more than 1 s late (a loaded machine) found the flag already out of the window, and no later check could fire the alert. It never failed in 80 normal or CPU-loaded runs; holding Grafana still for 2.5 s across the check failed 6 of 6 with the same "inactive".
+- The fix: the rule is unchanged, since a flag up to 5 s late still fires and the alert is no slower or weaker. The test now sends the flag 2 s late, which leaves about 3 s for a late check, and waits 20 s instead of 15 s for the alert. The same 2.5 s hold now passes 6 of 6.
+
 ## The dashboard's reject tiles counted harmless duplicate resends (HMDL-80)
 
 - Found: 2026-11-21, by Johnny in review, after #41 had merged.
