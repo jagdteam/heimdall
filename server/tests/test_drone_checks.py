@@ -120,6 +120,8 @@ def test_a_changed_body_is_bad_signature(checker, drone):
         {"drone": 1},
         {"bat_pct": [87]},
         {"motor_s": -(2**63)},
+        # A whole number too large for a float: JSON allows it, math.isfinite overflows.
+        {"baro_m": 10**400},
     ],
 )
 def test_a_body_the_schema_does_not_allow_is_bad_body(checker, drone, changes):
