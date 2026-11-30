@@ -123,7 +123,9 @@ class SlamBridge:
             if isinstance(message, FrameResult):
                 self.stats.add_result(message)
                 self._show(self._viewer.log_result, message)
-            else:
+            elif len(message.points) > 0:
+                # An empty map is ORB-SLAM3 starting over after it lost tracking:
+                # keep showing the last real map until the new one has points.
                 self.stats.last_map_points = len(message.points)
                 self._show(self._viewer.log_map, message)
         if not self._stopping.is_set():

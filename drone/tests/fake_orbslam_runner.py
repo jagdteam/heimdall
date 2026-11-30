@@ -72,6 +72,9 @@ def main() -> int:
             points = [[0.1 * k, 0.0, 1.0 + 0.1 * k] for k in range(index + 1)]
             emit(json.dumps({"i": index, "points": points}))
         index += 1
+    # The real runner ends with the active map's points. When ORB-SLAM3 lost
+    # tracking and started a new map, that map can be empty (A1, 2026-11-30).
+    emit(json.dumps({"i": max(index - 1, 0), "points": []}))
     return 0
 
 
