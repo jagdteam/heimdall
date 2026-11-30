@@ -7,17 +7,29 @@ Every call goes to InfluxDB at once and raises StoreError when it fails, so a
 reading is never dropped without a word; what to do then is the caller's call.
 """
 
-import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from influxdb_client import InfluxDBClient, Point, WritePrecision
+from influxdb_client.client.flux_table import FluxRecord
 from influxdb_client.client.write_api import SYNCHRONOUS
 from influxdb_client.rest import ApiException
 
 from heimdall_server.altitude import Altitude, DroneState
+from heimdall_server.position_queries import (
+    FAR_FUTURE,
+    LATEST_DROP_FLUX,
+    LATEST_POSITION_FLUX,
+    LATEST_RESET_FLUX,
+    READING_AT_FLUX,
+)
+from heimdall_server.reading_fields import DECIMAL_FIELDS, FLAG_FIELDS, INTEGER_FIELDS, Reading
+
+# Still importable from here, where it lived before reading_fields.py, for the
+# code that imports it from the store.
+from heimdall_server.reading_fields import is_finite as is_finite
 from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
@@ -30,43 +42,6 @@ NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 ONE_MS = timedelta(milliseconds=1)
 
-# A reading's fields by the kind docs/data-schema.md (Reading) gives them.
-TEXT_FIELDS = ("node", "jws")
-INTEGER_FIELDS = ("boot", "seq", "ts", "up_ms")
-DECIMAL_FIELDS = ("p_hpa", "temp_c", "tilt_deg")
-FLAG_FIELDS = ("armed", "tamper")
-
-# Where every read-back stops. Flux stops at now by default, which would miss
-# a reading stamped ahead of the server's clock; the server accepts those up
-# to 60 s ahead (docs/data-schema.md, Server checks, rule 7).
-FAR_FUTURE = 'time(v: "2100-01-01T00:00:00Z")'
-
-# The newest node_reset point for a node, if it has one. InfluxDB OSS takes
-# no query parameters, so values go in as Flux string literals made by
-# flux_string(), which no value can break out of.
-LATEST_RESET_FLUX = """
-from(bucket: {bucket})
-  |> range(start: 0, stop: {far_future})
-  |> filter(fn: (r) => r._measurement == "node_reset" and r.node == {node})
-  |> filter(fn: (r) => r._field == "reason")
-  |> group()
-  |> last()
-"""
-
-# The node's reading with the highest (boot, seq) from start on: boot first,
-# then seq, the order the server accepts them in. Not the newest by time,
-# since a node's clock can jump back while its counters only go up.
-LAST_ACCEPTED_FLUX = """
-from(bucket: {bucket})
-  |> range(start: time(v: {start}), stop: {far_future})
-  |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
-  |> filter(fn: (r) => r._field == "boot" or r._field == "seq")
-  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
-  |> group()
-  |> sort(columns: ["boot", "seq"], desc: true)
-  |> limit(n: 1)
-"""
-
 
 class StoreError(RuntimeError):
     """InfluxDB could not be reached, or refused a write or a query. The message
@@ -74,68 +49,17 @@ class StoreError(RuntimeError):
 
 
 @dataclass(frozen=True)
-class Reading:
-    """One reading the server accepted: its body's fields (docs/data-schema.md,
-    Reading), ts in UTC milliseconds, and jws, the whole signed message it came
-    in, so it can be checked again later. jws is left out of repr to keep log lines short."""
-
-    node: str
-    boot: int
-    seq: int
-    ts: int
-    up_ms: int
-    p_hpa: float
-    temp_c: float
-    tilt_deg: float | None
-    armed: bool
-    tamper: bool
-    jws: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        """Refuses, by field name, a value the schema does not allow, so no
-        reading is ever stored with a field quietly changed: InfluxDB skips a NaN
-        or infinite field without a word, and a cast would turn "false" into True
-        and 3.7 into 3. A whole number is a fine decimal; true and false are not numbers."""
-        for name in TEXT_FIELDS + INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS:
-            value = getattr(self, name)
-            wanted = wanted_kind(name, value)
-            if wanted:
-                raise ValueError(f"{name} must be {wanted}, not {value!r}")
-
-
-@dataclass(frozen=True)
 class NodePosition:
     """Where a node left off: its last accepted (boot, seq) since its latest
-    reset, or None when it has none, and that reset's time in UTC milliseconds,
-    or None when it was never reset."""
+    reset, or None when it has none; that reset's time in UTC milliseconds, or
+    None when it was never reset; the reading that (boot, seq) came in, or
+    None; and when its newest drop that counts toward rejecting was, in UTC
+    milliseconds by the server clock, or None when it never had one."""
 
     last: tuple[int, int] | None
     reset_ms: int | None
-
-
-def wanted_kind(name: str, value: object) -> str | None:
-    """What kind of value the reading field must hold, when value is not of
-    it, or None when it is. Only tilt_deg may be None, for an unarmed node."""
-    is_number = isinstance(value, int | float) and not isinstance(value, bool)
-    if name in TEXT_FIELDS:
-        return None if isinstance(value, str) else "a string"
-    if name in INTEGER_FIELDS:
-        return None if is_number and isinstance(value, int) else "an integer"
-    if name in FLAG_FIELDS:
-        return None if isinstance(value, bool) else "true or false"
-    if name == "tilt_deg" and value is None:
-        return None
-    return None if is_number and is_finite(value) else "a finite number"
-
-
-def is_finite(value: int | float) -> bool:
-    """True when value is a number a float can hold exactly enough to store:
-    not NaN or infinite, and not a whole number too large for a float, which
-    JSON allows and math.isfinite would raise OverflowError on."""
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
+    newest: Reading | None = None
+    last_drop_ms: int | None = None
 
 
 def reading_time_ns(reading: Reading) -> int:
@@ -145,6 +69,21 @@ def reading_time_ns(reading: Reading) -> int:
     steps back, would otherwise leave only the second. Anything read at ms
     precision still sees ts (docs/data-schema.md, InfluxDB)."""
     return reading.ts * 1_000_000 + reading.seq % 1_000_000
+
+
+def time_ms(record: FluxRecord) -> int:
+    """A record's time in UTC milliseconds, the nanoseconds below it dropped,
+    so a reading's comes back as its ts (reading_time_ns)."""
+    return (record.get_time() - EPOCH) // ONE_MS
+
+
+def stored_reading(node: str, record: FluxRecord) -> Reading:
+    """The reading in one node_reading record with its fields side by side,
+    as write_reading stored it, ts from its time. A missing field reads as
+    None, which Reading refuses by name, except tilt_deg, left out when null."""
+    names = INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS + ("jws",)
+    fields = {name: record.values.get(name) for name in names}
+    return Reading(node=node, **(fields | {"ts": time_ms(record)}))
 
 
 def now_ms() -> int:
@@ -262,23 +201,52 @@ class Store:
 
     def position(self, node: str) -> NodePosition:
         """Reads back where the node left off: its latest reset, then its
-        highest (boot, seq) among the readings from that reset on, or from the
-        start when it was never reset."""
+        reading with the highest (boot, seq) from that reset on, or from the
+        start when it was never reset, and its newest counted drop since then."""
         quoted = {
             "bucket": flux_string(self._settings.bucket),
             "node": flux_string(node),
             "far_future": FAR_FUTURE,
         }
         reset = self._query(LATEST_RESET_FLUX.format(**quoted), f"node_reset {node}")
-        reset_ms = None
-        if reset:
-            reset_ms = (reset[0].get_time() - EPOCH) // ONE_MS
+        reset_ms = time_ms(reset[0]) if reset else None
         start = (EPOCH + (reset_ms or 0) * ONE_MS).isoformat()
-        flux = LAST_ACCEPTED_FLUX.format(start=flux_string(start), **quoted)
-        last = self._query(flux, f"the last node_reading of {node}")
-        if not last:
-            return NodePosition(last=None, reset_ms=reset_ms)
-        return NodePosition(last=(last[0]["boot"], last[0]["seq"]), reset_ms=reset_ms)
+        reading = self._newest_reading(node, start, quoted)
+        flux = LATEST_DROP_FLUX.format(start=flux_string(start), **quoted)
+        drop = self._query(flux, f"the newest node_reject of {node}")
+        return NodePosition(
+            last=(reading.boot, reading.seq) if reading else None,
+            reset_ms=reset_ms,
+            newest=reading,
+            last_drop_ms=time_ms(drop[0]) if drop else None,
+        )
+
+    def _newest_reading(self, node: str, start: str, quoted: dict) -> Reading | None:
+        """The node's reading with the highest (boot, seq) from start on, or
+        None when it has none: its time, boot, and seq first, then that one
+        reading whole from its millisecond, so only boot and seq of the others
+        are read. A stored reading the server cannot read back raises
+        StoreError naming the node, which the callers retry, as for InfluxDB
+        being down, rather than a ValueError that would stop the server."""
+        flux = LATEST_POSITION_FLUX.format(start=flux_string(start), **quoted)
+        top = self._query(flux, f"the last node_reading of {node}")
+        if not top:
+            return None
+        boot, seq, at_ms = top[0].values.get("boot"), top[0].values.get("seq"), time_ms(top[0])
+        at = EPOCH + at_ms * ONE_MS
+        what = f"the node_reading of {node} at {at.isoformat()}"
+        if not isinstance(boot, int) or not isinstance(seq, int):
+            raise StoreError(f"could not read back {what}: boot {boot!r} and seq {seq!r}")
+        span = {"start": at.isoformat(), "stop": (at + ONE_MS).isoformat()}
+        span = {name: flux_string(value) for name, value in span.items()}
+        flux = READING_AT_FLUX.format(boot=boot, seq=seq, **span, **quoted)
+        found = self._query(flux, what)
+        if not found:
+            raise StoreError(f"could not read back {what}: boot {boot} seq {seq} is gone")
+        try:
+            return stored_reading(node, found[0])
+        except ValueError as error:
+            raise StoreError(f"could not read back {what}: {error}") from error
 
     def _write(self, point: Point, what: str) -> None:
         """Sends one point to the bucket, raising StoreError that names what it was for."""

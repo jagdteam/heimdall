@@ -83,7 +83,7 @@ For each message on `heimdall/v1/node/+/reading`, in this order. The first failu
 6. `replay`: `(boot, seq)` is lower than the last accepted, comparing `boot` first, then `seq`; or `ts` is earlier than the node's latest `node_reset`.
 7. `bad_time`: `ts` is more than 60 s ahead of the server clock, or more than 7 days old.
 
-Then the server writes the reading, stores `(boot, seq)` as the last accepted, and sends an ack. At start the server reads the last accepted `(boot, seq)` back from the node's `node_reading` points newer than its latest `node_reset`, so a restart does not reopen replays.
+Then the server writes the reading, stores `(boot, seq)` as the last accepted, and sends an ack. At start the server reads the last accepted `(boot, seq)` back from the node's `node_reading` points newer than its latest `node_reset`, so a restart does not reopen replays. It reads back that reading whole, and the time of the node's newest `node_reject` other than `duplicate` since that reset, so the node's state (Node state) goes on as before the restart.
 
 A deliberate flash erase resets `boot`. Before the node comes back, an operator writes a `node_reset` point for it with a server command (runbook). The server then counts only readings newer than the reset, and rule 6 drops any reading taken before it, so no reading from before the erase can be replayed. The history stays in InfluxDB.
 

@@ -2,13 +2,14 @@
 InfluxDB: each lands as docs/data-schema.md (InfluxDB) lays it out, and a
 store that cannot write says so with what and where."""
 
+import time
 from datetime import UTC, datetime
 
 import pytest
 
 from heimdall_server.settings import InfluxSettings
 from heimdall_server.store import Store, StoreError
-from tests.influxdb_setup import query, stored_points
+from tests.influxdb_setup import now_ms, query, stored_points
 
 
 def test_reject_is_stored_with_its_node_and_reason(store, influxdb, node_id):
@@ -66,6 +67,41 @@ def test_reject_and_state_writes_fail_loudly(influxdb, node_id):
             down.write_reject(node_id, "bad_time")
         with pytest.raises(StoreError, match=f"node_state {node_id} .*localhost:9"):
             down.write_state(node_id, "ok", 2)
+
+
+def test_position_brings_back_the_newest_drop_that_counts(store, node_id):
+    """At start the server reads back when the node's newest drop was, by the
+    server clock, so a restart does not end its 60 s of rejecting. A duplicate
+    never makes a node rejecting, so a later one does not count, and neither
+    does another node's drop."""
+    assert store.position(node_id).last_drop_ms is None
+    before = now_ms()
+    store.write_reject(node_id, "bad_signature")
+    after = now_ms()
+    store.write_reject(node_id, "duplicate")
+    store.write_reject(f"{node_id}-b", "malformed")
+    last_drop_ms = store.position(node_id).last_drop_ms
+    assert last_drop_ms is not None
+    assert before <= last_drop_ms <= after
+
+
+def test_the_newest_of_several_drops_is_brought_back(store, node_id):
+    """With drops for two reasons, the newest of them all is the one that counts."""
+    store.write_reject(node_id, "malformed")
+    time.sleep(0.01)
+    before = now_ms()
+    store.write_reject(node_id, "bad_time")
+    store.write_reject(node_id, "duplicate")
+    assert store.position(node_id).last_drop_ms >= before
+
+
+def test_a_drop_before_the_latest_reset_does_not_count(store, node_id):
+    """A drop from before a reset belongs to the board before the flash
+    erase, so the reset node does not start out rejecting."""
+    store.write_reject(node_id, "bad_signature")
+    time.sleep(0.01)
+    store.write_reset(node_id, "reflashed")
+    assert store.position(node_id).last_drop_ms is None
 
 
 def reasons(influxdb, node: str) -> list[str]:
