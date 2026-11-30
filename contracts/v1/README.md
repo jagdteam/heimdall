@@ -8,7 +8,7 @@ The machine-checked copy of `docs/data-schema.md` (decision 0005 in the team bra
 |---|---|
 | `schemas/` | One JSON Schema (draft 2020-12) per message body: `reading`, `ack`, `drone-state`. Field names, types, and required fields are the doc's tables. Unknown fields are allowed, since receivers ignore them. |
 | `vectors/` | The doc's Test vector: the signed reading and ack, and their throwaway public keys (`node-01.pub`, `server.pub`). |
-| `broken/` | One broken reading (or short sequence) per server reject reason, named after the reason, and the throwaway public key that signed them (`node-01.pub`). |
+| `broken/` | At least one broken reading (or short sequence) per server reject reason, each named `<reason>-<what>.json` (such as `bad_time-61s-ahead.json`), and the throwaway public key that signed them (`node-01.pub`). |
 
 Signed messages are stored as their three parts (header, body, signature), one per line in `vectors/` and as a list in `broken/`. Join them with `.` to get the message. Secret scanners such as gitleaks read a whole compact message as a login token, so no file holds one joined.
 
@@ -18,11 +18,11 @@ No private key is kept anywhere. `server/tests/make_broken_contracts.py` makes a
 .venv/bin/python -m tests.make_broken_contracts
 ```
 
-Each case file gives the `reason` the server must drop it for, what is wrong (`about`), the `topic`, the server clock (`now_ms`), any messages the server must accept first (`before`), and the `message` it drops.
+Each case file gives the `reason` the server must drop it for, a short name for what is wrong (`what`, the rest of its file name) and a sentence on it (`about`), the `topic`, the server clock (`now_ms`), the node's latest `node_reset` (`reset_ms`, or `null` for none), any messages the server must accept first (`before`), and the `message` it drops. To add a second case for a reason, add it in the script with a new `what`.
 
 ## What a schema cannot check
 
-- `1010` and `1010.000` are the same number to JSON Schema, and `3.0` counts as an integer. The server is stricter: an integer field must be written without a decimal point, and it writes every decimal field to InfluxDB as a float. Only the signed fixtures and the server's tests catch these.
+- `1010` and `1010.000` are the same number to JSON Schema, and `3.0` counts as an integer. The server is stricter: an integer field must be written without a decimal point, and it writes every decimal field to InfluxDB as a float. Only the signed fixtures and the server's tests catch these: `broken/bad_body-float-seq.json` is a signed reading with `"seq":51204.0`, which the reading schema accepts and the server drops.
 - The body bytes: ASCII, no spaces, and signed exactly as sent. The signed fixtures check those, not the schemas.
 
 ## Tests
