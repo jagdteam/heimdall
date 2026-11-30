@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from heimdall_server import serving
 from heimdall_server.checks import NodeKeys
+from heimdall_server.laptop_messages import LaptopFeed
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.serving import serve
 from tests.fake_node import FakeNode
@@ -76,6 +77,9 @@ class QuietSubscriber:
     def __init__(self, *args) -> None:
         """Takes the arguments serve() gives and ignores them."""
 
+    def publish(self, topic: str, message: str) -> None:
+        """Nothing to publish to."""
+
     def request_stop(self) -> None:
         """Nothing to stop."""
 
@@ -94,5 +98,8 @@ def test_the_state_tick_reads_restarts_and_tamper_clears_from_the_state_store(mo
     assert serve(SimpleNamespace(), keys, None, store, state_store, None) == 0
     [(args, kwargs)] = StatesRecorder.made
     nodes, node_ids, writer, start = args
+    announce = kwargs.pop("announce")
     assert (tuple(node_ids), writer, kwargs) == (("node-01",), state_store, {"clears": state_store})
+    # Each tick's states go to the drone laptop through the server's signed feed.
+    assert announce.__func__ is LaptopFeed.node_state
     assert isinstance(start.__self__, ReadingPipeline) and start.__func__ is ReadingPipeline.start

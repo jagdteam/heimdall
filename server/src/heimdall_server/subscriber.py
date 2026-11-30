@@ -202,7 +202,7 @@ class ReadingSubscriber:
                     ack = self._on_reading(message.topic, message.payload)
                     self._handled.append(message.payload)
                     if ack is not None:
-                        self._publish_ack(*ack)
+                        self.publish(*ack)
                 self._confirm(connection, message)
             except NotStored:
                 if not self.stopping.is_set():
@@ -212,13 +212,14 @@ class ReadingSubscriber:
                 self._fail(ReadingHandlerError(f"could not handle a reading: {error!r}"))
                 return
 
-    def _publish_ack(self, topic: str, message: str) -> None:
-        """Publishes one ack at QoS 0, not retained, as the schema's ack is. A
-        lost ack only delays REF OK until the next reading's, so a failure is
-        logged, not fatal."""
+    def publish(self, topic: str, message: str) -> None:
+        """Publishes one of the server's signed messages at QoS 0, not
+        retained, as the schema's ack, node state, and drone altitude all are.
+        Each is replaced by the next within 5 s, so a lost one is logged, not
+        fatal. paho's publish is safe to call from any thread."""
         info = self._client.publish(topic, message, qos=0, retain=False)
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
-            log.warning("could not publish the ack on %s: %s", topic, mqtt.error_string(info.rc))
+            log.warning("could not publish on %s: %s", topic, mqtt.error_string(info.rc))
 
     def _confirm(self, connection: int, message: mqtt.MQTTMessage) -> None:
         """Confirms one handled reading to the broker, but only while the

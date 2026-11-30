@@ -10,6 +10,8 @@ The laptop shows what they say and works out nothing of its own (decision
 """
 
 import json
+import logging
+from collections.abc import Callable
 
 from heimdall_server.acks import AckSigner
 from heimdall_server.altitude import Altitude
@@ -22,6 +24,8 @@ ALTITUDE_TOPIC = "heimdall/v1/drone/{drone}/altitude"
 
 # Seconds and metres are sent to the millisecond and the millimetre.
 DECIMALS = 3
+
+log = logging.getLogger(__name__)
 
 
 def compact(fields: dict) -> bytes:
@@ -74,3 +78,33 @@ class LaptopMessages:
         """The topic and signed message for one drone altitude at ts."""
         topic = ALTITUDE_TOPIC.format(drone=drone)
         return topic, self._signer.sign(altitude_body(drone, ts, altitude))
+
+
+class LaptopFeed:
+    """Sends the drone laptop each node's state and each live altitude, signed,
+    through the server's own broker connection once it has one (connect)."""
+
+    def __init__(self, signer: AckSigner) -> None:
+        """Signs with the server's key; nothing is sent until connect()."""
+        self._messages = LaptopMessages(signer)
+        self._publish: Callable[[str, str], None] | None = None
+
+    def connect(self, publish: Callable[[str, str], None]) -> None:
+        """Sends from now on with publish(topic, message): the subscriber's."""
+        self._publish = publish
+
+    def node_state(self, node: str, at_ms: int, state: NodeState, age_s: float | None) -> None:
+        """Sends one node's state, worked out at at_ms."""
+        self._send(*self._messages.node_state(node, at_ms, state, age_s))
+
+    def altitude(self, drone: str, ts: int, altitude: Altitude) -> None:
+        """Sends one live altitude for the drone state stamped ts."""
+        self._send(*self._messages.altitude(drone, ts, altitude))
+
+    def _send(self, topic: str, message: str) -> None:
+        """Publishes one message, or logs that it could not before connect():
+        the server only starts the state tick and the live feed after it."""
+        if self._publish is None:
+            log.warning("not connected yet, so nothing was sent on %s", topic)
+            return
+        self._publish(topic, message)

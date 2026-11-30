@@ -1,7 +1,8 @@
 """A stand-in for the drone laptop, for tests: builds and signs drone states
 exactly as docs/data-schema.md (Drone state) defines them, and publishes them
-to the broker as tello-01. The real publisher is Gjallarhorn's; this one only
-sends made-up states to the broker and never talks to a Tello.
+to the broker as tello-01. It can also listen, as the laptop does, for the
+server's signed node state and drone altitude. The real laptop is
+Gjallarhorn; this one only sends made-up states and never talks to a Tello.
 
 It signs with a throwaway P-256 key made fresh for each FakeDrone, never
 written to disk, so no test key can be mistaken for the laptop's real key.
@@ -27,6 +28,8 @@ class FakeDrone:
         self.drone_id = drone_id
         self._key = ec.generate_private_key(ec.SECP256R1())
         self._client: mqtt.Client | None = None
+        # Every message heard on the laptop's topics, as (topic, payload).
+        self.heard: list[tuple[str, bytes]] = []
 
     @property
     def public_key(self) -> ec.EllipticCurvePublicKey:
@@ -71,6 +74,29 @@ class FakeDrone:
         self._client.username_pw_set(self.drone_id, password)
         self._client.connect(host, port)
         self._client.loop_start()
+
+    def listen(self) -> None:
+        """Subscribes to every node's state and the drone's own altitude, as the
+        laptop does, keeping each message in heard, and waits until the broker
+        has taken the subscription."""
+        assert self._client is not None, "connect first"
+        self._client.on_message = lambda client, userdata, message: self.heard.append(
+            (message.topic, message.payload)
+        )
+        topics = [
+            ("heimdall/v1/node/+/state", 0),
+            (f"heimdall/v1/drone/{self.drone_id}/altitude", 0),
+        ]
+        subscribed = []
+        self._client.on_subscribe = lambda client, userdata, mid, codes, props: subscribed.append(
+            codes
+        )
+        self._client.subscribe(topics)
+        deadline = time.monotonic() + 10
+        while not subscribed and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert subscribed, "the broker never took the laptop's subscription"
+        assert not any(code.is_failure for code in subscribed[0]), subscribed[0]
 
     def publish(self, message: str) -> None:
         """Publishes one message on the drone's state topic at QoS 0, not
