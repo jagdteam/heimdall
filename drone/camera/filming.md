@@ -44,7 +44,7 @@ Every view only counts if the **whole board** is in the picture, so near the edg
 
        .venv/bin/python -m heimdall_drone.calibration --file flight-<date>-<time>.mp4 --pattern 9x6 --square-mm <measured> --out camera/tello.json
 
-   On Windows the start is `.venv\Scripts\python` instead of `.venv/bin/python`. It reads the whole clip and calibrates from up to 40 views spread across it.
+   On Windows the start is `.venv\Scripts\python` instead of `.venv/bin/python`. It reads the whole clip and calibrates from every view where the board moved.
 
 4. Check the result:
    - **It wrote the file** (exit 0, every check passed) and used **20 views or more**: done. Make the side-by-side picture (`README.md`, "Checking it by eye") and look at it; door frames and table edges should be straight on the right side.

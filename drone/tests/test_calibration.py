@@ -220,6 +220,17 @@ def test_every_nth_frame_is_looked_at_and_near_duplicates_are_left_out(monkeypat
     assert len(looked_at) == 14
 
 
+def test_every_usable_view_is_used_by_default():
+    """A clip with more than 40 usable views uses them all: picking a subset
+    dropped the short tilted moments of a real clip (2026-11-30), so the fit
+    lost exactly the views that pin the lens down."""
+    images = views(count=46)
+    usable = sum(find_corners(image, PATTERN) is not None for image in images)
+    assert usable > 40
+    model = calibrate(to_frames(images), PATTERN, SQUARE_MM)
+    assert model.views == usable
+
+
 def test_max_views_are_picked_evenly_from_the_whole_clip(monkeypatch):
     read = []
     fitted = []

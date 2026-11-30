@@ -17,11 +17,13 @@ From `drone/`, with the clip of the board:
   squares has 9x6.
 - `--square-mm` is the side of one printed square, measured with a ruler.
 - `--every` looks at every Nth frame (default 10); frames where the board
-  barely moved from the last kept view are left out.
+  barely moved from the last kept view are left out. Every other view is used:
+  a clip spends only moments tilted, and picking a subset of views can drop
+  exactly those. Johnny's 79 s clip of 2026-11-30 gave 167 views and took 10 s.
 
-It prints one line, like `calibrated from 40 views of 1308 frames, rms
-reprojection error 0.31 px, focal length 1050 px (moves up to 1.2% on half the views),
-board tilted 30 degrees or more in 9 views (most 41), wrote camera/tello.json`.
+It prints one line, like `calibrated from 167 views of 2360 frames, rms
+reprojection error 0.33 px, focal length 941 px (moves up to 0.9% on half the views),
+board tilted 30 degrees or more in 13 views (most 36), wrote camera/tello.json`.
 
 A low error alone does not prove the model: a board kept nearly face-on fits
 almost any focal length with a tiny error. So it writes the file only when all

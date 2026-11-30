@@ -67,11 +67,13 @@ def calibrate(
     pattern: Pattern,
     square_mm: float,
     every: int = 1,
-    max_views: int = 40,
+    max_views: int | None = None,
 ) -> CameraModel:
     """Calibrates the camera from every every-th frame where the whole board is
-    found, leaving out views that barely moved from the last kept one, using up
-    to max_views spread evenly across the whole clip. Raises CalibrationError
+    found, leaving out views that barely moved from the last kept one. Every
+    such view is used, since any subset can drop the short moments a clip spends
+    tilted, which are what pin the lens down; max_views, if given, caps them,
+    spread evenly across the whole clip. Raises CalibrationError
     when fewer than MIN_VIEWS views were found or the frames differ in size.
     The model is not checked; calibrate_checked also says whether to trust it."""
     return calibrate_checked(frames, pattern, square_mm, every, max_views).model
@@ -82,7 +84,7 @@ def calibrate_checked(
     pattern: Pattern,
     square_mm: float,
     every: int = 1,
-    max_views: int = 40,
+    max_views: int | None = None,
 ) -> Calibration:
     """As calibrate, with the checks that say whether the model can be trusted."""
     kept: list[np.ndarray] = []
@@ -107,7 +109,7 @@ def calibrate_checked(
             f"found the {pattern[0]}x{pattern[1]} board in only {len(kept)} usable views "
             f"of {read} frames, and {MIN_VIEWS} are needed: film it again from more angles"
         )
-    views = _spread(kept, max_views)
+    views = kept if max_views is None else _spread(kept, max_views)
     model, rotations = _fit(views, size, pattern, square_mm)
     return Calibration(model, _check(views, rotations, model, size, pattern, square_mm))
 
