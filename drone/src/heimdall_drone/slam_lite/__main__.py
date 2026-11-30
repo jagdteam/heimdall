@@ -8,6 +8,7 @@ With --relay-port, start a copy first (heimdall_drone.video_copy) when
 another reader needs the same video."""
 
 import argparse
+import shutil
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -36,6 +37,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     source.add_argument("--relay-port", type=int, help="a local port with Gjallarhorn's video")
     parser.add_argument("--rrd", type=Path, help="save to this file instead of opening Rerun")
     return parser.parse_args(argv)
+
+
+def viewer_executable() -> str | None:
+    """The Rerun viewer installed next to this Python (the virtualenv's bin or
+    Scripts folder), so it opens even when the virtualenv is not activated and
+    its folder is not on PATH. None lets Rerun search PATH."""
+    return shutil.which("rerun", path=str(Path(sys.executable).parent))
 
 
 def frames_from(args: argparse.Namespace) -> Iterator[Frame]:
@@ -98,8 +106,10 @@ def main(argv: list[str]) -> int:
     try:
         if args.relay_port is not None:
             check_port(args.relay_port)
-        rr.init("heimdall-slam-lite", spawn=args.rrd is None)
-        if args.rrd is not None:
+        rr.init("heimdall-slam-lite")
+        if args.rrd is None:
+            rr.spawn(executable_path=viewer_executable())
+        else:
             rr.save(args.rrd)
         odometry = run(frames_from(args))
     except (ValueError, RecordingError) as error:

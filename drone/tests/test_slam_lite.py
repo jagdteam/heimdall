@@ -2,6 +2,8 @@
 known geometry, turns are told apart from moves, and the command line saves a
 Rerun file from a recording and refuses the Tello's ports."""
 
+import sys
+
 import cv2
 import numpy as np
 import pytest
@@ -103,3 +105,29 @@ def test_the_tellos_own_ports_are_refused(port, capsys):
     """Only Gjallarhorn opens the Tello's ports."""
     assert main(["--relay-port", str(port)]) == 2
     assert "Tello's own" in capsys.readouterr().err
+
+
+def test_without_rrd_the_viewer_is_spawned_from_this_virtualenv(tmp_path, monkeypatch):
+    """The viewer must be found next to this Python, so it opens even when the
+    virtualenv is not activated and its folder is not on PATH."""
+    import inspect
+    from pathlib import Path
+
+    import rerun as rr
+
+    real = rr.spawn
+    calls = []
+
+    def checked_spawn(*args, **kwargs):
+        """Fails like rerun would on a bad argument, and records the call."""
+        inspect.signature(real).bind(*args, **kwargs)
+        calls.append(kwargs)
+
+    monkeypatch.setattr(rr, "spawn", checked_spawn)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    video = write_mp4(tmp_path / "flight.mp4", 5)
+    assert main(["--file", str(video)]) == 0
+    assert len(calls) == 1
+    viewer = Path(calls[0]["executable_path"])
+    assert viewer.parent == Path(sys.executable).parent
+    assert viewer.name.startswith("rerun")
