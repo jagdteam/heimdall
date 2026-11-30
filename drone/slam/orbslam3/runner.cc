@@ -4,7 +4,8 @@
 //
 // stdin : raw BGR24 frames back to back (width*height*3 bytes each), EOF ends.
 // stdout: JSON lines only (per-frame pose line, periodic map point lines),
-//         each with "map": the id of ORB-SLAM3's current map (null if none).
+//         each with "map": the id of the map a posed frame was tracked in,
+//         or of the current map on a point line (null if none).
 // stderr: everything ORB-SLAM3 prints.
 
 #include <unistd.h>
@@ -59,12 +60,18 @@ void PrintMapId(ORB_SLAM3::Map* map) {
   }
 }
 
-// The id of the atlas's current map, or -1 for none. Asking the atlas takes the
-// lock its mapping thread also uses, and can wait on or even create a map, so
-// the frame loop asks only now and then (see main).
-long CurrentMapId(ORB_SLAM3::System& slam) {
-  ORB_SLAM3::Map* map = slam.GetAtlas()->GetCurrentMap();
-  return map ? (long)map->GetId() : -1;
+// The id of the map this frame was tracked in, read from one of the map points
+// it was tracked with, or -1 when there is none. The frame loop never asks the
+// atlas: Atlas::GetCurrentMap takes the lock its mapping thread uses and can
+// wait on, or even create, a map, which changed how ORB-SLAM3 tracked when it
+// was asked on every frame or on every change of tracking state (2026-11-30).
+long TrackedMapId(ORB_SLAM3::System& slam) {
+  for (ORB_SLAM3::MapPoint* p : slam.GetTrackedMapPoints()) {
+    if (!p || p->isBad()) continue;
+    ORB_SLAM3::Map* map = p->GetMap();
+    if (map) return (long)map->GetId();
+  }
+  return -1;
 }
 
 void EmitPoints(ORB_SLAM3::System& slam, int frame) {
@@ -130,13 +137,6 @@ int main(int argc, char** argv) {
   const size_t frame_bytes = (size_t)width * height * 3;
   std::vector<unsigned char> buf(frame_bytes);
   int i = 0;
-  // A new map only starts after tracking is lost, so the map id is asked for
-  // when the tracking state changes (which includes the first OK frame of a new
-  // map) and every kPointsEvery frames, never on every frame: asking on every
-  // frame took the atlas lock often enough to cost tracking 2 to 5 points on
-  // the 2026-11-30 hand-held walks.
-  int last_state = -2;
-  long map_id = -1;
   while (ReadFull(buf.data(), frame_bytes)) {
     cv::Mat img(height, width, CV_8UC3, buf.data());
     const double t = i / fps;
@@ -157,8 +157,8 @@ int main(int argc, char** argv) {
     } else {
       fputs("null", g_out);
     }
-    if (state != last_state || i % kPointsEvery == 0) map_id = CurrentMapId(slam);
-    last_state = state;
+    // Only a frame with a pose has a map; the others say null.
+    const long map_id = (state == 2 || state == 5) ? TrackedMapId(slam) : -1;
     fputs(",\"map\":", g_out);
     if (map_id >= 0) {
       fprintf(g_out, "%ld", map_id);
