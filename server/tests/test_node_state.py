@@ -108,8 +108,10 @@ def test_stale_wins_over_unarmed(nodes):
 
 
 def test_the_newest_reading_decides(nodes):
-    """Re-arming with the button clears tamper in the next reading, and the state follows."""
-    nodes.accepted(reading(seq=0, tamper=True))
+    """Arming with the button shows in the next reading, and the state follows.
+    A tamper is the exception: it is held until an operator clears it
+    (tests/test_tamper_hold.py)."""
+    nodes.accepted(reading(seq=0, armed=False))
     nodes.accepted(reading(seq=1, ts=NOW + 5 * SECOND))
     assert nodes.state("node-01", NOW + 5 * SECOND) == NodeState.OK
 

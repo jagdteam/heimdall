@@ -1,5 +1,6 @@
 """The server's memory of each node: where it left off, its latest operator
-reset, its newest accepted reading, and its dropped messages, by reason.
+reset, its newest accepted reading, its held tamper, and its dropped
+messages, by reason.
 
 Only the caller changes it, and only once a reading or a drop is stored
 (decision 0016 in the team brain), so a reading the store could not take is
@@ -24,13 +25,19 @@ class NodeRecord:
     """One node: its last accepted (boot, seq), or None before the first; its
     latest reset in UTC milliseconds, or None if never reset; its newest
     accepted reading since that reset; when it last had a drop that counts
-    toward rejecting, by the server clock; and its drops by reason since the
-    server started."""
+    toward rejecting, by the server clock; when an operator last cleared its
+    tamper, by the server clock, or None if never; the ts of its first reading
+    that said tamper since then, which holds it tamper (ADR 0006), or None;
+    the ts of the newest reading that said tamper since the server started,
+    or None; and its drops by reason since the server started."""
 
     last: tuple[int, int] | None = None
     reset_ms: int | None = None
     newest: Reading | None = None
     last_drop_ms: int | None = None
+    tamper_cleared_ms: int | None = None
+    tamper_since_ms: int | None = None
+    latest_tamper_ts: int | None = None
     drops: Counter[str] = field(default_factory=Counter)
 
 
@@ -51,20 +58,57 @@ class Nodes:
     def start_from(self, node: str, position: NodePosition) -> None:
         """Sets where the node left off, as read back from InfluxDB at start
         (Store.position), so a restart does not reopen replays, and its newest
-        reading and counted drop, so its state goes on as before the restart."""
+        reading, counted drop, and held tamper, so its state goes on as before
+        the restart."""
         with self._lock:
             record = self.record(node)
             record.last = position.last
             record.reset_ms = position.reset_ms
             record.newest = position.newest
             record.last_drop_ms = position.last_drop_ms
+            record.tamper_cleared_ms = position.tamper_cleared_ms
+            record.tamper_since_ms = position.tamper_since_ms
 
     def accepted(self, reading: Reading) -> None:
-        """Records a stored reading as the node's last accepted and newest."""
+        """Records a stored reading as the node's last accepted and newest. A
+        reading that says tamper, taken at or after the operator's last clear,
+        holds the node tamper from its ts on, as Store.position reads it back."""
         with self._lock:
             record = self.record(reading.node)
             record.last = (reading.boot, reading.seq)
             record.newest = reading
+            if reading.tamper:
+                latest = record.latest_tamper_ts
+                record.latest_tamper_ts = reading.ts if latest is None else max(latest, reading.ts)
+            cleared_ms = record.tamper_cleared_ms
+            if reading.tamper and (cleared_ms is None or reading.ts >= cleared_ms):
+                since_ms = record.tamper_since_ms
+                record.tamper_since_ms = (
+                    reading.ts if since_ms is None else min(since_ms, reading.ts)
+                )
+
+    def is_new_clear(self, node: str, cleared_ms: int) -> bool:
+        """True when cleared_ms is a tamper clear after the node's last known one."""
+        with self._lock:
+            known = self.record(node).tamper_cleared_ms
+            return known is None or cleared_ms > known
+
+    def cleared(self, node: str, cleared_ms: int, since_ms: int | None) -> bool:
+        """Takes up an operator's tamper clear at cleared_ms (the server
+        clock), read while the server runs, and returns whether it was new.
+        since_ms is the first stored tamper reading at or after the clear, as
+        InfluxDB had it when read; a tamper reading accepted since that read,
+        taken at or after the clear, holds the node too (ADR 0006)."""
+        with self._lock:
+            if not self.is_new_clear(node, cleared_ms):
+                return False
+            record = self.record(node)
+            record.tamper_cleared_ms = cleared_ms
+            held = (since_ms, record.latest_tamper_ts)
+            record.tamper_since_ms = min(
+                (ts for ts in held if ts is not None and ts >= cleared_ms), default=None
+            )
+            return True
 
     def dropped(self, node: str, reason: str, at_ms: int) -> int:
         """Counts one message dropped at at_ms (the server clock) for the node,
@@ -97,12 +141,13 @@ class Nodes:
         with self._lock:
             record = self.record(node)
             newest, last_drop_ms = record.newest, record.last_drop_ms
+            held = record.tamper_since_ms is not None
         age_s = None if newest is None else (now_ms - newest.ts) / 1000
         state = state_of(
             last_drop_ms=last_drop_ms,
             newest_ts=newest.ts if newest else None,
             armed=newest.armed if newest else False,
-            tamper=newest.tamper if newest else False,
+            tamper=held or (newest is not None and newest.tamper),
             now_ms=now_ms,
         )
         return state, age_s

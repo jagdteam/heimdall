@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## A button press after a tamper turned the node ok again (HMDL-63)
+
+- Found: 2026-11-23, in review of the tamper button behaviour.
+- Resolved: 2026-11-23, by the pull request for HMDL-63.
+- The problem: a short press re-arms the node and a 3 s hold disarms it, and both set `tamper` back to `false`. The server's node state looked only at the newest reading, so the next reading after a press brought the node back to `ok` (or `unarmed`), and whoever moved the node erased the evidence.
+- The fix: the server holds `tamper` from the first reading that says so until an operator runs `clear-tamper`, which writes a `node_tamper_clear` point (ADR 0006). At start and at every 5 s state tick it reads the newest clear back, so a clear works without a restart, and a tamper reading at or after it keeps the node held, so a restart does not end the hold either. The clear records who ran it, and refuses a node with no key. `tests/test_tamper_hold.py` covers the state, `tests/test_live_tamper_clear.py` the clear on a running server, and `tests/test_clear_tamper.py` the command and the restart on a real InfluxDB. No node change.
+
 ## A restart forgot each node's recent drops and newest reading (HMDL-60)
 
 - Found: 2026-11-16, in review of #22, which added the node state and the ack.
