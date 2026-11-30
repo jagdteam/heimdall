@@ -181,7 +181,7 @@ The laptop checks each message in the order the server checks drone state, from 
 
 ### Broker access
 
-The broker refuses both topics until `infra/mosquitto/acl` allows them. The code pull request adds, with delivery and refusal tests in `infra/tests/test-broker.sh`: under `user server`, `topic write heimdall/v1/node/+/state` and `topic write heimdall/v1/drone/+/altitude`; under `user tello-01`, `topic read heimdall/v1/node/+/state` and `topic read heimdall/v1/drone/tello-01/altitude`.
+`infra/mosquitto/acl` lets only `server` publish both topics (`topic write heimdall/v1/node/+/state` and `topic write heimdall/v1/drone/+/altitude`), and lets `tello-01` read every node's state and its own altitude (`topic read heimdall/v1/node/+/state` and `topic read heimdall/v1/drone/tello-01/altitude`). The delivery and refusal tests are in `infra/tests/broker-tests-laptop.sh`, run by `infra/tests/test-broker.sh`.
 
 ## Node state (server)
 
