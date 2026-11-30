@@ -109,7 +109,7 @@ The node shows REF OK (green LED and OLED) only while it holds a valid ack for i
 
 ## Drone state (drone laptop to server)
 
-Built after the vertical slice, with the rest of the drone code (README step 7). The laptop republishes each Tello state packet, about 10 a second, signed with the laptop's key.
+Part of the drone code (README step 7). The laptop republishes each Tello state packet, about 10 a second, signed with the laptop's key.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -132,37 +132,52 @@ The server runs the same checks with two changes: drone state is live only, so `
 
 Two messages, each signed like the ack with the server's key, which the laptop checks against `keys/server.pub`. Anyone with a broker login could otherwise send the laptop a false height or an `ok` that hides a tamper. The laptop shows what they say and never works out a node state, a correction, or an alert of its own (decision 0008 in the team brain).
 
-Node state: the server publishes each node's state every 5 s, each time it works it out (see Node state), so a node that turns `rejecting` or `tamper` reaches the laptop within 5 s.
+### Node state (server to drone laptop)
+
+The server publishes each node's state every 5 s, each time it works it out (see Node state). A node that turns `rejecting` or `tamper` reaches the laptop in the first node state after the server notices, one 5 s tick later at most, unless that message is lost; a lost one is replaced 5 s later.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `v` | int | Schema version, `1`. |
 | `node` | string | Node id; must equal `<node>` in the topic. |
-| `ts` | int | When the server worked the state out, UTC ms. |
+| `ts` | int | When the server worked the state out, UTC ms, by the server's clock. |
 | `state` | string | `rejecting`, `tamper`, `stale`, `unarmed`, or `ok`. |
-| `age_s` | number or null | Age of the node's newest accepted reading, s, 1 decimal; `null` before the first since the server started. |
+| `age_s` | number or null | Age of the node's newest accepted reading at `ts`, s, to the millisecond, not rounded; `null` when the node has no accepted reading since its latest reset. |
 
 ```
 {"v":1,"node":"node-01","ts":1794212350000,"state":"tamper","age_s":2.3}
 ```
 
-Drone altitude: one per accepted drone state while the drone is flying, about 10 a second, holding the same values as the `drone_altitude` point (see Drone altitude). The ceiling alert travels in it, so the laptop never holds an alert without the height it was judged on.
+### Drone altitude (server to drone laptop)
+
+One per accepted drone state while the drone is flying, about 10 a second, holding the same values as the `drone_altitude` point (see Drone altitude). The ceiling alert travels in it, so the laptop never holds an alert without the height it was judged on.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `v` | int | Schema version, `1`. |
 | `drone` | string | Drone id; must equal `<drone>` in the topic. |
-| `ts` | int | Copied from the drone state this altitude is for, UTC ms. |
+| `ts` | int | Copied from the drone state this altitude is for, UTC ms, by the laptop's clock. |
 | `alt_m` | number | Height above the takeoff point, m, 3 decimals. |
 | `corrected` | bool | The node corrected `alt_m`; `false` means it is the drone's own `h_cm / 100`. |
 | `ceiling_margin_m` | number | Room left below the ceiling, m, 3 decimals. |
-| `ceiling_alert` | bool | `ceiling_margin_m` is below the server's alert margin. |
+| `ceiling_alert` | bool | The unrounded `ceiling_margin_m` is below the server's alert margin, so a margin shown as `0.500` can come with `true`. |
 
 ```
 {"v":1,"drone":"tello-01","ts":1794212345702,"alt_m":0.665,"corrected":true,"ceiling_margin_m":2.335,"ceiling_alert":false}
 ```
 
-The laptop checks each message in the order the server checks drone state, from `malformed` on: the JWS form, the signature against `keys/server.pub`, the body, then `replay` for a `ts` not newer than the last one it accepted for that node or drone, and `bad_time` for a `ts` more than 5 s from its clock either way. It drops and counts any message that fails. With no valid node state for 15 s (3 missed), the laptop shows the server as lost and its heights as not corrected. No altitude message means the drone is on the ground, or the server has no drone state from it.
+### What the laptop does with them
+
+The laptop checks each message in the order the server checks drone state, from `malformed` on: the JWS form, the signature against `keys/server.pub`, the body, then `replay` for a `ts` not newer than the last one it accepted for that node or drone, and `bad_time` for a `ts` more than 5 s from its clock either way. It drops and counts any message that fails.
+
+- The body check drops any body missing a field its table lists, as the node does for the ack. The ack and node state are both signed with the server's key and carry no type field, so this is what keeps one from passing as the other: an ack has no `ts` or `age_s`, and a node state has no `boot` or `seq`.
+- Only node state carries the server's clock. An altitude's `ts` is the laptop's own, copied from its drone state, so the 5 s check on node state is what catches a laptop clock that is off from the server's. A laptop clock more than 5 s off also makes the server drop its drone states, so no altitude comes back.
+- With no valid node state for more than 15 s (3 missed), the laptop shows the server as lost, and shows the Tello's own `h` only marked as not corrected.
+- The laptop knows from its own `motor_s` whether the motors are running (see Drone state). While they are and no valid altitude has arrived for about 1 s, it shows "no server altitude", never "landed", since the server may be dropping its drone states. While they are frozen, no altitude is expected.
+
+### Broker access
+
+The broker refuses both topics until `infra/mosquitto/acl` allows them. The code pull request adds, with delivery and refusal tests in `infra/tests/test-broker.sh`: under `user server`, `topic write heimdall/v1/node/+/state` and `topic write heimdall/v1/drone/+/altitude`; under `user tello-01`, `topic read heimdall/v1/node/+/state` and `topic read heimdall/v1/drone/tello-01/altitude`.
 
 ## Node state (server)
 
