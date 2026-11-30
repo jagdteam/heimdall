@@ -1,0 +1,32 @@
+/** Home mode tuning (HMDL-93), all in one place. Times in ms, sticks in rc units of 100, gaps in pixels. */
+
+/** No Home axis goes past this (of 100), the same cap as Hold. */
+export const MAX_NUDGE = 20;
+/** The search turn's yaw (right), while turning. */
+export const SEARCH_YAW = 20;
+/** How long each search turn lasts: about 30 degrees at SEARCH_YAW (tune on the drone). */
+export const TURN_MS = 1500;
+/** How long the drone holds still after each turn to look for the blink. */
+export const LOOK_MS = 1500;
+/** A beacon message must come from a frame at least this long after the turn stopped (video lag). */
+export const SETTLE_MS = 300;
+/** Search turns before giving up: one full circle. */
+export const MAX_STEPS = 12;
+/** A beacon message older than this counts as no beacon. */
+export const STALE_MS = 1000;
+/** Yaw rc per pixel the beacon sits off the picture centre. */
+export const K_YAW = 0.1;
+/** The beacon counts as centred inside this many pixels of the picture centre. */
+export const CENTRE_PX = 40;
+/** How long the beacon must stay centred before the approach starts. */
+export const CENTRED_MS = 500;
+/** Forward rc during the approach. */
+export const APPROACH_FB = 15;
+/** The LED gap in pixels that means "home" when no Set home target was taken. */
+export const DEFAULT_LAND_DS = 60;
+/** How long the gap must stay at or over the target before landing. */
+export const CLOSE_MS = 500;
+/** How long to hover after losing the beacon before looking again. */
+export const LOST_HOVER_MS = 1000;
+/** An approach longer than this gives up and hands back (so one LED alone cannot drive it into the board). */
+export const APPROACH_MAX_MS = 15000;
