@@ -53,8 +53,7 @@ SESSION_TAKEN_OVER = ReasonCode(PacketTypes.DISCONNECT, "Session taken over")
 POLL_SECONDS = 0.2
 
 # How many readings the broker may send before the server confirms one. The
-# rest wait at the broker, so a server stuck on a down InfluxDB holds only
-# this many in memory.
+# rest wait at the broker, so a server stuck on InfluxDB holds only this many.
 RECEIVE_MAXIMUM = 20
 
 # How many handled readings the worker remembers, to know a copy the broker
@@ -62,10 +61,9 @@ RECEIVE_MAXIMUM = 20
 # and not seen confirmed, at most RECEIVE_MAXIMUM, so twice that is plenty.
 HANDLED_REMEMBERED = 2 * RECEIVE_MAXIMUM
 
-# How long a stopping server waits for the reading in hand, in seconds. One
+# How long a stopping server waits for the reading in hand, in seconds: one
 # InfluxDB call can take 10 s (store.TIMEOUT_MS), and a node's first reading
-# needs two. A reading still in hand after this is left unconfirmed, for the
-# broker to send again.
+# needs two. One still in hand after this is left unconfirmed, sent again.
 WORKER_STOP_SECONDS = 15
 
 # What on_reading returns: the topic and message of the ack to publish, or None.
@@ -76,13 +74,12 @@ log = logging.getLogger(__name__)
 
 class ReadingSubscriber:
     """The server's MQTT client: logs in over TLS, subscribes to every node's
-    readings at QoS 1 with a persistent session, and passes each reading's
-    topic and payload to on_reading, one at a time in arrival order, on a
-    thread of its own. A reading is confirmed to the broker only once
-    on_reading returns, and only on the connection it came on. subscribed is
-    set each time the broker takes the subscription, and stopping once the
-    server starts to stop. With on_drone_state, it also subscribes to every
-    drone's state at QoS 0 and passes each one to it on paho's own thread."""
+    readings at QoS 1 with a persistent session, and passes each one to
+    on_reading, in arrival order, on a thread of its own, confirming it to the
+    broker only once on_reading returns and only on the connection it came on.
+    subscribed is set each time the broker takes the subscription, stopping
+    once the server starts to stop. With on_drone_state, it also subscribes to
+    every drone's state at QoS 0 and passes each one to it on paho's thread."""
 
     def __init__(
         self,
@@ -240,9 +237,8 @@ class ReadingSubscriber:
             self._fatal = error
 
     def _handle_connect(self, client, userdata, flags, reason_code: ReasonCode, properties) -> None:
-        """Subscribes after each successful login, including after a reconnect.
-        A refused login stops the server, rather than retrying a password that
-        will never work."""
+        """Subscribes after each successful login, including after a reconnect;
+        a refused login stops the server rather than retry a bad password."""
         if reason_code.is_failure:
             refusal = f"broker refused the login as {MQTT_USERNAME}: {reason_code}"
             self._fail(LoginRefusedError(refusal))
@@ -251,6 +247,9 @@ class ReadingSubscriber:
             self._connection += 1
             self._connected = True
         log.info("connected to %s:%d", self._settings.mqtt_host, self._settings.mqtt_port)
+        if not self._on_drone_state:
+            # The session keeps a past run's drone subscription; drop it (docs/issue-log.md).
+            client.unsubscribe(DRONE_STATE_TOPIC)
         client.subscribe(self._topics)
 
     def _handle_connect_fail(self, client, userdata) -> None:
@@ -274,10 +273,12 @@ class ReadingSubscriber:
 
     def _handle_message(self, client, userdata, message: mqtt.MQTTMessage) -> None:
         """Queues one received reading for the worker, with the connection it
-        came on, so paho's thread never waits on InfluxDB and keeps the
-        connection alive meanwhile. A drone state goes to on_drone_state, which only queues it."""
-        if self._on_drone_state and mqtt.topic_matches_sub(DRONE_STATE_TOPIC, message.topic):
-            self._on_drone_state(message.topic, message.payload)
+        came on, so paho's thread never waits on InfluxDB. A drone state goes
+        only to on_drone_state, which queues it; with none, it came before the
+        broker took the unsubscribe, and is left out."""
+        if mqtt.topic_matches_sub(DRONE_STATE_TOPIC, message.topic):
+            if self._on_drone_state:
+                self._on_drone_state(message.topic, message.payload)
             return
         self._inbox.put((self._connection, message))
 
