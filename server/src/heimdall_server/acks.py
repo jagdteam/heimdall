@@ -34,7 +34,8 @@ def ack_body(reading: Reading, state: NodeState) -> bytes:
 
 
 class AckSigner:
-    """Signs acks with the server's private key."""
+    """Signs acks with the server's private key, and anything else the server
+    signs with it, such as its messages to the drone laptop (laptop_messages.py)."""
 
     def __init__(self, key: ec.EllipticCurvePrivateKey) -> None:
         """Signs with the given P-256 private key."""
@@ -44,7 +45,11 @@ class AckSigner:
         """The signed ack for an accepted reading with the node's state: the
         topic to publish it on and the compact JWS message."""
         topic = ACK_TOPIC.format(node=reading.node)
-        return topic, jws.sign(self._key, ack_body(reading, state))
+        return topic, self.sign(ack_body(reading, state))
+
+    def sign(self, body: bytes) -> str:
+        """Signs any body bytes with the server's key, as a compact JWS."""
+        return jws.sign(self._key, body)
 
 
 def load_server_key(path: Path) -> ec.EllipticCurvePrivateKey:
