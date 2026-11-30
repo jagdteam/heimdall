@@ -212,7 +212,7 @@ def test_a_node_not_ok_in_flight_falls_back_to_h_cm_uncorrected(flight, recorder
 
 @pytest.mark.parametrize("state", NOT_OK)
 def test_a_node_not_ok_at_takeoff_leaves_the_flight_uncorrected(flight, recorder, nodes, state):
-    """With no ok node at takeoff there is no p0, so every height is h_cm / 100."""
+    """With no ok node at takeoff, or after it, there is no p0: every height is h_cm / 100."""
     NOT_OK[state](nodes, START + 3000)
     flight.take_off(baro_m=40.0)
     flight.fly_for(1, baro_m=41.5, h_cm=150)
