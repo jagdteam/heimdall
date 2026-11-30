@@ -106,7 +106,7 @@ Live, from a copy port of Gjallarhorn's relay (default 11116, see the video copy
 .venv/bin/python -m heimdall_drone.slam --relay-port 11116
 ```
 
-`--rrd room.rrd` saves a file instead of opening the viewer (open it later with `rerun room.rrd`). `--fps` (default 30), `--width` and `--height` (default 960 and 720), `--vocabulary` and `--settings` (paths inside the image) and `--runner-cmd` (default `docker run --rm -i heimdall-orbslam3`; the vocabulary, settings, width, height, and fps are added after it) can be changed. It ends with a line such as `2093 frames sent, 0 dropped, 99.9% of 2093 results OK, 2085 points in the last map`. Ctrl-C or the video ending closes the runner's stdin, waits 5 s, then kills it. The camera shown in 3D uses an approximate pinhole (fx=fy=920), not the calibration. The tests use `tests/fake_orbslam_runner.py`, so they need no Docker.
+`--rrd room.rrd` saves a file instead of opening the viewer (open it later with `rerun room.rrd`). `--fps` (default 30), `--width` and `--height` (default 960 and 720), `--vocabulary` and `--settings` (paths inside the image) and `--runner-cmd` (default `docker run --rm -i heimdall-orbslam3`; the vocabulary, settings, width, height, and fps are added after it) can be changed. It ends with a line such as `2093 frames sent, 0 dropped, 64.7% of 2093 results OK, 2163 points in the last map` (the 2026-11-24 flight A1, 43 s for its 70 s, and 45 s with `--cpus=2`). When ORB-SLAM3 loses tracking for good it starts a new, empty map; the viewer keeps the last map with points until the new one has some. Ctrl-C or the video ending closes the runner's stdin, waits 5 s, then kills it. The camera shown in 3D uses an approximate pinhole (fx=fy=920), not the calibration. The tests use `tests/fake_orbslam_runner.py`, so they need no Docker.
 
 ## Tests
 
@@ -132,4 +132,13 @@ A fast stand-in for the ORB-SLAM3 room map (HMDL-89), for the demo: it tracks co
 .venv/bin/python -m heimdall_drone.slam_lite --relay-port 11116   # live, from a video copy
 ```
 
-`--rrd map.rrd` saves to a file instead of opening the viewer. On the 2026-11-24 flight A1 it tracked 90.6% of 2,093 frames and ran about 3.5 times faster than the video.
+`--rrd map.rrd` saves to a file instead of opening the viewer. On the 2026-11-24 flight A1 it tracked 90.6% of 2,093 frames and ran about 3.5 times faster than the video. Live, a frame that arrived more than 0.5 s before its turn is skipped and counted, so a slower laptop shows where the drone is now.
+
+## Room map on the demo laptop (Windows)
+
+The map runs on the laptop that flies, since the video exists only there. From `drone/`, on the branch the laptop flies from, with this branch merged in:
+
+1. `uv sync --extra dev` (adds Rerun).
+2. For ORB-SLAM3, Docker Desktop must be running. Build the image once, about 10 to 20 minutes and 5 GB: `docker build -t heimdall-orbslam3 slam/orbslam3`. Check it on a recording before flying: `uv run python -m heimdall_drone.slam --file flight.mp4`.
+3. Start the map before the video, so it is listening: `uv run python -m heimdall_drone.slam --relay-port 11116 --runner-cmd "docker run --rm -i --cpus=2 heimdall-orbslam3"`. `--cpus=2` leaves the rest of the laptop to Gjallarhorn and the beacon finder. Without Docker, run the quick map on the same port instead: `uv run python -m heimdall_drone.slam_lite --relay-port 11116`. Only one program can read a port, so run one map at a time.
+4. The Rerun window opens when the map starts. Start it before takeoff, then click back on Gjallarhorn: Hold and Home mode turn off when Gjallarhorn's window loses focus.
