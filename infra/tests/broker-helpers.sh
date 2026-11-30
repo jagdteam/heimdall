@@ -28,16 +28,19 @@ IMAGE=$(awk '$1 == "image:" && $2 ~ /^eclipse-mosquitto/ { print $2 }' "$COMPOSE
 SERVER_PW=$(openssl rand -hex 16)
 NODE_PW=$(openssl rand -hex 16)
 TELLO_PW=$(openssl rand -hex 16)
+FLOOR_VIEW_PW=$(openssl rand -hex 16)
 
 # Writes the env file the test broker reads, with the given value for the
 # server's password. A host port other than 8883 keeps a real broker on this
-# machine running untouched.
+# machine running untouched. A test may set its own FLOOR_VIEW_PW with local
+# first, to start a broker with a bad floor-view password.
 write_env_file() {
   {
     printf '%s=%s\n' MQTT_PORT 18883
     printf '%s=%s\n' MQTT_PASSWORD "$1"
     printf '%s=%s\n' MQTT_NODE_01_PASSWORD "$NODE_PW"
     printf '%s=%s\n' MQTT_TELLO_01_PASSWORD "$TELLO_PW"
+    printf '%s=%s\n' MQTT_FLOOR_VIEW_PASSWORD "$FLOOR_VIEW_PW"
   } > "$2"
 }
 
@@ -80,6 +83,7 @@ password_for() {
     server) printf '%s' "$SERVER_PW" ;;
     node-01) printf '%s' "$NODE_PW" ;;
     tello-01) printf '%s' "$TELLO_PW" ;;
+    floor-view) printf '%s' "$FLOOR_VIEW_PW" ;;
     *) printf '%s' "not-the-password" ;;
   esac
 }

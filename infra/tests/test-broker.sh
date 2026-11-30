@@ -22,9 +22,11 @@
 source "$(dirname "$0")/helpers.sh" || exit 1
 # shellcheck source-path=SCRIPTDIR source=broker-helpers.sh
 source "$(dirname "$0")/broker-helpers.sh" || exit 1
-# The start-up refusals live in their own file, so each file stays under 300 lines.
+# The start-up refusals and the floor-view login live in files of their own, so each stays under 300 lines.
 # shellcheck source-path=SCRIPTDIR source=broker-tests-start.sh
 source "$(dirname "$0")/broker-tests-start.sh" || exit 1
+# shellcheck source-path=SCRIPTDIR source=broker-tests-floor-view.sh
+source "$(dirname "$0")/broker-tests-floor-view.sh" || exit 1
 
 # ---- Delivery between the logins, as docs/adr/0005 lists them ----
 
