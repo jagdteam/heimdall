@@ -105,10 +105,12 @@ def test_a_broken_line_is_skipped_and_counted(tmp_path):
 
 
 def test_the_summary_numbers(tmp_path):
-    """20 frames, 17 of them OK, and 15 points in the last map."""
+    """20 frames, 17 of them OK, 15 points in the last map, one map, and
+    tracking from frame 3 (0.1 s)."""
     stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), RecordingViewer())
     assert stats.summary() == (
-        "20 frames sent, 0 dropped, 85.0% of 20 results OK, 15 points in the last map, 0 new maps"
+        "20 frames sent, 0 dropped, 85.0% of 20 results OK, 15 points in the last map, "
+        "0 new maps, first locked at 0.1 s"
     )
 
 
@@ -301,3 +303,14 @@ def test_without_a_new_map_none_is_counted(tmp_path):
     stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), RecordingViewer())
     assert stats.new_maps == 0
     assert ", 0 new maps" in stats.summary()
+
+
+def test_the_first_lock_is_announced_once_and_in_the_summary(tmp_path, caplog):
+    """The fake tracks from frame 3, so 0.1 s at 30 fps: said once on the
+    terminal, and again at the end of the summary line."""
+    import logging
+
+    caplog.set_level(logging.INFO, logger="heimdall_drone.slam")
+    stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), RecordingViewer())
+    assert caplog.text.count("locked on after 0.1 s") == 1
+    assert stats.summary().endswith(", first locked at 0.1 s")

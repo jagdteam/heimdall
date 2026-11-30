@@ -94,3 +94,16 @@ def test_points_from_a_map_that_is_no_longer_current_are_not_shown(tmp_path):
     shown = stream.at("world/map", rr.Points3D)
     assert len(shown) == 1
     assert len(shown[0].positions.as_arrow_array()) == 3
+
+
+def test_the_status_panel_changes_only_when_the_status_does(tmp_path):
+    """Starting, then tracking, then lost after more than 1 s, then tracking:
+    four status documents for 70 frames."""
+    from heimdall_drone.slam.status import LOST, STARTING, TRACKING
+
+    viewer, stream = viewer_with_kept_stream(tmp_path)
+    states = ["NOT_INITIALIZED"] * 3 + ["OK"] * 10 + ["LOST"] * 45 + ["OK"] * 12
+    for index, state in enumerate(states):
+        pose = np.eye(4) if state == "OK" else None
+        viewer.log_result(FrameResult(index, index / 30, state, pose, 0))
+    assert texts(stream.at("slam/status", rr.TextDocument)) == [STARTING, TRACKING, LOST, TRACKING]

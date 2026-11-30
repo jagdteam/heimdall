@@ -12,6 +12,7 @@ import numpy as np
 import rerun as rr
 
 from heimdall_drone.slam.protocol import OK_STATE, FrameResult, MapPoints
+from heimdall_drone.slam.status import LockStatus
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,8 @@ class SlamViewer:
         # The map the path and points on screen belong to (None until a
         # runner that names its maps says).
         self._map_id: int | None = None
+        # The status line for whoever holds or flies the drone (slam/status).
+        self._status = LockStatus()
         # Frames whose result came, how many were OK, and the newest frame's index.
         self._seen = self._ok = self._last_index = 0
         self._stream = rr.RecordingStream("heimdall_room_map")
@@ -101,6 +104,9 @@ class SlamViewer:
         with self._lock:
             self._set_time(result.index)
             self._follow_map(result.map_id)
+            status = self._status.update(result)
+            if status is not None:
+                self._stream.log("slam/status", rr.TextDocument(status))
             self._stream.log("slam/state", rr.TextLog(result.state))
             self._ok += result.state == OK_STATE
             self._seen += 1

@@ -79,8 +79,9 @@ def parse_line(line: str) -> FrameResult | MapPoints:
 class SlamStats:
     """What a run did: frames written to the runner, frames dropped because it
     was slow, frame results read back (and how many were OK), lines that were
-    not the protocol, the size of the latest map, and how many times the map
-    id changed (each one a new map after tracking was lost)."""
+    not the protocol, the size of the latest map, how many times the map id
+    changed (each one a new map after tracking was lost), and the time of the
+    first OK frame (None if it never tracked)."""
 
     frames_sent: int = 0
     frames_dropped: int = 0
@@ -89,12 +90,14 @@ class SlamStats:
     bad_lines: int = 0
     last_map_points: int = 0
     new_maps: int = 0
+    first_ok_s: float | None = None
     _map_id: int | None = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def add_result(self, result: FrameResult) -> None:
+    def add_result(self, result: FrameResult) -> bool:
         """Counts one frame result, whether it was OK, and whether it is in a
-        map other than the one before."""
+        map other than the one before. Returns True only for the first OK
+        frame of the run, so the moment the map locks on can be announced once."""
         with self._lock:
             self.results += 1
             self.ok += result.state == OK_STATE
@@ -102,14 +105,23 @@ class SlamStats:
                 if self._map_id is not None and result.map_id != self._map_id:
                     self.new_maps += 1
                 self._map_id = result.map_id
+            if result.state == OK_STATE and self.first_ok_s is None:
+                self.first_ok_s = result.time_s
+                return True
+            return False
 
     def summary(self) -> str:
         """The run in one line: frames sent and dropped, the share of results
-        that were OK, the points in the last map, and the new maps."""
+        that were OK, the points in the last map, the new maps, and when the
+        map first locked on."""
         share = 100 * self.ok / self.results if self.results else 0.0
+        if self.first_ok_s is None:
+            locked = "never locked"
+        else:
+            locked = f"first locked at {self.first_ok_s:.1f} s"
         return (
             f"{self.frames_sent} frames sent, {self.frames_dropped} dropped, "
             f"{share:.1f}% of {self.results} results OK, "
             f"{self.last_map_points} points in the last map, "
-            f"{self.new_maps} new map{'' if self.new_maps == 1 else 's'}"
+            f"{self.new_maps} new map{'' if self.new_maps == 1 else 's'}, {locked}"
         )

@@ -121,7 +121,8 @@ class SlamBridge:
                 log.warning("skipped a runner line (%s): %.80s", error, line)
                 continue
             if isinstance(message, FrameResult):
-                self.stats.add_result(message)
+                if self.stats.add_result(message):
+                    log.info("locked on after %.1f s", message.time_s)
                 self._show(self._viewer.log_result, message)
             elif len(message.points) > 0:
                 # An empty map is ORB-SLAM3 starting over after it lost tracking:
