@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from heimdall_drone import video_copy
 from heimdall_drone.video_copy import VideoCopy, main
 from tests.test_relay import free_port
 
@@ -95,3 +96,47 @@ def test_the_command_line_copies_until_stopped():
 def test_the_command_line_refuses_a_tello_port():
     """A bad port exits 2 with a message, before anything opens."""
     assert main(["--listen", "11111", "--to", str(free_port())]) == 2
+
+
+def test_a_port_unreachable_report_does_not_stop_the_copy(monkeypatch):
+    """Windows raises ConnectionResetError on recv after a copy found no reader;
+    the copy keeps going."""
+    real_socket = socket.socket
+    made = []
+
+    def make_socket(*args, **kwargs):
+        """The first socket made (the listening one) fails its first recv."""
+        sock = real_socket(*args, **kwargs)
+        made.append(sock)
+        return _ResetOnce(sock) if len(made) == 1 else sock
+
+    listen, target = free_port(), free_port()
+    with receiver(target) as reader:
+        # Patched only now, so the first socket made is the copy's listening one.
+        monkeypatch.setattr(video_copy.socket, "socket", make_socket)
+        with VideoCopy(listen, [target]) as copy:
+            monkeypatch.undo()
+            send(listen, [b"after"])
+            assert reader.recv(65535) == b"after"
+            assert copy._in.resets == 1
+
+
+class _ResetOnce:
+    """A socket whose first recv fails the way Windows reports an unreachable
+    port; everything else goes to the real socket."""
+
+    def __init__(self, real):
+        """Keeps the real socket."""
+        self._real = real
+        self.resets = 0
+
+    def recv(self, size):
+        """Raises ConnectionResetError once, then reads normally."""
+        if self.resets == 0:
+            self.resets += 1
+            raise ConnectionResetError(10054, "port unreachable")
+        return self._real.recv(size)
+
+    def __getattr__(self, name):
+        """Passes every other attribute to the real socket."""
+        return getattr(self._real, name)

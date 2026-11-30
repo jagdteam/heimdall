@@ -23,6 +23,15 @@ log = logging.getLogger(__name__)
 REPORT_S = 10.0
 
 
+def ignore_port_unreachable(sock: socket.socket) -> None:
+    """On Windows, a datagram sent to a port nobody reads makes a later call on
+    the socket fail with ConnectionResetError (WSAECONNRESET). A copy port with
+    no reader is normal here, so turn that report off. Other systems never
+    raise it for UDP, so this does nothing there."""
+    if sys.platform == "win32":
+        sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+
+
 class VideoCopy:
     """Listens on one UDP port on this machine and sends each datagram, as
     is, to every copy port, on a thread of its own until closed."""
@@ -44,6 +53,8 @@ class VideoCopy:
         self._in = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
+            ignore_port_unreachable(self._in)
+            ignore_port_unreachable(self._out)
             self._in.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER)
             self._in.bind(("127.0.0.1", listen))
         except OSError:
@@ -61,7 +72,9 @@ class VideoCopy:
         while not self._closing.is_set():
             try:
                 data = self._in.recv(MAX_DATAGRAM)
-            except TimeoutError:
+            except (TimeoutError, ConnectionResetError):
+                # ConnectionResetError: Windows reporting that an earlier copy
+                # found no reader. Harmless; keep copying.
                 continue
             except OSError as error:
                 if not self._closing.is_set():
