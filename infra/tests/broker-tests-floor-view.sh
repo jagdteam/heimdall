@@ -13,19 +13,6 @@
 # "appears unused", SC2154: "referenced but not assigned").
 # shellcheck disable=SC2329,SC2034,SC2154
 
-# Subscribes as floor-view over MQTT 5 to each topic given, then leaves, and
-# writes the broker's answer to the file $OUT: one reason code per topic,
-# 1 for granted at QoS 1 and 135 for not authorized.
-floor_view_subscribe_codes() {
-  local topic topics=()
-  for topic in "$@"; do topics+=(-t "$topic"); done
-  ran="subscribe as floor-view over MQTT 5 to $*"
-  client mosquitto_sub -h mosquitto -p 8883 --cafile /certs/ca.crt \
-    -u floor-view -P "$FLOOR_VIEW_PW" -V 5 -q 1 -d -E "${topics[@]}" 2>&1 |
-    sed -n 's/^Subscribed (mid: [0-9]*): //p' > "$OUT"
-  status=${PIPESTATUS[0]}
-}
-
 # Publishes one message as floor-view over MQTT 5 at QoS 1 and writes the
 # broker's answer to the file $OUT; 135 in the PUBACK means not authorized.
 floor_view_publish() {
@@ -35,31 +22,29 @@ floor_view_publish() {
   status=$?
 }
 
-# floor-view may read each node's state and the drone's altitude. No login
-# publishes those yet (the server's rules for them come with its code), so the
-# proof is the broker granting both subscriptions.
-test_floor_view_may_read_node_state_and_drone_altitude() {
-  floor_view_subscribe_codes heimdall/v1/node/+/state heimdall/v1/drone/tello-01/altitude
-  assert_status 0
-  assert_output "1, 1"
+# floor-view receives each node's state and the drone's altitude. The server
+# may publish both on the test broker only (write_test_acl in broker-helpers.sh).
+test_floor_view_reads_node_state_and_drone_altitude() {
+  subscribe floor-view fv-feed heimdall/v1/node/+/state heimdall/v1/drone/tello-01/altitude
+  publish server heimdall/v1/node/node-01/state state-1
+  publish server heimdall/v1/drone/tello-01/altitude altitude-1
+  receive floor-view fv-feed 2 heimdall/v1/node/+/state heimdall/v1/drone/tello-01/altitude
+  assert_output "heimdall/v1/node/node-01/state state-1" \
+    "heimdall/v1/drone/tello-01/altitude altitude-1"
 }
 
-# floor-view may not read readings, acks, drone states, another drone's
-# altitude, or everything at once: the broker refuses each subscription.
-test_floor_view_may_not_read_other_topics() {
-  floor_view_subscribe_codes heimdall/v1/node/+/reading heimdall/v1/node/+/ack \
-    heimdall/v1/drone/+/state heimdall/v1/drone/tello-02/altitude '#'
-  assert_output "135, 135, 135, 135, 135"
-}
-
-# Readings and acks published by their own logins never reach floor-view,
-# even with it subscribed to them.
-test_floor_view_receives_no_readings_or_acks() {
-  subscribe floor-view fv-other heimdall/v1/node/+/reading heimdall/v1/node/+/ack
+# Nothing else reaches floor-view, even subscribed to everything: not readings,
+# acks, drone states, or another drone's altitude. The node state sent last
+# arrives, so the others were dropped, not late.
+test_floor_view_receives_nothing_else() {
+  subscribe floor-view fv-other '#'
   publish node-01 heimdall/v1/node/node-01/reading reading-for-fv
   publish server heimdall/v1/node/node-01/ack ack-for-fv
-  receive floor-view fv-other 0 heimdall/v1/node/+/reading heimdall/v1/node/+/ack
-  assert_output ""
+  publish tello-01 heimdall/v1/drone/tello-01/state drone-state-for-fv
+  publish server heimdall/v1/drone/tello-02/altitude other-drone-for-fv
+  publish server heimdall/v1/node/node-01/state state-2
+  receive floor-view fv-other 1 '#'
+  assert_output "heimdall/v1/node/node-01/state state-2"
 }
 
 # floor-view may publish nothing: the broker answers not authorized on its
