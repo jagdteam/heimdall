@@ -10,7 +10,8 @@ another reader needs the same video."""
 import argparse
 import shutil
 import sys
-from collections.abc import Iterable, Iterator
+import time
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import cv2
@@ -27,6 +28,9 @@ from heimdall_drone.slam_lite.odometry import APPROX_CX, APPROX_CY, APPROX_FX, O
 POINTS_EVERY = 15
 # The live relay counts as ended after this long with nothing arriving.
 RELAY_IDLE_S = 5.0
+# Live, a frame older than this when its turn comes is skipped, so the map
+# keeps up with the drone on a slower laptop.
+MAX_LAG_S = 0.5
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -86,17 +90,27 @@ def log_frame(odometry: Odometry, frame: Frame, bgr: np.ndarray) -> None:
         rr.log("world/map", rr.Points3D(odometry.points, radii=0.01, colors=[[90, 200, 255]]))
 
 
-def run(frames: Iterable[Frame]) -> Odometry:
-    """Runs the odometry over every frame, logging each one to Rerun."""
+def run(
+    frames: Iterable[Frame], max_lag_s: float | None = None, clock: Callable[[], float] = time.time
+) -> tuple[Odometry, int]:
+    """Runs the odometry over the frames, logging each one to Rerun. Live
+    (max_lag_s set), a frame that arrived more than max_lag_s ago is skipped,
+    so a slow laptop shows the drone now instead of falling further behind;
+    every frame is still decoded, since H.264 needs them all. Returns the
+    odometry and how many frames were skipped."""
     odometry = Odometry()
+    skipped = 0
     log_static()
     for frame in frames:
+        if max_lag_s is not None and clock() - frame.time_s > max_lag_s:
+            skipped += 1
+            continue
         bgr = frame.video.to_ndarray(format="bgr24")
         odometry.feed(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
         log_frame(odometry, frame, bgr)
     if len(odometry.points):
         rr.log("world/map", rr.Points3D(odometry.points, radii=0.01, colors=[[90, 200, 255]]))
-    return odometry
+    return odometry, skipped
 
 
 def main(argv: list[str]) -> int:
@@ -111,7 +125,8 @@ def main(argv: list[str]) -> int:
             rr.spawn(executable_path=viewer_executable())
         else:
             rr.save(args.rrd)
-        odometry = run(frames_from(args))
+        live_lag = MAX_LAG_S if args.relay_port is not None else None
+        odometry, skipped = run(frames_from(args), live_lag)
     except (ValueError, RecordingError) as error:
         print(f"slam_lite: {error}", file=sys.stderr)
         return 2
@@ -119,6 +134,7 @@ def main(argv: list[str]) -> int:
     print(
         f"{odometry.frames} frames, tracked {share:.1f}%, {len(odometry.path) - 1} keyframe steps, "
         f"{len(odometry.points)} map points (shape only, not to scale)"
+        + (f", {skipped} frames skipped to stay live" if args.relay_port is not None else "")
     )
     return 0
 

@@ -131,3 +131,37 @@ def test_without_rrd_the_viewer_is_spawned_from_this_virtualenv(tmp_path, monkey
     viewer = Path(calls[0]["executable_path"])
     assert viewer.parent == Path(sys.executable).parent
     assert viewer.name.startswith("rerun")
+
+
+def test_live_a_frame_that_arrived_too_long_ago_is_skipped(tmp_path):
+    """Live, frames older than the lag limit are skipped and counted, so a slow
+    laptop keeps showing the drone now."""
+    import rerun as rr
+
+    from heimdall_drone.recording import read_recording
+    from heimdall_drone.slam_lite.__main__ import run
+
+    rr.init("test-lag")
+    rr.save(tmp_path / "lag.rrd")
+    frames = list(read_recording(write_mp4(tmp_path / "f.mp4", 10)))
+    now = frames[-1].time_s
+    odometry, skipped = run(frames, max_lag_s=0.1, clock=lambda: now)
+    late = sum(1 for frame in frames if now - frame.time_s > 0.1)
+    assert late > 0
+    assert skipped == late
+    assert odometry.frames == len(frames) - late
+
+
+def test_from_a_recording_no_frame_is_skipped(tmp_path):
+    """A recording has no lag: every frame is used however long it takes."""
+    import rerun as rr
+
+    from heimdall_drone.recording import read_recording
+    from heimdall_drone.slam_lite.__main__ import run
+
+    rr.init("test-file")
+    rr.save(tmp_path / "file.rrd")
+    frames = read_recording(write_mp4(tmp_path / "f.mp4", 10))
+    odometry, skipped = run(frames, clock=lambda: 1e9)
+    assert skipped == 0
+    assert odometry.frames == 10
