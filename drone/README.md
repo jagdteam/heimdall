@@ -104,3 +104,14 @@ The tests make their own video with PyAV, so they need no drone and no recording
 - Gjallarhorn's 960x720 test clip (`gjallarhorn/fixtures/synthetic/`), sent to the reader over UDP in 1460-byte datagrams at 30 fps as Gjallarhorn's fake Tello does: 90 of 90 frames, 29.9 fps, longest gap 0.043 s, none corrupt. The same clip as an MP4: 90 frames at 30.0 fps.
 - People count: all 4 people in Ultralytics' bus photo, as a 10-frame clip, in every frame. YOLOv8n found only 3 there, so YOLOv8s is the default. Stored sideways with a phone's portrait flag, it still counts 4; the same video without the flag, left sideways, counts 2, which is why frames are turned upright first. No real test clips yet: the 10 for the check are still to be filmed.
 - Not yet checked: a live flight, and the relay's delay, which must stay under 0.3 s. Both wait for Gjallarhorn's relay (HMDL-45), which also sets the port and how a recording stores each frame's time.
+
+## Quick live map (shape only)
+
+A fast stand-in for the ORB-SLAM3 room map (HMDL-89), for the demo: it tracks corners frame to frame, works out the camera's motion between keyframes, and triangulates a sparse map, shown in Rerun with the camera's picture. With one camera and no trusted calibration yet, the path has the right shape but no real scale, and it drifts over a long flight: there is no loop closing.
+
+```
+.venv/bin/python -m heimdall_drone.slam_lite --file flight.mp4
+.venv/bin/python -m heimdall_drone.slam_lite --relay-port 11116   # live, from a video copy
+```
+
+`--rrd map.rrd` saves to a file instead of opening the viewer. On the 2026-11-24 flight A1 it tracked 90.6% of 2,093 frames and ran about 3.5 times faster than the video.

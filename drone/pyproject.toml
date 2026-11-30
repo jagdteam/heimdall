@@ -19,6 +19,7 @@ dependencies = [
   "numpy>=2.5,<3",    # frames as arrays for the vision steps after this one
   "ultralytics>=8.4,<9",  # YOLOv8 and ByteTrack for the people count; brings PyTorch
   "lap>=0.5.12,<0.6",     # ByteTrack's matching; Ultralytics would pip install it at run time
+  "rerun-sdk>=0.44,<0.45",  # the live map view; its API changes every minor release, so one is pinned
 ]
 
 [project.optional-dependencies]
