@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("gjallarhorn", {
   mark: () => ipcRenderer.invoke("gj:mark"),
   hold: (source: "button" | "pad" | "key") => ipcRenderer.invoke("gj:hold", source),
   holdOff: (why: "blur" | "hidden") => ipcRenderer.invoke("gj:hold-off", why),
+  home: (source: "button" | "pad" | "key") => ipcRenderer.invoke("gj:home", source),
+  setHome: () => ipcRenderer.invoke("gj:set-home"),
   disconnect: () => ipcRenderer.invoke("gj:disconnect"),
   reset: () => ipcRenderer.invoke("gj:reset"),
   confirmOnGround: () => ipcRenderer.invoke("gj:confirmOnGround"),

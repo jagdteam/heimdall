@@ -1,6 +1,6 @@
 import { TelloSession, decodeReply, parseState } from "@gjallarhorn/tello-core";
 import type { CommandResult, UdpTransport } from "@gjallarhorn/tello-core";
-import { ControllerHold } from "./controller-hold";
+import { ControllerHome } from "./controller-home";
 import { GROUND_SAMPLES, NO_STATE_HINT_PRETEND, NO_STATE_HINT_REAL } from "./controller-text";
 import type { DroneEndpoint } from "./controller-types";
 import { wrapTransport } from "./recording-transport";
@@ -15,7 +15,7 @@ function keepOpen(t: UdpTransport): UdpTransport {
 }
 
 /** The flight controller's connect step: the kept transport, the flight log, the session and its listeners. */
-export class ControllerConnect extends ControllerHold {
+export class ControllerConnect extends ControllerHome {
   /** Connect to the drone: build the transport and session if needed, then send "command" and watch for state. */
   protected async doConnect(): Promise<CommandResult> {
     let session = this.session;

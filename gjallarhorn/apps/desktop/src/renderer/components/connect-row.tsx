@@ -90,6 +90,24 @@ function HoldButton({ vm, hold }: { vm: ViewModel; hold: HoldControl }) {
   );
 }
 
+/** Home (fly back to the node's LEDs and land) and Set home (keep the LED gap seen now as the landing size). */
+function HomeButtons({ vm }: { vm: ViewModel }) {
+  return (
+    <>
+      <button className="small" disabled={!vm.homeEnabled} title={vm.homeTitle} onClick={() => report("home", window.gjallarhorn.home("button"))}>
+        {vm.homeLabel}
+      </button>
+      <button
+        className="small"
+        title="Hover where the drone should land, facing the node, then press: keeps the LED gap seen now as the landing size."
+        onClick={() => report("setHome", window.gjallarhorn.setHome())}
+      >
+        {vm.setHomeLabel}
+      </button>
+    </>
+  );
+}
+
 /** Connect, Disconnect, Reset, "Drone is on the ground" and Probe: the buttons about the link rather than flying. */
 export function ConnectRow(props: {
   snap: Snapshot;
@@ -128,6 +146,7 @@ export function ConnectRow(props: {
       <VideoButton snap={snap} />
       <MarkButton vm={vm} mark={props.mark} />
       <HoldButton vm={vm} hold={props.hold} />
+      <HomeButtons vm={vm} />
     </div>
   );
 }

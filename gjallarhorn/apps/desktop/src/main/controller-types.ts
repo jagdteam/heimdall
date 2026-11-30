@@ -69,7 +69,23 @@ export interface Snapshot {
   recording: boolean;
   /** Hold mode: its state for the button, and why it is unavailable. */
   hold: HoldInfo;
+  /** Home mode (HMDL-93): its state for the button, why it is unavailable, and the Set home LED gap. */
+  home: HomeInfo;
 }
+
+/** Home mode as the button shows it: unavailable (see reason), off, or the step it is on. */
+export type HomeState = "unavailable" | "off" | "search-turn" | "search-look" | "centre" | "approach" | "lost" | "landing";
+
+export interface HomeInfo {
+  state: HomeState;
+  /** Why Home is unavailable; null otherwise. Never holds the tracker key. */
+  reason: string | null;
+  /** The LED gap in pixels Set home kept as the landing target; null for the default. */
+  targetDs: number | null;
+}
+
+/** Why Home went off: any reason Hold goes off, Hold turned on, no beacon after a full circle, or an approach that ran too long. */
+export type HomeWhy = HoldWhy | "hold" | "not-found" | "timeout";
 
 /** Hold mode as the button shows it: unavailable (see reason), off, holding, or holding with no fresh camera message. */
 export type HoldState = "unavailable" | "off" | "holding" | "no-camera";
@@ -84,7 +100,7 @@ export interface HoldInfo {
 export type HoldSource = "button" | "pad" | "key";
 
 /** Why Hold went off: the pilot's switch (the source), any stick touch, the window blurring or hiding, no camera for 2 s, emergency, land, link lost, or leaving the flying phase. */
-export type HoldWhy = HoldSource | "blur" | "hidden" | "stick" | "camera" | "emergency" | "land" | "link" | "phase";
+export type HoldWhy = HoldSource | "blur" | "hidden" | "stick" | "camera" | "emergency" | "land" | "link" | "phase" | "home";
 
 /** What the controller needs from the app that creates it. */
 export interface ControllerOptions {
@@ -109,6 +125,8 @@ export interface ControllerOptions {
   videoPort?: number;
   /** Starts the video relay and recording (index.ts passes VideoPipeline). Without it the Video button is refused. */
   startVideo?: (o: VideoPipelineOptions) => RunningVideo;
+  /** The beacon finder's verified messages on port 11114 (index.ts passes a second TrackerListener). Without it Home is unavailable. */
+  beacon?: TrackerSource;
   /** The live tracker's verified messages (index.ts passes TrackerListener). Without it Hold is unavailable. */
   tracker?: TrackerSource;
 }

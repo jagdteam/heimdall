@@ -23,6 +23,14 @@ export interface ViewModel {
   holdLabel: string;
   /** The Hold button tooltip: the reason when unavailable, the keys otherwise. */
   holdTitle: string;
+  /** Home can be pressed: the beacon finder is available and the drone is flying, or Home is on (so it can be switched off). */
+  homeEnabled: boolean;
+  /** The Home button text: "Home: Off" or the step, such as "Home: centre". */
+  homeLabel: string;
+  /** The Home button tooltip: the reason when unavailable, the keys otherwise. */
+  homeTitle: string;
+  /** The Set home button text, with the kept LED gap when there is one. */
+  setHomeLabel: string;
   showLostBanner: boolean;
   batteryText: string;
   heightText: string;
@@ -136,6 +144,13 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
       s.hold.state === "unavailable"
         ? `Hold is unavailable: ${s.hold.reason ?? "unknown reason"}`
         : "Hold the picture still while the sticks rest. Keyboard H, controller X.",
+    homeEnabled: s.home.state !== "unavailable",
+    homeLabel: s.home.state === "unavailable" || s.home.state === "off" ? "Home: Off" : `Home: ${s.home.state}`,
+    homeTitle:
+      s.home.state === "unavailable"
+        ? `Home is unavailable: ${s.home.reason ?? "unknown reason"}`
+        : "Fly back to the node's blinking LEDs and land. Any stick cancels. Keyboard J.",
+    setHomeLabel: s.home.targetDs === null ? "Set home" : `Set home (${Math.round(s.home.targetDs)} px)`,
     showLostBanner: s.phase === "lost",
     batteryText: s.battery === null ? "–" : `${s.battery}%${old}`,
     heightText: s.heightCm === null ? "–" : `${s.heightCm} cm${old}`,

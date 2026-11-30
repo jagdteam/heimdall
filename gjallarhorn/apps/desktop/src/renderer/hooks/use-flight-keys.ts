@@ -2,7 +2,7 @@ import { useEffect, useMemo, type MutableRefObject } from "react";
 import type { HoldSource } from "../../main/controller";
 import type { UiSource } from "../../main/flight-types";
 import { onBlur, onKeyDown, onKeyUp, onVmChange, type InputDeps } from "../flight-input";
-import { ui } from "../ipc";
+import { report, ui } from "../ipc";
 import type { ViewModel } from "../view-model";
 import type { HoldButtons, VmRef } from "./use-hold-buttons";
 
@@ -45,6 +45,9 @@ function useKeyListeners(
         ui("emergency-hold-start", "key");
       }
       if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && vmRef.current.holdEnabled) holdNow("key");
+      if (e.code === "KeyJ" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && vmRef.current.homeEnabled) {
+        report("home", window.gjallarhorn.home("key"));
+      }
       if (e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && vmRef.current.markEnabled) markNow();
       onKeyDown(e, deps);
     };

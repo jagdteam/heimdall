@@ -29,6 +29,7 @@ export const INITIAL: Snapshot = {
   relayPort: 11112,
   recording: false,
   hold: { state: "unavailable", reason: "Not connected" },
+  home: { state: "unavailable", reason: "Not connected", targetDs: null },
 };
 
 /** All four sticks centred: the drone hovers. */

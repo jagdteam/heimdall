@@ -35,6 +35,9 @@ const recorder = new FlightRecorder({ dir: logDir });
 /** The live tracker's signed messages on 127.0.0.1:11113; the key comes from the environment and is never logged. */
 const tracker = new TrackerListener({ keyText: env.HEIMDALL_TRACKER_KEY });
 void tracker.start();
+/** The beacon finder's signed messages on 127.0.0.1:11114 (HMDL-93), same key and envelope as the tracker. */
+const beacon = new TrackerListener({ keyText: env.HEIMDALL_TRACKER_KEY, port: 11114 });
+void beacon.start();
 
 const controller = new FlightController(
   {
@@ -59,6 +62,7 @@ const controller = new FlightController(
       }),
     startVideo: (o) => new VideoPipeline(o),
     tracker,
+    beacon,
   },
   (s: Snapshot) => {
     if (win && !win.isDestroyed()) win.webContents.send("gj:snapshot", s);
@@ -126,6 +130,8 @@ handle("gj:video", (_e, on) => (on === true ? controller.startVideo() : controll
 handle("gj:mark", () => controller.mark());
 handle("gj:hold", (_e, source) => controller.hold(source));
 handle("gj:hold-off", (_e, why) => controller.releaseHold(why));
+handle("gj:home", (_e, source) => controller.home(source));
+handle("gj:set-home", () => controller.setHome());
 handle("gj:disconnect", () => controller.disconnect());
 handle("gj:reset", () => controller.reset());
 handle("gj:confirmOnGround", () => controller.confirmOnGround());
@@ -204,6 +210,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => {
     void controller.close().finally(() => {
       void tracker.close();
+      void beacon.close();
       app.quit();
     });
   });

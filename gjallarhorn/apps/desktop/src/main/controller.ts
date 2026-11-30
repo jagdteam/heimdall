@@ -15,6 +15,9 @@ export type {
   HoldSource,
   HoldState,
   HoldWhy,
+  HomeInfo,
+  HomeState,
+  HomeWhy,
   MarkResult,
   ProbeResult,
   Snapshot,
@@ -59,6 +62,17 @@ export class FlightController extends ControllerVideo {
   hold(source: unknown): ActionResult {
     if (source !== "button" && source !== "pad" && source !== "key") return { ok: false, message: "Unknown source" };
     return this.toggleHold(source satisfies HoldSource);
+  }
+
+  /** Switch Home on or off from the button, the pad or the J key. See ControllerHome. */
+  home(source: unknown): ActionResult {
+    if (source !== "button" && source !== "pad" && source !== "key") return { ok: false, message: "Unknown source" };
+    return this.toggleHome(source satisfies HoldSource);
+  }
+
+  /** Home mode reached the node: land through the normal land path (which also turns Home and Hold off). */
+  protected override homeLand(): void {
+    void this.land();
   }
 
   /** Turn Hold off because the window lost focus ("blur") or went hidden ("hidden"). Never turns Hold on; does nothing when it is off. */

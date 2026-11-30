@@ -30,6 +30,7 @@ const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
   relayPort: 11112,
   recording: false,
   hold: { state: "off", reason: null },
+  home: { state: "off", reason: null, targetDs: null },
   ...o,
 });
 

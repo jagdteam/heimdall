@@ -16,6 +16,8 @@ export interface GjallarhornApi {
   mark(): Promise<MarkResult>;
   hold(source: HoldSource): Promise<ActionResult>;
   holdOff(why: "blur" | "hidden"): Promise<ActionResult>;
+  home(source: HoldSource): Promise<ActionResult>;
+  setHome(): Promise<ActionResult>;
   disconnect(): Promise<ActionResult>;
   reset(): Promise<ActionResult>;
   confirmOnGround(): Promise<ActionResult>;

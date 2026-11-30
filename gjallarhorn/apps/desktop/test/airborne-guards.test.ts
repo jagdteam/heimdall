@@ -148,6 +148,7 @@ describe("disconnect and mode switch while the drone may be airborne (part 2)", 
       landSentAtMs: null,
       stickArmEpoch: 0,
       hold: { state: "off", reason: null },
+      home: { state: "off", reason: null, targetDs: null },
     };
     const vm = (o: Record<string, unknown>) => viewModel({ ...base, ...o } as unknown as Snapshot);
     expect(vm({ mayBeAirborne: true }).disconnectEnabled).toBe(false);

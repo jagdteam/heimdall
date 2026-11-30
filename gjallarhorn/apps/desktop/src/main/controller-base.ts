@@ -1,5 +1,5 @@
 import type { CommandResult, TelloSession, TelloState, UdpTransport } from "@gjallarhorn/tello-core";
-import type { ActionResult, ControllerOptions, DroneMode, HoldInfo, HoldWhy, LogEntry, Snapshot } from "./controller-types";
+import type { ActionResult, ControllerOptions, DroneMode, HoldInfo, HoldWhy, HomeInfo, HomeWhy, LogEntry, Snapshot } from "./controller-types";
 import { ERROR_EVENT_GAP_MS, MAX_LOG, STANDARD_IP, TAKEOFF_LONG_HINT } from "./controller-text";
 import { DEFAULT_RELAY_PORT, type RunningVideo } from "./video-types";
 import type { WifiStatus } from "./wifi-types";
@@ -97,6 +97,7 @@ export class ControllerBase {
       relayPort: this.opts.relayPort ?? DEFAULT_RELAY_PORT,
       recording: this.recording,
       hold: this.holdInfo(),
+      home: this.homeInfo(),
     };
   }
 
@@ -107,6 +108,14 @@ export class ControllerBase {
 
   /** Turn Hold off and say why; the Hold layer overrides this. Does nothing when Hold is already off. */
   protected holdOff(_why: HoldWhy): void {}
+
+  /** Home mode for the snapshot; the Home layer of the controller chain overrides this. */
+  protected homeInfo(): HomeInfo {
+    return { state: "unavailable", reason: "Home is not set up", targetDs: null };
+  }
+
+  /** Turn Home off and say why; the Home layer overrides this. Does nothing when Home is already off. */
+  protected homeOff(_why: HomeWhy): void {}
 
   /** The "takeoff is slow" hint, once the takeoff has run longer than allowed; null otherwise. */
   private takeoffHint(): string | null {
