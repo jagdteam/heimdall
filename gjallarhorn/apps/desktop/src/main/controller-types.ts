@@ -1,4 +1,4 @@
-import type { LinkStatus, Phase, SessionOptions, UdpTransport } from "@gjallarhorn/tello-core";
+import type { LinkStatus, Phase, SessionOptions, TelloState, UdpTransport } from "@gjallarhorn/tello-core";
 import type { Recorder } from "./flight-types";
 import type { WifiStatus } from "./wifi-types";
 import type { TrackerSource } from "./tracker-types";
@@ -123,6 +123,8 @@ export interface ControllerOptions {
   relayPort?: number;
   /** The local port the drone's video arrives on. Default 11111 (the Tello's own). */
   videoPort?: number;
+  /** Called with every parsed state packet and the mode it came from. Must not throw into flying. */
+  onState?: (state: TelloState, mode: DroneMode) => void;
   /** Starts the video relay and recording (index.ts passes VideoPipeline). Without it the Video button is refused. */
   startVideo?: (o: VideoPipelineOptions) => RunningVideo;
   /** The beacon finder's verified messages on port 11114 (index.ts passes a second TrackerListener). Without it Home is unavailable. */

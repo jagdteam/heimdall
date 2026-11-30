@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, screen, shell, type IpcMainInvokeEvent } from "electron";
 import { createNodeUdpTransport } from "@gjallarhorn/transport-node";
 import { FlightController, type Snapshot } from "./controller";
-import { buildEndpoints, isTrustedUrl } from "./config";
+import { buildEndpoints, droneStateConfig, isTrustedUrl } from "./config";
+import { startDroneStatePublisher } from "./drone-state-mqtt";
 import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
 import { isSticks, isUiAction, isUiSource } from "./flight-types";
@@ -38,6 +39,11 @@ void tracker.start();
 /** The beacon finder's signed messages on 127.0.0.1:11114 (HMDL-93), same key and envelope as the tracker. */
 const beacon = new TrackerListener({ keyText: env.HEIMDALL_TRACKER_KEY, port: 11114 });
 void beacon.start();
+// Drone state goes to the server only when the MQTT settings and the signing key are all set.
+// The built main file is apps/desktop/out/main/index.js, so the repo root is five folders up.
+const droneState = droneStateConfig(env, join(__dirname, "../../../../.."));
+if (!droneState.enabled) console.log(droneState.message);
+const statePublisher = droneState.enabled ? startDroneStatePublisher(droneState) : null;
 
 const controller = new FlightController(
   {
@@ -63,6 +69,7 @@ const controller = new FlightController(
     startVideo: (o) => new VideoPipeline(o),
     tracker,
     beacon,
+    onState: statePublisher ? (st, mode) => statePublisher.handleState(st, mode) : undefined,
   },
   (s: Snapshot) => {
     if (win && !win.isDestroyed()) win.webContents.send("gj:snapshot", s);
@@ -196,6 +203,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(createWindow);
+
+  app.on("will-quit", () => statePublisher?.close());
 
   app.on("before-quit", (event) => {
     if (landedForClose) return;

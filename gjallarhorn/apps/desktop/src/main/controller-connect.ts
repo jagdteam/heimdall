@@ -1,5 +1,5 @@
 import { TelloSession, decodeReply, parseState } from "@gjallarhorn/tello-core";
-import type { CommandResult, UdpTransport } from "@gjallarhorn/tello-core";
+import type { CommandResult, TelloState, UdpTransport } from "@gjallarhorn/tello-core";
 import { ControllerHome } from "./controller-home";
 import { GROUND_SAMPLES, NO_STATE_HINT_PRETEND, NO_STATE_HINT_REAL } from "./controller-text";
 import type { DroneEndpoint } from "./controller-types";
@@ -131,6 +131,7 @@ export class ControllerConnect extends ControllerHome {
       session.on("state", (st) => {
         this.latest = st;
         this.holdOnState(st.yaw);
+        this.forwardState(st);
         const b = session.basePhase;
         if (b === "takingoff" || b === "flying" || b === "landing" || (st.h ?? 0) > 0) {
           this.mayBeAirborne = true;
@@ -142,6 +143,15 @@ export class ControllerConnect extends ControllerHome {
         this.emit();
       }),
     ];
+  }
+
+  /** Hand a state packet to the optional onState listener; its failure is logged and never stops flying. */
+  private forwardState(st: TelloState): void {
+    try {
+      this.opts.onState?.(st, this.mode);
+    } catch (err) {
+      console.error("onState listener failed", err instanceof Error ? err.message : String(err));
+    }
   }
 
   /** After connecting, show a hint if no state packet arrives in time (usually a firewall or wrong port). */
