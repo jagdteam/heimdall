@@ -90,10 +90,11 @@ def example_body(message: str) -> dict:
     return json.loads(CODE_BLOCK.findall(section(SECTIONS[message]))[0])
 
 
-def test_the_table_lists_at_least_the_three_first_messages():
-    """The table still parses into the reading, ack, and drone state, so a
-    table the parser no longer reads cannot leave the tests below with nothing to check."""
-    assert {"reading", "ack", "drone_state"} <= set(SECTIONS)
+def test_the_table_lists_at_least_the_five_v1_messages():
+    """The table still parses into the reading, ack, drone state, node state,
+    and drone altitude, so a table the parser no longer reads cannot leave the
+    tests below with nothing to check."""
+    assert {"reading", "ack", "drone_state", "node_state", "drone_altitude"} <= set(SECTIONS)
 
 
 @pytest.mark.parametrize("message", SECTIONS)
@@ -131,10 +132,20 @@ def test_each_doc_example_body_matches_its_schema(message):
     validator(message).validate(example_body(message))
 
 
-def test_the_ack_schemas_states_are_the_docs_node_states():
-    """The ack's state is one of the doc's node states (Node state), in the doc's order."""
+@pytest.mark.parametrize("message", ["ack", "node_state"])
+def test_each_state_schemas_states_are_the_docs_node_states(message):
+    """The ack's and the node state's state is one of the doc's node states
+    (Node state (server)), in the doc's order."""
     states = re.findall(r"^\d\. `([a-z]+)`", section("Node state (server)"), re.MULTILINE)
-    assert validator("ack").schema["properties"]["state"]["enum"] == states
+    assert validator(message).schema["properties"]["state"]["enum"] == states
+
+
+@pytest.mark.parametrize(("body_of", "schema_of"), [("ack", "node_state"), ("node_state", "ack")])
+def test_an_ack_and_a_node_state_cannot_pass_as_each_other(body_of, schema_of):
+    """Both are signed with the server's key and carry no type field, so only
+    their required fields tell them apart (Server to drone laptop): the doc's
+    example of each is invalid against the other's schema."""
+    assert not validator(schema_of).is_valid(example_body(body_of))
 
 
 def test_the_vector_files_are_the_docs_test_vector():

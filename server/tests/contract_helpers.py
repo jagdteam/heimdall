@@ -24,6 +24,8 @@ SCHEMA_FILES = {
     "reading": "reading.schema.json",
     "ack": "ack.schema.json",
     "drone_state": "drone-state.schema.json",
+    "node_state": "node-state.schema.json",
+    "drone_altitude": "drone-altitude.schema.json",
 }
 
 

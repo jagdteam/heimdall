@@ -6,7 +6,7 @@ The machine-checked copy of `docs/data-schema.md` (decision 0005 in the team bra
 
 | Path | Holds |
 |---|---|
-| `schemas/` | One JSON Schema (draft 2020-12) per message body: `reading`, `ack`, `drone-state`. Field names, types, and required fields are the doc's tables. Unknown fields are allowed, since receivers ignore them. |
+| `schemas/` | One JSON Schema (draft 2020-12) per message body: `reading`, `ack`, `drone-state`, and the two the server sends the drone laptop, `node-state` and `drone-altitude`. Field names, types, and required fields are the doc's tables. Every field is required, so a signed ack cannot pass as a node state or the other way round. Unknown fields are allowed, since receivers ignore them. |
 | `vectors/` | The doc's Test vector: the signed reading and ack, and their throwaway public keys (`node-01.pub`, `server.pub`). |
 | `broken/` | At least one broken reading (or short sequence) per server reject reason, each named `<reason>-<what>.json` (such as `bad_time-61s-ahead.json`), and the throwaway public key that signed them (`node-01.pub`). |
 

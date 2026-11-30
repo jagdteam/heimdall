@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Drone altitude v1",
+  "description": "The body of the server's signed drone altitude on heimdall/v1/drone/<drone>/altitude (docs/data-schema.md, Drone altitude (server to drone laptop)). Every field is required: the laptop drops a body missing one. Unknown fields are allowed: receivers ignore them.",
+  "type": "object",
+  "required": ["v", "drone", "ts", "alt_m", "corrected", "ceiling_margin_m", "ceiling_alert"],
+  "properties": {
+    "v": { "type": "integer", "const": 1, "description": "Schema version." },
+    "drone": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "Drone id; must equal <drone> in the topic." },
+    "ts": { "type": "integer", "description": "Copied from the drone state this altitude is for, UTC ms, by the laptop's clock." },
+    "alt_m": { "type": "number", "description": "Height above the takeoff point, m, 3 decimals." },
+    "corrected": { "type": "boolean", "description": "The node corrected alt_m; false means it is the drone's own h_cm / 100." },
+    "ceiling_margin_m": { "type": "number", "description": "Room left below the ceiling, m, 3 decimals." },
+    "ceiling_alert": { "type": "boolean", "description": "The unrounded ceiling_margin_m is below the server's alert margin." }
+  }
+}
