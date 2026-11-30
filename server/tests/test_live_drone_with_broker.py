@@ -8,7 +8,9 @@ import time
 from pathlib import Path
 
 import pytest
+from influxdb_client import InfluxDBClient
 
+from heimdall_server.store import FAR_FUTURE
 from tests.conftest import Broker, ServerProcess
 from tests.fake_drone import FakeDrone
 from tests.fake_node import FakeNode
@@ -108,14 +110,43 @@ def test_a_forged_live_drone_state_is_dropped_with_its_reason(
         assert server.stop() == 0
 
 
-def test_without_a_drone_key_the_server_does_not_subscribe_to_drone_state(
-    broker: Broker, influx_env, tmp_path
+def unknown_rejects(influxdb: InfluxDB, since_ms: int) -> list:
+    """Every node_reject for an unknown node from since_ms on, read straight from InfluxDB."""
+    since = f"time(v: {since_ms * 1_000_000})"
+    flux = (
+        f'from(bucket: "{influxdb.bucket}") |> range(start: {since}, stop: {FAR_FUTURE}) '
+        '|> filter(fn: (r) => r._measurement == "node_reject" and r.node == "unknown")'
+    )
+    with InfluxDBClient(url=influxdb.url, token=influxdb.token, org=influxdb.org) as client:
+        return [record for table in client.query_api().query(flux) for record in table.records]
+
+
+def test_a_run_without_a_drone_key_after_one_with_it_ignores_drone_state(
+    own_broker: Broker, influxdb: InfluxDB, influx_env, connected_drone, tmp_path
 ):
-    """With DRONE_PUBLIC_KEY_PATH unset, the server runs on readings alone."""
-    env = broker.write_server_env(tmp_path / "server.env", FakeNode(), **influx_env)
-    server = ServerProcess(env)
+    """The broker keeps the server's session, and with it the drone state
+    subscription, across runs. A run without DRONE_PUBLIC_KEY_PATH after one
+    with it unsubscribes, and a drone state sent then is never stored as a
+    node_reject, while the node's readings are still acked."""
+    node = FakeNode()
+    with_key = ServerProcess(server_env(own_broker, node, connected_drone, influx_env, tmp_path))
+    try:
+        with_key.wait_for(DRONE_SUBSCRIBED)
+    finally:
+        assert with_key.stop() == 0
+    started_ms = time.time_ns() // 1_000_000
+    without = own_broker.write_server_env(tmp_path / "server.env", node, **influx_env)
+    server = ServerProcess(without)
     try:
         server.wait_for("subscribed to heimdall/v1/node/+/reading")
+        connected_drone.publish(connected_drone.sign(connected_drone.state_body(0, 40.0, 0)))
+        password = own_broker.passwords["node-01"]
+        node.publish(
+            own_broker.host, own_broker.port, own_broker.ca_file, password, node.next_reading()
+        )
+        server.wait_for("acked ok")
+        time.sleep(1)
     finally:
         assert server.stop() == 0
-    assert not any(DRONE_SUBSCRIBED in line for line in server.lines)
+    assert not any("dropped" in line for line in server.lines), server.lines
+    assert unknown_rejects(influxdb, started_ms) == []
