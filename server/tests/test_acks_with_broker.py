@@ -142,6 +142,11 @@ def test_the_running_server_stores_the_node_state_every_5_s(broker, node, server
     server = ServerProcess(server_env)
     try:
         server.wait_for(SUBSCRIBED)
+        # The first tick waits on reading node-01 back from InfluxDB, which can
+        # take longer than the reading's round trip; send once it is stored.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not states_since(influxdb, since):
+            time.sleep(0.2)
         with listen(broker, node) as acks:
             send(acks, node)
             checked_ack(acks, server_env)
