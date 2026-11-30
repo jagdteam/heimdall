@@ -49,6 +49,10 @@ require_password MQTT_NODE_01_PASSWORD "${MQTT_NODE_01_PASSWORD:-}"
 if [ -n "${MQTT_TELLO_01_PASSWORD:-}" ]; then
   require_password MQTT_TELLO_01_PASSWORD "$MQTT_TELLO_01_PASSWORD"
 fi
+# The floor display's read-only login is optional too: empty means no login.
+if [ -n "${MQTT_FLOOR_VIEW_PASSWORD:-}" ]; then
+  require_password MQTT_FLOOR_VIEW_PASSWORD "$MQTT_FLOOR_VIEW_PASSWORD"
+fi
 
 # New files are readable only by their owner.
 umask 077
@@ -60,6 +64,9 @@ umask 077
   printf 'node-01:%s\n' "$MQTT_NODE_01_PASSWORD"
   if [ -n "${MQTT_TELLO_01_PASSWORD:-}" ]; then
     printf 'tello-01:%s\n' "$MQTT_TELLO_01_PASSWORD"
+  fi
+  if [ -n "${MQTT_FLOOR_VIEW_PASSWORD:-}" ]; then
+    printf 'floor-view:%s\n' "$MQTT_FLOOR_VIEW_PASSWORD"
   fi
 } > "$RUN_DIR/passwords"
 mosquitto_passwd -U "$RUN_DIR/passwords"
@@ -82,7 +89,7 @@ chmod 600 "$RUN_DIR"/*
 chown mosquitto:mosquitto "$RUN_DIR"/*
 
 # The broker never needs the plain passwords again.
-unset MQTT_PASSWORD MQTT_NODE_01_PASSWORD MQTT_TELLO_01_PASSWORD
+unset MQTT_PASSWORD MQTT_NODE_01_PASSWORD MQTT_TELLO_01_PASSWORD MQTT_FLOOR_VIEW_PASSWORD
 
 # The image's own entrypoint gives the data volume to the mosquitto user,
 # then runs the broker, which drops from root to that user once started.
