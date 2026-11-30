@@ -285,3 +285,15 @@ def test_received_states_are_handled_on_the_feed_thread(feed, drone, recorder):
     worker.join(timeout=5)
     assert len(recorder.states) == 3
     assert not worker.is_alive()
+
+
+def test_a_second_takeoff_starts_a_new_flight_from_where_it_took_off(flight, recorder, caplog):
+    """After a landing, the next takeoff keeps a new b0: its first height is 0 m again."""
+    with caplog.at_level(logging.INFO):
+        flight.take_off(baro_m=40.0)
+        flight.fly_for(2, baro_m=41.0, h_cm=100)
+        flight.take_off(baro_m=43.0)
+    assert caplog.text.count("tello-01 took off") == 2
+    assert "tello-01 landed" in caplog.text
+    assert recorder.altitudes[-1].alt_m == pytest.approx(0.0)
+    assert recorder.altitudes[-1].corrected is True
