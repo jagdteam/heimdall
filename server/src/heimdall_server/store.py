@@ -7,10 +7,9 @@ Every call goes to InfluxDB at once and raises StoreError when it fails, so a
 reading is never dropped without a word; what to do then is the caller's call.
 """
 
-import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from influxdb_client import InfluxDBClient, Point, WritePrecision
@@ -25,6 +24,11 @@ from heimdall_server.position_queries import (
     LATEST_RESET_FLUX,
     NEWEST_READING_FLUX,
 )
+from heimdall_server.reading_fields import DECIMAL_FIELDS, FLAG_FIELDS, INTEGER_FIELDS, Reading
+
+# Still importable from here, where it lived before reading_fields.py, for the
+# code that imports it from the store.
+from heimdall_server.reading_fields import is_finite as is_finite
 from heimdall_server.settings import InfluxSettings
 
 # How long one InfluxDB call may take before it counts as failed, in milliseconds.
@@ -37,46 +41,10 @@ NODE_ID = re.compile(r"[a-z0-9-]{1,32}")
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 ONE_MS = timedelta(milliseconds=1)
 
-# A reading's fields by the kind docs/data-schema.md (Reading) gives them.
-TEXT_FIELDS = ("node", "jws")
-INTEGER_FIELDS = ("boot", "seq", "ts", "up_ms")
-DECIMAL_FIELDS = ("p_hpa", "temp_c", "tilt_deg")
-FLAG_FIELDS = ("armed", "tamper")
-
 
 class StoreError(RuntimeError):
     """InfluxDB could not be reached, or refused a write or a query. The message
     says what was being written or read and where InfluxDB was, and never holds the token."""
-
-
-@dataclass(frozen=True)
-class Reading:
-    """One reading the server accepted: its body's fields (docs/data-schema.md,
-    Reading), ts in UTC milliseconds, and jws, the whole signed message it came
-    in, so it can be checked again later. jws is left out of repr to keep log lines short."""
-
-    node: str
-    boot: int
-    seq: int
-    ts: int
-    up_ms: int
-    p_hpa: float
-    temp_c: float
-    tilt_deg: float | None
-    armed: bool
-    tamper: bool
-    jws: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        """Refuses, by field name, a value the schema does not allow, so no
-        reading is ever stored with a field quietly changed: InfluxDB skips a NaN
-        or infinite field without a word, and a cast would turn "false" into True
-        and 3.7 into 3. A whole number is a fine decimal; true and false are not numbers."""
-        for name in TEXT_FIELDS + INTEGER_FIELDS + DECIMAL_FIELDS + FLAG_FIELDS:
-            value = getattr(self, name)
-            wanted = wanted_kind(name, value)
-            if wanted:
-                raise ValueError(f"{name} must be {wanted}, not {value!r}")
 
 
 @dataclass(frozen=True)
@@ -91,31 +59,6 @@ class NodePosition:
     reset_ms: int | None
     newest: Reading | None = None
     last_drop_ms: int | None = None
-
-
-def wanted_kind(name: str, value: object) -> str | None:
-    """What kind of value the reading field must hold, when value is not of
-    it, or None when it is. Only tilt_deg may be None, for an unarmed node."""
-    is_number = isinstance(value, int | float) and not isinstance(value, bool)
-    if name in TEXT_FIELDS:
-        return None if isinstance(value, str) else "a string"
-    if name in INTEGER_FIELDS:
-        return None if is_number and isinstance(value, int) else "an integer"
-    if name in FLAG_FIELDS:
-        return None if isinstance(value, bool) else "true or false"
-    if name == "tilt_deg" and value is None:
-        return None
-    return None if is_number and is_finite(value) else "a finite number"
-
-
-def is_finite(value: int | float) -> bool:
-    """True when value is a number a float can hold exactly enough to store:
-    not NaN or infinite, and not a whole number too large for a float, which
-    JSON allows and math.isfinite would raise OverflowError on."""
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
 
 
 def reading_time_ns(reading: Reading) -> int:
