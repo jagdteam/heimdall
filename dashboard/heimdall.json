@@ -459,10 +459,10 @@
                 "radius": 10
               },
               "placement": {
-                "left": 2.16,
-                "right": 82.73,
-                "top": 5.88,
-                "bottom": 50.0
+                "left": 1.2,
+                "right": 81.68,
+                "top": 4,
+                "bottom": 47
               },
               "constraint": {
                 "horizontal": "scale",
@@ -513,10 +513,10 @@
                 "radius": 10
               },
               "placement": {
-                "left": 22.3,
-                "right": 62.59,
-                "top": 5.88,
-                "bottom": 50.0
+                "left": 21.32,
+                "right": 61.56,
+                "top": 4,
+                "bottom": 47
               },
               "constraint": {
                 "horizontal": "scale",
@@ -567,10 +567,10 @@
                 "radius": 10
               },
               "placement": {
-                "left": 42.45,
-                "right": 42.45,
-                "top": 5.88,
-                "bottom": 50.0
+                "left": 41.44,
+                "right": 41.44,
+                "top": 4,
+                "bottom": 47
               },
               "constraint": {
                 "horizontal": "scale",
@@ -621,10 +621,10 @@
                 "radius": 10
               },
               "placement": {
-                "left": 62.59,
-                "right": 22.3,
-                "top": 5.88,
-                "bottom": 50.0
+                "left": 61.56,
+                "right": 21.32,
+                "top": 4,
+                "bottom": 47
               },
               "constraint": {
                 "horizontal": "scale",
@@ -674,10 +674,10 @@
                 "radius": 10
               },
               "placement": {
-                "left": 82.73,
-                "right": 2.16,
-                "top": 5.88,
-                "bottom": 50.0
+                "left": 81.68,
+                "right": 1.2,
+                "top": 4,
+                "bottom": 47
               },
               "constraint": {
                 "horizontal": "scale",
@@ -696,7 +696,7 @@
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 18,
+                "size": 15,
                 "align": "center",
                 "valign": "middle"
               },
@@ -711,10 +711,10 @@
                 }
               },
               "placement": {
-                "left": 2.16,
-                "right": 82.73,
-                "top": 8.82,
-                "bottom": 80.15
+                "left": 2.0,
+                "right": 82.48,
+                "top": 6,
+                "bottom": 80
               },
               "constraint": {
                 "horizontal": "scale",
@@ -727,12 +727,12 @@
               "config": {
                 "text": {
                   "mode": "fixed",
-                  "fixed": "signs readings in its ATECC608A"
+                  "fixed": "signs in ATECC608A"
                 },
                 "color": {
                   "fixed": "#8b949e"
                 },
-                "size": 12,
+                "size": 11,
                 "align": "center",
                 "valign": "middle"
               },
@@ -747,10 +747,10 @@
                 }
               },
               "placement": {
-                "left": 2.16,
-                "right": 82.73,
-                "top": 19.12,
-                "bottom": 72.79
+                "left": 2.0,
+                "right": 82.48,
+                "top": 21,
+                "bottom": 65
               },
               "constraint": {
                 "horizontal": "scale",
@@ -768,7 +768,7 @@
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 18,
+                "size": 15,
                 "align": "center",
                 "valign": "middle"
               },
@@ -783,10 +783,10 @@
                 }
               },
               "placement": {
-                "left": 22.3,
-                "right": 62.59,
-                "top": 8.82,
-                "bottom": 80.15
+                "left": 22.12,
+                "right": 62.36,
+                "top": 6,
+                "bottom": 80
               },
               "constraint": {
                 "horizontal": "scale",
@@ -799,12 +799,12 @@
               "config": {
                 "text": {
                   "mode": "fixed",
-                  "fixed": "MQTT over TLS, port 8883"
+                  "fixed": "MQTT over TLS"
                 },
                 "color": {
                   "fixed": "#8b949e"
                 },
-                "size": 12,
+                "size": 11,
                 "align": "center",
                 "valign": "middle"
               },
@@ -819,10 +819,10 @@
                 }
               },
               "placement": {
-                "left": 22.3,
-                "right": 62.59,
-                "top": 19.12,
-                "bottom": 72.79
+                "left": 22.12,
+                "right": 62.36,
+                "top": 21,
+                "bottom": 65
               },
               "constraint": {
                 "horizontal": "scale",
@@ -840,7 +840,7 @@
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 18,
+                "size": 15,
                 "align": "center",
                 "valign": "middle"
               },
@@ -855,10 +855,10 @@
                 }
               },
               "placement": {
-                "left": 42.45,
-                "right": 42.45,
-                "top": 8.82,
-                "bottom": 80.15
+                "left": 42.24,
+                "right": 42.24,
+                "top": 6,
+                "bottom": 80
               },
               "constraint": {
                 "horizontal": "scale",
@@ -871,12 +871,12 @@
               "config": {
                 "text": {
                   "mode": "fixed",
-                  "fixed": "verifies, stores, signs the ack"
+                  "fixed": "verifies, stores, acks"
                 },
                 "color": {
                   "fixed": "#8b949e"
                 },
-                "size": 12,
+                "size": 11,
                 "align": "center",
                 "valign": "middle"
               },
@@ -891,10 +891,10 @@
                 }
               },
               "placement": {
-                "left": 42.45,
-                "right": 42.45,
-                "top": 19.12,
-                "bottom": 72.79
+                "left": 42.24,
+                "right": 42.24,
+                "top": 21,
+                "bottom": 65
               },
               "constraint": {
                 "horizontal": "scale",
@@ -912,7 +912,7 @@
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 18,
+                "size": 15,
                 "align": "center",
                 "valign": "middle"
               },
@@ -927,10 +927,10 @@
                 }
               },
               "placement": {
-                "left": 62.59,
-                "right": 22.3,
-                "top": 8.82,
-                "bottom": 80.15
+                "left": 62.36,
+                "right": 22.12,
+                "top": 6,
+                "bottom": 80
               },
               "constraint": {
                 "horizontal": "scale",
@@ -943,12 +943,12 @@
               "config": {
                 "text": {
                   "mode": "fixed",
-                  "fixed": "30 days of readings"
+                  "fixed": "30-day history"
                 },
                 "color": {
                   "fixed": "#8b949e"
                 },
-                "size": 12,
+                "size": 11,
                 "align": "center",
                 "valign": "middle"
               },
@@ -963,10 +963,10 @@
                 }
               },
               "placement": {
-                "left": 62.59,
-                "right": 22.3,
-                "top": 19.12,
-                "bottom": 72.79
+                "left": 62.36,
+                "right": 22.12,
+                "top": 21,
+                "bottom": 65
               },
               "constraint": {
                 "horizontal": "scale",
@@ -984,7 +984,7 @@
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 18,
+                "size": 15,
                 "align": "center",
                 "valign": "middle"
               },
@@ -999,10 +999,10 @@
                 }
               },
               "placement": {
-                "left": 82.73,
-                "right": 2.16,
-                "top": 8.82,
-                "bottom": 80.15
+                "left": 82.48,
+                "right": 2.0,
+                "top": 6,
+                "bottom": 80
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1020,7 +1020,7 @@
                 "color": {
                   "fixed": "#8b949e"
                 },
-                "size": 12,
+                "size": 11,
                 "align": "center",
                 "valign": "middle"
               },
@@ -1035,10 +1035,10 @@
                 }
               },
               "placement": {
-                "left": 82.73,
-                "right": 2.16,
-                "top": 19.12,
-                "bottom": 72.79
+                "left": 82.48,
+                "right": 2.0,
+                "top": 21,
+                "bottom": 65
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1046,18 +1046,18 @@
               }
             },
             {
-              "type": "metric-value",
+              "type": "text",
               "name": "Node value",
               "config": {
                 "text": {
                   "mode": "field",
                   "field": "Pressure",
-                  "fixed": ""
+                  "fixed": "No reading"
                 },
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 22,
+                "size": 18,
                 "align": "center",
                 "valign": "middle"
               },
@@ -1072,10 +1072,10 @@
                 }
               },
               "placement": {
-                "left": 2.16,
-                "right": 82.73,
-                "top": 28.68,
-                "bottom": 52.94
+                "left": 2.0,
+                "right": 82.48,
+                "top": 37,
+                "bottom": 49
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1083,18 +1083,18 @@
               }
             },
             {
-              "type": "metric-value",
+              "type": "text",
               "name": "Broker value",
               "config": {
                 "text": {
                   "mode": "field",
                   "field": "Readings 15s",
-                  "fixed": ""
+                  "fixed": "No readings"
                 },
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 16,
+                "size": 14,
                 "align": "center",
                 "valign": "middle"
               },
@@ -1109,10 +1109,10 @@
                 }
               },
               "placement": {
-                "left": 22.3,
-                "right": 62.59,
-                "top": 28.68,
-                "bottom": 52.94
+                "left": 22.12,
+                "right": 62.36,
+                "top": 37,
+                "bottom": 49
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1120,18 +1120,18 @@
               }
             },
             {
-              "type": "metric-value",
+              "type": "text",
               "name": "Server value",
               "config": {
                 "text": {
                   "mode": "field",
                   "field": "State",
-                  "fixed": ""
+                  "fixed": "No state"
                 },
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 20,
+                "size": 18,
                 "align": "center",
                 "valign": "middle"
               },
@@ -1146,10 +1146,10 @@
                 }
               },
               "placement": {
-                "left": 42.45,
-                "right": 42.45,
-                "top": 28.68,
-                "bottom": 52.94
+                "left": 42.24,
+                "right": 42.24,
+                "top": 37,
+                "bottom": 49
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1157,18 +1157,18 @@
               }
             },
             {
-              "type": "metric-value",
+              "type": "text",
               "name": "Influx value",
               "config": {
                 "text": {
                   "mode": "field",
                   "field": "States 15s",
-                  "fixed": ""
+                  "fixed": "No writes"
                 },
                 "color": {
                   "fixed": "#ffffff"
                 },
-                "size": 16,
+                "size": 14,
                 "align": "center",
                 "valign": "middle"
               },
@@ -1183,10 +1183,10 @@
                 }
               },
               "placement": {
-                "left": 62.59,
-                "right": 22.3,
-                "top": 28.68,
-                "bottom": 52.94
+                "left": 62.36,
+                "right": 22.12,
+                "top": 37,
+                "bottom": 49
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1216,10 +1216,10 @@
                 "radius": 10
               },
               "placement": {
-                "left": 42.45,
-                "right": 22.3,
-                "top": 61.03,
-                "bottom": 5.88
+                "left": 35.44,
+                "right": 35.44,
+                "top": 60,
+                "bottom": 5
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1228,7 +1228,7 @@
               "connections": [
                 {
                   "source": {
-                    "x": -0.6,
+                    "x": 0,
                     "y": 1
                   },
                   "target": {
@@ -1253,7 +1253,7 @@
               "config": {
                 "text": {
                   "mode": "fixed",
-                  "fixed": "Tello drone via Gjallarhorn: last height, corrected"
+                  "fixed": "Tello drone"
                 },
                 "color": {
                   "fixed": "#ffffff"
@@ -1273,10 +1273,10 @@
                 }
               },
               "placement": {
-                "left": 42.45,
-                "right": 22.3,
-                "top": 63.24,
-                "bottom": 27.21
+                "left": 36.24,
+                "right": 36.24,
+                "top": 62,
+                "bottom": 27
               },
               "constraint": {
                 "horizontal": "scale",
@@ -1284,18 +1284,17 @@
               }
             },
             {
-              "type": "metric-value",
-              "name": "Drone value",
+              "type": "text",
+              "name": "Drone sub",
               "config": {
                 "text": {
-                  "mode": "field",
-                  "field": "Altitude",
-                  "fixed": ""
+                  "mode": "fixed",
+                  "fixed": "via Gjallarhorn, last height, corrected"
                 },
                 "color": {
-                  "fixed": "#ffffff"
+                  "fixed": "#8b949e"
                 },
-                "size": 20,
+                "size": 11,
                 "align": "center",
                 "valign": "middle"
               },
@@ -1310,10 +1309,47 @@
                 }
               },
               "placement": {
-                "left": 42.45,
-                "right": 22.3,
-                "top": 74.26,
-                "bottom": 8.82
+                "left": 36.24,
+                "right": 36.24,
+                "top": 74,
+                "bottom": 16
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              }
+            },
+            {
+              "type": "text",
+              "name": "Drone value",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "Altitude",
+                  "fixed": "No drone data"
+                },
+                "color": {
+                  "fixed": "#ffffff"
+                },
+                "size": 16,
+                "align": "center",
+                "valign": "middle"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "placement": {
+                "left": 36.24,
+                "right": 36.24,
+                "top": 85,
+                "bottom": 6
               },
               "constraint": {
                 "horizontal": "scale",
