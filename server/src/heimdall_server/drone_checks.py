@@ -101,7 +101,11 @@ class DroneChecker:
             detail = f"ts {state.ts} is not newer than the last accepted {last}"
             return DroneRejected(state.drone, Reason.REPLAY, detail)
         if abs(state.ts - now_ms) > MOST_OFF_MS:
-            detail = f"ts {state.ts} is more than 5 s from the server clock {now_ms}"
+            off_s = (state.ts - now_ms) / 1000
+            detail = (
+                f"ts {state.ts} is {off_s:+.1f} s from the server clock {now_ms}; "
+                "the laptop's clock looks off; check its time sync"
+            )
             return DroneRejected(state.drone, Reason.BAD_TIME, detail)
         return DroneAccepted(state)
 

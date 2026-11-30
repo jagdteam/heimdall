@@ -14,15 +14,15 @@ tried again, since the next comes 100 ms later.
 import logging
 import queue
 import threading
-from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from heimdall_server.altitude import AltitudeTracker, NodeReference
-from heimdall_server.checks import NodeKeys
-from heimdall_server.drone_checks import DroneAccepted, DroneChecker, DroneRejected
+from heimdall_server.checks import UNKNOWN_NODE, NodeKeys
+from heimdall_server.drone_checks import STATE_TOPIC, DroneAccepted, DroneChecker, DroneRejected
 from heimdall_server.drone_flight import DroneFlight, DroneWriter
+from heimdall_server.drop_log import DropLog
 from heimdall_server.settings import DroneSettings, InfluxSettings, SettingsError
 from heimdall_server.store import Store, StoreError, now_ms
 
@@ -32,6 +32,9 @@ KEY_SETTING = "DRONE_PUBLIC_KEY_PATH"
 # How many received states may wait for the feed thread: 5 s at 10 a second.
 # One that waited longer would be over 5 s old, so a full queue drops the next.
 QUEUE_LIMIT = 50
+
+# The reason a state dropped because the queue was full is counted under.
+QUEUE_FULL = "queue_full"
 
 # How often the feed thread checks whether to stop, in seconds.
 POLL_SECONDS = 0.2
@@ -58,7 +61,7 @@ class DroneFeed:
         self._reference = reference
         self._writer = writer
         self._flights: dict[str, DroneFlight] = {}
-        self._drops: Counter[tuple[str, str]] = Counter()
+        self._drops = DropLog()
         self._inbox: queue.Queue[tuple[str, bytes, int]] = queue.Queue(maxsize=QUEUE_LIMIT)
 
     def receive(self, topic: str, payload: bytes) -> None:
@@ -67,7 +70,11 @@ class DroneFeed:
         try:
             self._inbox.put_nowait((topic, payload, now_ms()))
         except queue.Full:
-            log.warning("the drone state queue is full; dropped a state on %s", topic)
+            match = STATE_TOPIC.fullmatch(topic)
+            # Counted against a drone with a key only, so no topic adds a count of its own.
+            known = match is not None and match.group(1) in self._checker.drones
+            drone = match.group(1) if known else UNKNOWN_NODE
+            self._drops.drop(drone, QUEUE_FULL, "the drone state queue is full")
 
     def run(self, stopping: threading.Event) -> None:
         """Handles each queued message in arrival order until stopping is set."""
@@ -83,17 +90,7 @@ class DroneFeed:
         records, follows, and stores an accepted state, and returns which."""
         result = self._checker.check(topic, payload, at_ms)
         if isinstance(result, DroneRejected):
-            reason = str(result.reason)
-            self._drops[(result.drone, reason)] += 1
-            count = self._drops[(result.drone, reason)]
-            log.warning(
-                "dropped a drone state from %s: %s (%s; %d %s from it so far)",
-                result.drone,
-                reason,
-                result.detail,
-                count,
-                reason,
-            )
+            self._drops.drop(result.drone, result.reason, result.detail)
             return result
         state = result.state
         self._checker.accepted(state)
@@ -105,7 +102,7 @@ class DroneFeed:
 
     def drops(self, drone: str, reason: str) -> int:
         """How many states from the drone were dropped for the reason since the start."""
-        return self._drops[(drone, reason)]
+        return self._drops.count(drone, reason)
 
     def _flight(self, drone: str) -> DroneFlight:
         """The drone's flight, started the first time it sends an accepted state."""
