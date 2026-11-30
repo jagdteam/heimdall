@@ -3,7 +3,8 @@
 //   runner <vocabulary> <settings.yaml> <width> <height> <fps>
 //
 // stdin : raw BGR24 frames back to back (width*height*3 bytes each), EOF ends.
-// stdout: JSON lines only (per-frame pose line, periodic map point lines).
+// stdout: JSON lines only (per-frame pose line, periodic map point lines),
+//         each with "map": the id of ORB-SLAM3's current map (null if none).
 // stderr: everything ORB-SLAM3 prints.
 
 #include <unistd.h>
@@ -48,11 +49,23 @@ void PrintNum(float v) {
   fprintf(g_out, "%.9g", v);
 }
 
+// ORB-SLAM3 starts a new map (with a new id) when it loses tracking for good,
+// so the reader can tell one map's poses and points from another's.
+void PrintMapId(ORB_SLAM3::Map* map) {
+  if (map) {
+    fprintf(g_out, "%lu", map->GetId());
+  } else {
+    fputs("null", g_out);
+  }
+}
+
 void EmitPoints(ORB_SLAM3::System& slam, int frame) {
   std::vector<ORB_SLAM3::MapPoint*> pts;
   ORB_SLAM3::Map* map = slam.GetAtlas()->GetCurrentMap();
   if (map) pts = map->GetAllMapPoints();
-  fprintf(g_out, "{\"i\":%d,\"points\":[", frame);
+  fprintf(g_out, "{\"i\":%d,\"map\":", frame);
+  PrintMapId(map);
+  fputs(",\"points\":[", g_out);
   size_t n = 0;
   for (ORB_SLAM3::MapPoint* p : pts) {
     if (!p || p->isBad()) continue;
@@ -129,6 +142,8 @@ int main(int argc, char** argv) {
     } else {
       fputs("null", g_out);
     }
+    fputs(",\"map\":", g_out);
+    PrintMapId(slam.GetAtlas()->GetCurrentMap());
     fputs("}\n", g_out);
     fflush(g_out);
 

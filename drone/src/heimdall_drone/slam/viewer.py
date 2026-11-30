@@ -40,6 +40,9 @@ class SlamViewer:
         self._lock = threading.Lock()
         self._path: list[list[float]] = []
         self._posed = 0
+        # The map the path and points on screen belong to (None until a
+        # runner that names its maps says).
+        self._map_id: int | None = None
         # Frames whose result came, how many were OK, and the newest frame's index.
         self._seen = self._ok = self._last_index = 0
         self._stream = rr.RecordingStream("heimdall_room_map")
@@ -92,9 +95,12 @@ class SlamViewer:
 
     def log_result(self, result: FrameResult) -> None:
         """Logs the tracking state as text and the running share of OK frames
-        as a number, and with a pose, moves the camera and extends its path."""
+        as a number, and with a pose, moves the camera and extends its path. A
+        frame in a new map first clears the old map's path and points, since
+        the new map has its own origin and scale."""
         with self._lock:
             self._set_time(result.index)
+            self._follow_map(result.map_id)
             self._stream.log("slam/state", rr.TextLog(result.state))
             self._ok += result.state == OK_STATE
             self._seen += 1
@@ -109,6 +115,21 @@ class SlamViewer:
             if self._posed % PATH_EVERY == 0:
                 self._log_path()
 
+    def _follow_map(self, map_id: int | None) -> None:
+        """On a change of map id, clears the path and points on screen and
+        notes it. Call with the lock held."""
+        if map_id is None:
+            return
+        if self._map_id is not None and map_id != self._map_id:
+            self._stream.log("world/path", rr.Clear(recursive=False))
+            self._stream.log("world/map", rr.Clear(recursive=False))
+            self._stream.log(
+                "slam/maps", rr.TextLog(f"new map {map_id}: tracking was lost, starting over")
+            )
+            self._path = []
+            self._posed = 0
+        self._map_id = map_id
+
     def _log_path(self) -> None:
         """Logs the whole path so far as one line. Call with the lock held."""
         if len(self._path) > 1:
@@ -117,8 +138,12 @@ class SlamViewer:
             )
 
     def log_map(self, points: MapPoints) -> None:
-        """Logs the runner's map points as a point cloud at this frame."""
+        """Logs the runner's map points as a point cloud at this frame, unless
+        they belong to a map that is no longer the one on screen."""
         with self._lock:
+            if points.map_id is not None and self._map_id is not None:
+                if points.map_id != self._map_id:
+                    return
             self._set_time(points.index)
             self._stream.log(
                 "world/map",

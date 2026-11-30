@@ -108,7 +108,7 @@ def test_the_summary_numbers(tmp_path):
     """20 frames, 17 of them OK, and 15 points in the last map."""
     stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), RecordingViewer())
     assert stats.summary() == (
-        "20 frames sent, 0 dropped, 85.0% of 20 results OK, 15 points in the last map"
+        "20 frames sent, 0 dropped, 85.0% of 20 results OK, 15 points in the last map, 0 new maps"
     )
 
 
@@ -272,3 +272,32 @@ def test_opening_the_live_viewer_uses_rerun_spawn_as_it_is(monkeypatch):
     viewer = SlamViewer(WIDTH, HEIGHT, 30.0, None)
     assert len(calls) == 1
     assert calls[0]["recording"] is viewer._stream
+
+
+def test_parse_line_reads_the_map_id_when_there_is_one():
+    """The runner names the map each frame and each map of points belongs to;
+    an older runner without it gives None."""
+    frame = parse_line('{"i": 3, "t": 0.1, "state": "OK", "pose": null, "map": 2}')
+    assert frame.map_id == 2
+    assert parse_line('{"i": 3, "t": 0.1, "state": "OK", "pose": null}').map_id is None
+    assert parse_line('{"i": 3, "t": 0.1, "state": "OK", "pose": null, "map": null}').map_id is None
+    assert parse_line('{"i": 14, "points": [[1, 2, 3]], "map": 2}').map_id == 2
+    assert parse_line('{"i": 14, "points": [[1, 2, 3]]}').map_id is None
+
+
+def test_a_new_map_is_counted_and_shown_in_the_summary(tmp_path, monkeypatch):
+    """The fake starts a second map at frame 10: one new map, and every frame
+    from 10 on names map 1."""
+    monkeypatch.setenv("FAKE_RUNNER_NEW_MAP_AT", "10")
+    viewer = RecordingViewer()
+    stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), viewer)
+    assert [r.map_id for r in viewer.results] == [0] * 10 + [1] * 10
+    assert stats.new_maps == 1
+    assert ", 1 new map" in stats.summary()
+
+
+def test_without_a_new_map_none_is_counted(tmp_path):
+    """One map the whole run: no new maps."""
+    stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), RecordingViewer())
+    assert stats.new_maps == 0
+    assert ", 0 new maps" in stats.summary()
