@@ -1,9 +1,9 @@
-"""The Flux queries Store.position reads a node back with at start, so a
+"""The Flux queries readback.py reads a node back with at start, so a
 restarted server goes on where it left off: no replay reopens, and the node's
 state is what it was (docs/data-schema.md, Server checks and Node state).
 
 InfluxDB OSS takes no query parameters, so values go in as Flux string
-literals made by store.flux_string(), which no value can break out of.
+literals made by readback.flux_string(), which no value can break out of.
 """
 
 # Where every read-back stops. Flux stops at now by default, which would miss
