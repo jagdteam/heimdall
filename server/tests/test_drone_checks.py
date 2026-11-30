@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from heimdall_server.checks import NodeKeys, Reason
+from heimdall_server.checks import LARGEST_INTEGER, NodeKeys, Reason
 from heimdall_server.drone_checks import DroneAccepted, DroneChecker, DroneRejected
 from tests.fake_drone import FakeDrone
 
@@ -112,6 +112,14 @@ def test_a_changed_body_is_bad_signature(checker, drone):
         {"bat_pct": "87"},
         {"motor_s": 2**63},
         {"ts": 1.5},
+        # Whole numbers written with a decimal point are still not integers.
+        {"h_cm": 72.0},
+        {"ts": float(NOW)},
+        {"ts": True},
+        {"ts": str(NOW)},
+        {"drone": 1},
+        {"bat_pct": [87]},
+        {"motor_s": -(2**63)},
     ],
 )
 def test_a_body_the_schema_does_not_allow_is_bad_body(checker, drone, changes):
@@ -119,7 +127,25 @@ def test_a_body_the_schema_does_not_allow_is_bad_body(checker, drone, changes):
     assert reason_of(check(checker, drone.sign(body(drone, **changes)))) == Reason.BAD_BODY
 
 
-@pytest.mark.parametrize("raw", [b"not json", b"[1,2]", b'{"v":1,"baro_m":NaN}'])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"baro_m": 40},
+        {"baro_m": -0.0},
+        {"h_cm": -5},
+        {"tof_cm": 0},
+        {"motor_s": LARGEST_INTEGER},
+    ],
+)
+def test_the_edges_the_schema_allows_are_accepted(checker, drone, changes):
+    """A whole baro_m, a negative height, and the largest integer InfluxDB stores."""
+    assert isinstance(check(checker, drone.sign(body(drone, **changes))), DroneAccepted)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b"not json", b"[1,2]", b'{"v":1,"baro_m":NaN}', b'{"v":1,"drone":"tello-01","baro_m":1e400}'],
+)
 def test_a_body_that_is_not_a_json_object_is_bad_body(checker, drone, raw):
     """A signed body that is not a JSON object, or holds NaN, is bad_body."""
     assert reason_of(check(checker, drone.sign(raw))) == Reason.BAD_BODY
@@ -159,6 +185,15 @@ def test_a_ts_more_than_5_s_from_the_server_clock_is_bad_time(checker, drone, of
     """Drone state is live only: more than 5 s off either way is bad_time."""
     message = drone.sign(body(drone, ts=NOW + offset_ms))
     assert reason_of(check(checker, message)) == Reason.BAD_TIME
+
+
+@pytest.mark.parametrize("offset_ms", [-60_000, 60_000])
+def test_a_bad_time_detail_says_the_laptops_clock_looks_off(checker, drone, offset_ms):
+    """A state dropped as bad_time most likely means the laptop's clock is
+    off, so the detail says by how much, in seconds, and what to check."""
+    result = check(checker, drone.sign(body(drone, ts=NOW + offset_ms)))
+    assert f"{offset_ms / 1000:+.1f} s" in result.detail
+    assert "the laptop's clock looks off; check its time sync" in result.detail
 
 
 @pytest.mark.parametrize("offset_ms", [-5000, 0, 5000])

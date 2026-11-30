@@ -13,7 +13,7 @@ import pytest
 from heimdall_server.altitude import Altitude, DroneState, pressure_height_m
 from heimdall_server.checks import NodeKeys, Reason
 from heimdall_server.drone_checks import DroneAccepted, DroneChecker
-from heimdall_server.live_drone import QUEUE_LIMIT, DroneFeed
+from heimdall_server.live_drone import DroneFeed
 from heimdall_server.nodes import Nodes
 from heimdall_server.settings import DroneSettings
 from heimdall_server.store import StoreError
@@ -235,7 +235,8 @@ def test_with_no_node_reading_at_all_the_height_is_uncorrected(drone, recorder):
 
 
 def test_each_drop_is_counted_and_logged_with_its_reason(flight, feed, recorder, caplog):
-    """A state signed by another key is dropped, counted, and logged, and nothing is stored."""
+    """A state signed by another key is dropped, counted, and logged, and
+    nothing is stored. The second within 10 s is counted but not logged."""
     other = FakeDrone()
     message = other.sign(other.state_body(1, 40.0, 0, ts=START)).encode()
     with caplog.at_level(logging.WARNING):
@@ -243,7 +244,8 @@ def test_each_drop_is_counted_and_logged_with_its_reason(flight, feed, recorder,
         feed.handle(TOPIC, message, START)
     assert feed.drops("tello-01", Reason.BAD_SIGNATURE) == 2
     assert "dropped a drone state from tello-01: bad_signature" in caplog.text
-    assert "2 bad_signature from it so far" in caplog.text
+    assert "1 bad_signature from it so far" in caplog.text
+    assert caplog.text.count("dropped a drone state") == 1
     assert recorder.states == []
 
 
@@ -283,13 +285,3 @@ def test_received_states_are_handled_on_the_feed_thread(feed, drone, recorder):
     worker.join(timeout=5)
     assert len(recorder.states) == 3
     assert not worker.is_alive()
-
-
-def test_a_full_queue_drops_and_logs_the_state(feed, drone, caplog):
-    """With the feed thread behind by QUEUE_LIMIT states, the next is dropped and logged."""
-    message = drone.sign(drone.state_body(0, 40.0, 0, ts=START)).encode()
-    for _ in range(QUEUE_LIMIT):
-        feed.receive(TOPIC, message)
-    with caplog.at_level(logging.WARNING):
-        feed.receive(TOPIC, message)
-    assert "drone state queue is full" in caplog.text
