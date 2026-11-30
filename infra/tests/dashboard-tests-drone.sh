@@ -27,17 +27,21 @@ test_ceiling_alert_follows_the_servers_call() {
   assert_ceiling_alert_within firing 30
 }
 
-# A single flagged drone state that reaches InfluxDB 4 s after it was taken,
+# A single flagged drone state that reaches InfluxDB 2 s after it was taken,
 # so it may land just after the check that should have seen it, still fires
-# the alert: each check looks back further than the 10 s between checks. It
-# first waits out any flag an earlier test left.
+# the alert: each check looks back 5 s further than the 10 s between checks.
+# That 5 s is shared by the point's lateness, the second its time is cut to
+# (precision s), and a check that runs late, so a lateness near 5 s leaves
+# nothing for the last two and a loaded machine fails the test (HMDL-87).
+# The 20 s wait is the 10 s between checks plus 10 s for a late one. It first
+# waits out any flag an earlier test left.
 test_a_single_late_flag_still_fires_the_ceiling_alert() {
   local taken
   assert_ceiling_alert_within inactive 40
-  taken=$(( $(date +%s) - 4 ))
+  taken=$(( $(date +%s) - 2 ))
   write_now --precision s \
     "drone_altitude,drone=tello-01 alt_m=2.9,corrected=true,ceiling_margin_m=0.1,ceiling_alert=true $taken"
-  assert_ceiling_alert_within firing 15
+  assert_ceiling_alert_within firing 20
 }
 
 # The altitude panel's "Not corrected" line holds exactly the heights the
@@ -123,6 +127,22 @@ defaults = panel["fieldConfig"]["defaults"]
 print([(s["color"], s["value"]) for s in defaults["thresholds"]["steps"]], panel["options"]["graphMode"])
 EOF
   assert_output "[('text', None), ('red', 0), ('orange', 20), ('green', 40)] area"
+}
+
+# With no drone data the system diagram's Tello box reads "No drone data". A
+# metric-value element shows "Field not found" when the query returns nothing,
+# so the box is a text element in field mode, which shows its fixed text then
+# and the formatted altitude once the field is there.
+test_system_canvas_tello_box_says_no_drone_data_when_empty() {
+  ran="the \"System\" canvas's Tello box"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panel = next(p for p in json.load(open(sys.argv[1]))["panels"] if p["title"] == "System")
+box = next(e for e in panel["options"]["root"]["elements"] if e["name"] == "Drone value")
+text = box["config"]["text"]
+print(box["type"], text["mode"], text["field"], repr(text["fixed"]))
+EOF
+  assert_output "text field Altitude 'No drone data'"
 }
 
 # The three annotation queries are valid InfluxQL that Grafana and InfluxDB

@@ -9,6 +9,13 @@ Significant bugs found and discussed, newest first: when each was found, when it
 - The problem: the server's MQTT session never expires, so the broker keeps every subscription it ever took. After one run with `DRONE_PUBLIC_KEY_PATH` set, a later run without it, or with `--replay-flight`, was still sent every drone state, handled each one as a reading, and stored it as a `node_reject` for `unknown` with `unknown_id`, about 10 a second.
 - The fix: a server with no drone key unsubscribes from `heimdall/v1/drone/+/state` each time it logs in, and a drone state never reaches the reading handler, so one that arrives before the broker takes the unsubscribe is left out. A broker test runs the server with the key, then without it, publishes a drone state, and checks no `node_reject` is stored.
 
+## The late-flag ceiling alert test failed once when a check ran late (HMDL-87)
+
+- Found: 2026-11-23, as a one-off failure ("inactive", expected "firing") while testing HMDL-86; it passed on a rerun.
+- Resolved: 2026-11-23, on fix/HMDL-87-flaky-ceiling-alert-test.
+- The problem: the test wrote one flag stamped 4 s in the past (to the second, so up to 5 s) and the rule's 15 s window leaves 5 s over the 10 s between checks. The checks run on the 10 s clock ticks and the test starts just after one, so the next check saw the flag at 14 s old and the test had 1 s to spare: any check that ran more than 1 s late (a loaded machine) found the flag already out of the window, and no later check could fire the alert. It never failed in 80 normal or CPU-loaded runs; holding Grafana still for 2.5 s across the check failed 6 of 6 with the same "inactive".
+- The fix: the rule is unchanged, since a flag up to 5 s late still fires and the alert is no slower or weaker. The test now sends the flag 2 s late, which leaves about 3 s for a late check, and waits 20 s instead of 15 s for the alert. The same 2.5 s hold now passes 6 of 6.
+
 ## The dashboard's reject tiles counted harmless duplicate resends (HMDL-80)
 
 - Found: 2026-11-21, by Johnny in review, after #41 had merged.

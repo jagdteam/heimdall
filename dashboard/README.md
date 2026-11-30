@@ -17,7 +17,7 @@ Grafana cannot save over or delete these dashboards, so the files here stay the 
 | Panel | Shows | From (`docs/data-schema.md`) |
 |---|---|---|
 | **Live now** | | |
-| System | The path a reading takes: node, broker, server, InfluxDB, Grafana, and the drone below the server, each box colored from what was written in the last 15 s, with its live value inside. The broker and InfluxDB report no health of their own, so they are judged from evidence: readings arriving, and the server's state writes landing. | `node_reading`, `node_state`, `drone_altitude` |
+| System | The path a reading takes: node, broker, server, InfluxDB, Grafana, and the drone below the server, each box colored from what was written in the last 15 s, with its live value inside, or "No reading", "No state", or "No drone data" and the like when nothing was written. The broker and InfluxDB report no health of their own, so they are judged from evidence: readings arriving, and the server's state writes landing. | `node_reading`, `node_state`, `drone_altitude` |
 | Reference pressure | The node's newest pressure, in hPa. Blank ("No reading") once no reading has arrived for 15 s, when the server calls the node stale. | `node_reading.p_hpa` |
 | Node state | The server's state for the node: REF OK (green), Unarmed (blue), Stale (orange), Tamper or Rejecting (red). "No state" (orange) once the server has written none for 15 s. | `node_state.state` |
 | Last reading age | How old the newest reading was at the server's last state write: green under 15 s, orange under 60 s, red above. | `node_state.age_s` |
