@@ -1,0 +1,132 @@
+"""The Rerun side: the camera, its path, the map points, the video, and the
+tracking state, logged on a time line made from the frame index. Written for
+Rerun 0.44 (pinned in pyproject.toml, since its API changes every minor)."""
+
+import logging
+import shutil
+import sys
+import threading
+from pathlib import Path
+
+import numpy as np
+import rerun as rr
+
+from heimdall_drone.slam.protocol import OK_STATE, FrameResult, MapPoints
+
+log = logging.getLogger(__name__)
+
+# The Tello's picture size, and a focal length and centre that are only a rough
+# guess (the real calibration is in drone/camera). Enough to draw the frustum.
+APPROX_FOCAL_PX = 920.0
+# The path is re-logged in full after this many posed frames, so a long run
+# does not log n points n times over.
+PATH_EVERY = 10
+# JPEG quality of the video frames in the viewer and the .rrd file.
+JPEG_QUALITY = 75
+# Map points are drawn this big, in screen points, so they stay visible at any zoom.
+POINT_RADIUS_UI = 2.0
+
+
+class SlamViewer:
+    """Logs a SLAM session to Rerun: opens the viewer, or with rrd_path saves a
+    file instead. Methods can be called from different threads; each call sets
+    its time and logs under one lock, since Rerun keeps the time per thread."""
+
+    def __init__(self, width: int, height: int, fps: float, rrd_path: Path | None) -> None:
+        """Starts a recording and its sink, and logs the fixed things once: the
+        world's axes (x right, y down, z forward, as ORB-SLAM3 has them), and
+        the approximate pinhole camera."""
+        self._fps = fps
+        self._lock = threading.Lock()
+        self._path: list[list[float]] = []
+        self._posed = 0
+        # Frames whose result came, how many were OK, and the newest frame's index.
+        self._seen = self._ok = self._last_index = 0
+        self._stream = rr.RecordingStream("heimdall_room_map")
+        if rrd_path is None:
+            self._stream.spawn(executable_path=self._viewer_executable())
+        else:
+            self._stream.save(rrd_path)
+        self._stream.log("world", rr.ViewCoordinates.RDF, static=True)
+        self._stream.log(
+            "world/camera/image",
+            rr.Pinhole(
+                focal_length=APPROX_FOCAL_PX,
+                principal_point=[width / 2, height / 2],
+                resolution=[width, height],
+                camera_xyz=rr.ViewCoordinates.RDF,
+                image_plane_distance=0.3,
+            ),
+            static=True,
+        )
+        self._stream.log(
+            "slam/pinhole_note",
+            rr.TextLog(
+                "the camera frustum uses an approximate pinhole (fx=fy=920), not calibrated"
+            ),
+            static=True,
+        )
+
+    @staticmethod
+    def _viewer_executable() -> str | None:
+        """The rerun viewer installed next to this Python (the virtualenv's
+        bin or Scripts folder), so it is found even when the virtualenv is not
+        activated and its folder is not on PATH. None lets Rerun search PATH."""
+        return shutil.which("rerun", path=str(Path(sys.executable).parent))
+
+    def _set_time(self, index: int) -> None:
+        """Puts the next log call at frame index, on a frame timeline and a
+        time timeline (index / fps seconds). Call with the lock held."""
+        self._stream.set_time("frame", sequence=index)
+        self._stream.set_time("time", duration=index / self._fps)
+
+    def log_image(self, index: int, bgr: np.ndarray) -> None:
+        """Shows the frame sent to the runner, JPEG compressed to keep the
+        file small, as the camera's picture."""
+        image = rr.Image(bgr, color_model="BGR").compress(jpeg_quality=JPEG_QUALITY)
+        with self._lock:
+            self._set_time(index)
+            self._stream.log("world/camera/image", image)
+
+    def log_result(self, result: FrameResult) -> None:
+        """Logs the tracking state as text and the running share of OK frames
+        as a number, and with a pose, moves the camera and extends its path."""
+        with self._lock:
+            self._set_time(result.index)
+            self._stream.log("slam/state", rr.TextLog(result.state))
+            self._ok += result.state == OK_STATE
+            self._seen += 1
+            self._last_index = max(self._last_index, result.index)
+            self._stream.log("slam/tracked_percent", rr.Scalars(100 * self._ok / self._seen))
+            if result.pose is None:
+                return
+            rotation, position = result.pose[:3, :3], result.pose[:3, 3]
+            self._stream.log("world/camera", rr.Transform3D(translation=position, mat3x3=rotation))
+            self._path.append(position.tolist())
+            self._posed += 1
+            if self._posed % PATH_EVERY == 0:
+                self._log_path()
+
+    def _log_path(self) -> None:
+        """Logs the whole path so far as one line. Call with the lock held."""
+        if len(self._path) > 1:
+            self._stream.log(
+                "world/path", rr.LineStrips3D([self._path], radii=rr.Radius.ui_points(1.5))
+            )
+
+    def log_map(self, points: MapPoints) -> None:
+        """Logs the runner's map points as a point cloud at this frame."""
+        with self._lock:
+            self._set_time(points.index)
+            self._stream.log(
+                "world/map",
+                rr.Points3D(points.points, radii=rr.Radius.ui_points(POINT_RADIUS_UI)),
+            )
+
+    def close(self) -> None:
+        """Logs the final path and flushes everything to the sink."""
+        with self._lock:
+            self._set_time(self._last_index)
+            self._log_path()
+            self._stream.flush()
+            self._stream.disconnect()
