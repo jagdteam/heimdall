@@ -7,20 +7,31 @@ The checks are the server's own (checks.py and jws.py), never a copy, so a
 fixture and the server can only agree by both following the schema."""
 
 import json
+import re
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 
 from heimdall_server import jws
 from heimdall_server.acks import ack_body
-from heimdall_server.checks import Accepted, NodeKeys, ReadingChecker, Reason, Rejected
+from heimdall_server.checks import (
+    MOST_AHEAD_MS,
+    MOST_BEHIND_MS,
+    Accepted,
+    NodeKeys,
+    ReadingChecker,
+    Reason,
+    Rejected,
+)
 from heimdall_server.nodes import Nodes
 from heimdall_server.state import NodeState
+from heimdall_server.store import NodePosition
 from tests.contract_helpers import (
     BROKEN,
     CONTRACTS,
     VECTORS,
     broken_cases,
+    case_reason,
     join,
     validator,
     vector_message,
@@ -80,12 +91,44 @@ def test_the_server_builds_the_ack_vector_body_byte_for_byte():
     )
 
 
-# One broken case per reject reason
+@pytest.mark.parametrize(
+    "now_ms", [VECTOR_TS - MOST_AHEAD_MS, VECTOR_TS + MOST_BEHIND_MS], ids=["60s-ahead", "7d-old"]
+)
+def test_the_reading_vector_passes_at_the_edges_of_the_time_window(now_ms):
+    """A ts exactly 60 s ahead of the server clock, or exactly 7 days behind
+    it, is still on time; the bad_time cases are each 1 ms or more past those edges."""
+    keys = NodeKeys.from_file(VECTORS / "node-01.pub")
+    result = ReadingChecker(keys, Nodes()).check(
+        READING_TOPIC, vector_message("reading").encode(), now_ms
+    )
+    assert isinstance(result, Accepted), result
 
 
-def test_there_is_one_broken_case_for_each_reject_reason():
-    """Every reason the server drops a reading for has its own case, named after it."""
-    assert sorted(case.stem for case in broken_cases()) == sorted(reason for reason in Reason)
+# The broken cases: at least one per reject reason, named <reason>-<what>.json
+
+# A broken case's file name: its reason, then what is wrong, in lower case words joined by -.
+CASE_NAME = re.compile(r"[a-z_]+-[a-z0-9]+(-[a-z0-9]+)*\.json")
+
+
+def test_every_broken_case_is_named_after_its_reason_and_what_is_wrong():
+    """Each case file is named <reason>-<what>.json, such as bad_time-61s-ahead.json."""
+    for case_file in broken_cases():
+        assert CASE_NAME.fullmatch(case_file.name), case_file.name
+
+
+def test_there_is_at_least_one_broken_case_for_each_reject_reason():
+    """Every reason the server drops a reading for has a case, and every case
+    is for a reason the server has."""
+    assert {case_reason(case) for case in broken_cases()} == set(Reason)
+
+
+def server_with_case_state(case: dict) -> tuple[ReadingChecker, Nodes]:
+    """The server's checks, with the case's node key, and its memory of the
+    node: the node's latest reset from the case's reset_ms, if it gives one."""
+    nodes = Nodes()
+    if case.get("reset_ms") is not None:
+        nodes.start_from("node-01", NodePosition(last=None, reset_ms=case["reset_ms"]))
+    return ReadingChecker(NodeKeys.from_file(BROKEN / "node-01.pub"), nodes), nodes
 
 
 @pytest.mark.parametrize("case_file", broken_cases(), ids=lambda case: case.stem)
@@ -93,9 +136,8 @@ def test_each_broken_case_fails_for_its_stated_reason(case_file):
     """The server accepts every message the case sends first, then drops its
     last message with exactly the reason the case states, and no other."""
     case = json.loads(case_file.read_text())
-    assert case["reason"] == case_file.stem
-    nodes = Nodes()
-    checker = ReadingChecker(NodeKeys.from_file(BROKEN / "node-01.pub"), nodes)
+    assert case["reason"] == case_reason(case_file)
+    checker, nodes = server_with_case_state(case)
     for parts in case["before"]:
         earlier = checker.check(case["topic"], join(parts).encode(), case["now_ms"])
         assert isinstance(earlier, Accepted), earlier
@@ -105,14 +147,30 @@ def test_each_broken_case_fails_for_its_stated_reason(case_file):
     assert result.reason == case["reason"], result
 
 
-def test_the_bad_body_case_also_fails_the_reading_schema():
-    """The bad_body case's body, which verifies, is refused by the reading
-    schema too, so the schema and the server agree on what a reading is."""
-    case = json.loads((BROKEN / "bad_body.json").read_text())
+def verified_case_body(case_name: str) -> bytes:
+    """The body of a broken case's message, after checking that it verifies
+    against the case key, so only the body is wrong."""
+    case = json.loads((BROKEN / case_name).read_text())
     key = NodeKeys.from_file(BROKEN / "node-01.pub").get("node-01")
     parts = jws.split(join(case["message"]).encode())
     assert jws.verifies(key, parts)
-    assert not validator("reading").is_valid(json.loads(parts.body))
+    return parts.body
+
+
+def test_the_renamed_field_case_also_fails_the_reading_schema():
+    """A signed body missing temp_c is refused by the reading schema too, so
+    the schema and the server agree on what a reading is."""
+    body = verified_case_body("bad_body-renamed-field.json")
+    assert not validator("reading").is_valid(json.loads(body))
+
+
+def test_the_float_seq_case_passes_the_schema_but_not_the_server():
+    """A signed body with "seq":51204.0 passes the reading schema, since JSON
+    Schema counts 3.0 as an integer, and only the server's check drops it
+    (contracts/v1/README.md, What a schema cannot check)."""
+    body = verified_case_body("bad_body-float-seq.json")
+    assert b'"seq":51204.0,' in body
+    assert validator("reading").is_valid(json.loads(body))
 
 
 # The fake node

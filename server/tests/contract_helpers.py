@@ -14,8 +14,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = REPO_ROOT / "contracts" / "v1"
 DATA_SCHEMA_DOC = REPO_ROOT / "docs" / "data-schema.md"
 
-# The doc's test vectors with their throwaway public keys, and one broken
-# reading (or short sequence) per server reject reason with the key that signed it.
+# The doc's test vectors with their throwaway public keys, and at least one
+# broken reading (or short sequence) per server reject reason with the key that signed them.
 VECTORS = CONTRACTS / "vectors"
 BROKEN = CONTRACTS / "broken"
 
@@ -47,5 +47,11 @@ def vector_message(name: str) -> str:
 
 
 def broken_cases() -> list[Path]:
-    """Every broken case file, one per reject reason, sorted by name."""
+    """Every broken case file, at least one per reject reason, sorted by name."""
     return sorted(BROKEN.glob("*.json"))
+
+
+def case_reason(case_file: Path) -> str:
+    """The reject reason a broken case file is named after: the part of its
+    name before the first -, such as bad_time in bad_time-61s-ahead.json."""
+    return case_file.stem.split("-", 1)[0]
