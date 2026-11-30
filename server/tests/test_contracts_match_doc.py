@@ -1,25 +1,18 @@
 """Tests that contracts/v1 says what docs/data-schema.md says (decision 0005
-in the team brain): each schema has the doc's field names, types, and required
-fields, each example body in the doc matches its schema, and the test vector
-files are the doc's own, byte for byte.
+in the team brain): every message in the doc has a schema, each schema has the
+doc's field names, types, and required fields, each example body in the doc
+matches its schema, and the test vector files are the doc's own, byte for byte.
 
 The doc wins a disagreement, so when one of these fails after a doc change,
 the fix goes in contracts/v1. A pull request that changes a message in one
-and not the other fails here."""
+and not the other, or adds a message to the doc with no schema, fails here."""
 
 import json
 import re
 
 import pytest
 
-from tests.contract_helpers import DATA_SCHEMA_DOC, VECTORS, validator
-
-# Each message's section heading in the doc, by the name the tests use for it.
-SECTIONS = {
-    "reading": "Reading (node to server)",
-    "ack": "Ack (server to node)",
-    "drone_state": "Drone state (drone laptop to server)",
-}
+from tests.contract_helpers import CONTRACTS, DATA_SCHEMA_DOC, SCHEMA_FILES, VECTORS, validator
 
 # The doc's type words and the JSON Schema type each one means.
 DOC_TYPES = {
@@ -33,13 +26,41 @@ DOC_TYPES = {
 # A fenced code block's text.
 CODE_BLOCK = re.compile(r"^```\n(.*?)\n```$", re.MULTILINE | re.DOTALL)
 
+# A Markdown heading line: its level (its run of #) and its title.
+HEADING = re.compile(r"^(#+) (.+)$", re.MULTILINE)
+
 
 def section(title: str) -> str:
-    """The text of one ## section of the doc, up to the next ## heading."""
+    """The text of the doc's section with this heading title, at any heading
+    level, up to the next heading of the same or a higher level."""
     text = DATA_SCHEMA_DOC.read_text()
-    start = text.index(f"\n## {title}\n")
-    end = text.find("\n## ", start + 1)
-    return text[start : end if end != -1 else len(text)]
+    headings = list(HEADING.finditer(text))
+    matches = [each for each in headings if each.group(2) == title]
+    assert matches, f"docs/data-schema.md has no heading {title!r}"
+    start, level = matches[0].start(), len(matches[0].group(1))
+    later = [each for each in headings if each.start() > start]
+    ends = [each.start() for each in later if len(each.group(1)) <= level]
+    return text[start : ends[0] if ends else len(text)]
+
+
+def doc_messages() -> dict[str, str]:
+    """Every message in the doc's "Messages at a glance" table, by the name the
+    tests use for it (its name in lower case, spaces as _), with the heading of
+    its section: the name, then the table's sender and receiver, such as
+    "Reading (node to server)". A message added to the table shows up here."""
+    messages = {}
+    for line in section("Messages at a glance").splitlines():
+        cells = [cell.strip() for cell in line.split("|")[1:-1]]
+        if len(cells) < 3 or cells[0] in ("Message", "---"):
+            continue
+        name, sender_to_receiver = cells[0], cells[2].split(",")[0]
+        messages[name.lower().replace(" ", "_")] = f"{name} ({sender_to_receiver})"
+    return messages
+
+
+# Each message's section heading in the doc, by the name the tests use for it,
+# read from the doc's table when the tests are collected.
+SECTIONS = doc_messages()
 
 
 def table_fields(title: str) -> dict[str, str]:
@@ -67,6 +88,26 @@ def doc_schema_types(message: str) -> dict[str, object]:
 def example_body(message: str) -> dict:
     """The doc's example body for a message: the first code block in its section."""
     return json.loads(CODE_BLOCK.findall(section(SECTIONS[message]))[0])
+
+
+def test_the_table_lists_at_least_the_three_first_messages():
+    """The table still parses into the reading, ack, and drone state, so a
+    table the parser no longer reads cannot leave the tests below with nothing to check."""
+    assert {"reading", "ack", "drone_state"} <= set(SECTIONS)
+
+
+@pytest.mark.parametrize("message", SECTIONS)
+def test_each_message_in_the_doc_has_a_schema(message):
+    """Every message in the doc's table has a schema file in contracts/v1, so a
+    message added to the doc with no schema fails here."""
+    assert message in SCHEMA_FILES, f"contracts/v1 has no schema for {SECTIONS[message]}"
+    assert (CONTRACTS / "schemas" / SCHEMA_FILES[message]).is_file()
+
+
+def test_each_schema_is_for_a_message_in_the_doc():
+    """Every schema is for a message in the doc's table, so a message taken out
+    of the doc cannot leave its schema behind."""
+    assert set(SCHEMA_FILES) <= set(SECTIONS)
 
 
 @pytest.mark.parametrize("message", SECTIONS)
