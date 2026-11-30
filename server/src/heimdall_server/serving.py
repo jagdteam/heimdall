@@ -57,6 +57,9 @@ def serve(
         subscriber = ReadingSubscriber(settings, acked, stopping, live)
     except ssl.SSLError as error:
         log.error("MQTT_CA_FILE %s is not a CA certificate: %s", settings.ca_file, error)
+        if drone:
+            # Never started, but its store is open; closes it.
+            drone.finish()
         return 1
     states = NodeStates(nodes, keys.nodes, state_store)
     threading.Thread(target=states.run, args=(stopping,), name="states", daemon=True).start()
