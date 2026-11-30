@@ -4,6 +4,7 @@ restart does not show stale, and stores a state and an age from one moment."""
 
 from heimdall_server.handling import TICK_SECONDS, NodeStates
 from heimdall_server.nodes import Nodes
+from heimdall_server.state import NodeState
 from heimdall_server.store import NodePosition, Reading
 from heimdall_server.subscriber import NotStored
 from tests.influxdb_setup import reading
@@ -103,3 +104,41 @@ def test_a_tick_stores_a_state_and_age_from_the_same_moment():
     recorder = StateRecorder()
     NodeStates(nodes, ("node-01",), recorder).tick(20_000)
     assert recorder.states == [("node-01", "stale", 20.0)]
+
+
+class Announcements:
+    """Stands in for the server's publisher to the drone laptop: keeps every
+    node state handed to it as (node, at_ms, state, age_s)."""
+
+    def __init__(self) -> None:
+        """Starts with nothing announced."""
+        self.sent: list[tuple[str, int, str, float | None]] = []
+
+    def __call__(self, node: str, at_ms: int, state: NodeState, age_s: float | None) -> None:
+        """Keeps one announced node state."""
+        self.sent.append((node, at_ms, state, age_s))
+
+
+def test_each_tick_announces_every_nodes_state_with_the_time_it_was_worked_out():
+    """Each tick hands every node's state to the laptop's publisher, stamped
+    with the tick's time, with the same state and age it stores."""
+    nodes = Nodes()
+    nodes.accepted(reading("node-01", boot=1, seq=0, ts=10_000))
+    announced = Announcements()
+    recorder = StateRecorder()
+    NodeStates(nodes, ("node-01", "node-02"), recorder, announce=announced).tick(12_500)
+    assert announced.sent == [
+        ("node-01", 12_500, NodeState.OK, 2.5),
+        ("node-02", 12_500, NodeState.STALE, None),
+    ]
+    assert recorder.states == [("node-01", "ok", 2.5), ("node-02", "stale", None)]
+
+
+def test_a_state_influxdb_could_not_take_is_still_announced():
+    """With InfluxDB down, the laptop still hears the node's state: it is
+    what keeps a tamper from hiding behind an old ok."""
+    nodes = Nodes()
+    nodes.accepted(reading("node-01", boot=1, seq=0, ts=10_000, tamper=True))
+    announced = Announcements()
+    NodeStates(nodes, ("node-01",), StateRecorder(fail=True), announce=announced).tick(11_000)
+    assert announced.sent == [("node-01", 11_000, NodeState.TAMPER, 1.0)]

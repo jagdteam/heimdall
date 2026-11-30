@@ -22,6 +22,10 @@ from heimdall_server.subscriber import NotStored
 # How often each node's state is worked out, in seconds (docs/data-schema.md, Node state).
 TICK_SECONDS = 5.0
 
+# Where each tick hands every node's state for the drone laptop: the node, the
+# tick's time in UTC ms, the state, and the age of its newest reading in s.
+Announce = Callable[[str, int, NodeState, float | None], None]
+
 log = logging.getLogger(__name__)
 
 
@@ -83,8 +87,9 @@ class TamperClears(Protocol):
 
 
 class NodeStates:
-    """Works out every node's state every 5 s and stores it as node_state, and
-    logs each node's first state and every change, not the same state every 5 s."""
+    """Works out every node's state every 5 s, stores it as node_state, and
+    announces it for the drone laptop; logs each node's first state and every
+    change, not the same state every 5 s."""
 
     def __init__(
         self,
@@ -93,13 +98,17 @@ class NodeStates:
         writer: StateWriter,
         start: Callable[[str], None] = lambda node: None,
         clears: TamperClears | None = None,
+        announce: Announce = lambda node, at_ms, state, age_s: None,
     ) -> None:
         """Covers the given nodes, every node with a key, as nodes remembers
         them, and stores their states with writer. start reads one node back
         from InfluxDB (ReadingPipeline.start) before the first tick. Each tick
         reads each node's newest tamper clear from clears, so a clear works on
-        the running server (ADR 0006); without clears, only start reads them."""
+        the running server (ADR 0006); without clears, only start reads them.
+        announce takes each state for the drone laptop (docs/data-schema.md,
+        Server to drone laptop)."""
         self._clears = clears
+        self._announce = announce
         self._nodes = nodes
         self._node_ids = tuple(node_ids)
         self._writer = writer
@@ -117,6 +126,9 @@ class NodeStates:
                 log.info("%s state: %s", node, state)
                 self._shown[node] = state
             self._store(node, state, age_s)
+            # After the store, which never raises, so a down InfluxDB never
+            # keeps a tamper from the laptop.
+            self._announce(node, at_ms, state, age_s)
             states[node] = state
         return states
 
