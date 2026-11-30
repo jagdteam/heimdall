@@ -30,7 +30,6 @@ import signal
 import ssl
 import sys
 import threading
-from datetime import UTC, datetime
 from pathlib import Path
 
 from heimdall_server.acks import (
@@ -46,6 +45,7 @@ from heimdall_server.gap_output import format_report, write_csv
 from heimdall_server.gap_reader import read_report, to_ms
 from heimdall_server.handling import AckedReadings, NodeStates
 from heimdall_server.nodes import Nodes
+from heimdall_server.operator_records import clear_tamper, reset_node
 from heimdall_server.pipeline import ReadingPipeline
 from heimdall_server.replay import ReplayPlan
 from heimdall_server.settings import (
@@ -108,34 +108,9 @@ def load_signer(settings: Settings) -> AckSigner:
         raise SettingsError(f"SERVER_PRIVATE_KEY_PATH: {error}") from error
 
 
-# What each operator record command writes, and what its line once InfluxDB
-# has it starts with: reset-node after a flash erase, clear-tamper to end a
-# held tamper (ADR 0006).
-OPERATOR_RECORDS = {
-    "reset-node": (Store.write_reset, "reset"),
-    "clear-tamper": (Store.write_tamper_clear, "cleared tamper on"),
-}
-
-
-def record_for_node(env_file: Path, command: str, node: str, why: str) -> int:
-    """Writes the command's operator record for the node now, with the reason,
-    and returns the exit code: 0 once InfluxDB has it, 1 when the settings are
-    refused or InfluxDB cannot take it. Needs only the InfluxDB settings."""
-    write, done = OPERATOR_RECORDS[command]
-    try:
-        settings = InfluxSettings.from_env(read_env(env_file))
-    except SettingsError as error:
-        log.error("%s", error)
-        return 1
-    with Store(settings) as store:
-        try:
-            at = write(store, node, why)
-        except StoreError as error:
-            log.error("%s", error)
-            return 1
-    when = datetime.fromtimestamp(at / 1000, UTC).isoformat(timespec="milliseconds")
-    print(f"{done} {node} at {when} ({why})", flush=True)
-    return 0
+# The operator's record commands: reset-node after a flash erase, clear-tamper
+# to end a held tamper (ADR 0006).
+OPERATOR_RECORDS = {"reset-node": reset_node, "clear-tamper": clear_tamper}
 
 
 def gap_report(env_file: Path, args: argparse.Namespace) -> int:
@@ -187,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO, format="server: %(levelname)s %(message)s", stream=sys.stderr
     )
     if args.command in OPERATOR_RECORDS:
-        return record_for_node(args.env_file, args.command, args.node, args.reason)
+        return OPERATOR_RECORDS[args.command](args.env_file, args.node, args.reason)
     if args.command == "gap-report":
         return gap_report(args.env_file, args)
     if args.command == "make-server-key":
