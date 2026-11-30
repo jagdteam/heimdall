@@ -8,6 +8,8 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from influxdb_client import InfluxDBClient, Point, WritePrecision
+from influxdb_client.client.write_api import SYNCHRONOUS
 
 from heimdall_server.settings import InfluxSettings
 from heimdall_server.store import NodePosition, Store, StoreError
@@ -193,6 +195,33 @@ def test_position_brings_back_the_newest_reading_whole(store, node_id):
     position = store.position(node_id)
     assert position.newest == newest
     assert position.last == (2, 3)
+
+
+def test_position_tells_two_readings_in_one_millisecond_apart(store, node_id):
+    """The newest reading is fetched by its millisecond and its (boot, seq),
+    so a reading stored in the same millisecond, as after the node's clock
+    steps back, never comes back in its place."""
+    at = now_ms() - 30_000
+    store.write_reading(reading(node_id, boot=2, seq=6, ts=at, tamper=True))
+    newest = reading(node_id, boot=2, seq=7, ts=at, tamper=False)
+    store.write_reading(newest)
+    assert store.position(node_id).newest == newest
+
+
+def test_a_stored_reading_missing_a_field_raises_store_error_naming_the_node(
+    store, influxdb, node_id
+):
+    """A newest reading that lacks fields (here all but boot and seq) raises
+    StoreError naming the node, which the server's retries catch, never a bare
+    ValueError that would stop the server at every start."""
+    point = Point("node_reading").tag("node", node_id).field("boot", 1).field("seq", 1)
+    with InfluxDBClient(url=influxdb.url, token=influxdb.token, org=influxdb.org) as client:
+        client.write_api(write_options=SYNCHRONOUS).write(
+            bucket=influxdb.bucket, record=point.time(now_ms() - 10_000, WritePrecision.MS)
+        )
+    with pytest.raises(StoreError) as raised:
+        store.position(node_id)
+    assert node_id in str(raised.value)
 
 
 def test_position_has_no_newest_reading_from_before_the_latest_reset(store, node_id):

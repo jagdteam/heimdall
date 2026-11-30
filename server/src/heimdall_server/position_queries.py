@@ -21,18 +21,33 @@ from(bucket: {bucket})
   |> last()
 """
 
-# The node's reading with the highest (boot, seq) from start on, with every
-# field: boot first, then seq, the order the server accepts them in, so it is
-# both the last accepted and the newest. Not the newest by time, since a
-# node's clock can jump back while its counters only go up.
-NEWEST_READING_FLUX = """
+# The time, boot, and seq of the node's reading with the highest (boot, seq)
+# from start on: boot first, then seq, the order the server accepts them in,
+# so it is both the last accepted and the newest. Not the newest by time,
+# since a node's clock can jump back while its counters only go up. Only boot
+# and seq are pivoted, as every reading since the latest reset (about 500k
+# over 30 days) is sorted; READING_AT_FLUX then fetches that one reading whole.
+LATEST_POSITION_FLUX = """
 from(bucket: {bucket})
   |> range(start: time(v: {start}), stop: {far_future})
   |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
+  |> filter(fn: (r) => r._field == "boot" or r._field == "seq")
   |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
   |> group()
   |> sort(columns: ["boot", "seq"], desc: true)
   |> limit(n: 1)
+"""
+
+# The node's reading with the given boot and seq, with every field, from its
+# millisecond: start to stop is that one millisecond, as a datetime holds no
+# nanoseconds, and boot and seq pick it from any other reading stored in it.
+# They go in as the integers LATEST_POSITION_FLUX gave back, checked as such.
+READING_AT_FLUX = """
+from(bucket: {bucket})
+  |> range(start: time(v: {start}), stop: time(v: {stop}))
+  |> filter(fn: (r) => r._measurement == "node_reading" and r.node == {node})
+  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> filter(fn: (r) => r.boot == {boot} and r.seq == {seq})
 """
 
 # The node's newest node_reject point that counts toward rejecting, from
