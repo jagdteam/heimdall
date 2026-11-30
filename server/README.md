@@ -33,7 +33,7 @@ The server reads `.env` at the repo root. It needs these keys, and refuses to st
 | `NODE_PUBLIC_KEY_PATH` | `keys/node-01.pub`, the node's public key, exported from its chip in step 4 and named after the node; until then, see Try it without the node |
 | `SERVER_PRIVATE_KEY_PATH` | `keys/server.pem`, the server's own private key, which signs every ack (see Make the server's key) |
 
-The server also needs the InfluxDB keys, refused the same way. The `reset-node`, `clear-tamper`, and `gap-report` commands below need only these:
+The server also needs the InfluxDB keys, refused the same way. The `reset-node` and `gap-report` commands below need only these, and `clear-tamper` these and `NODE_PUBLIC_KEY_PATH`:
 
 | Key | Value |
 |---|---|
@@ -190,8 +190,8 @@ Once a node's reading says `tamper: true`, the server keeps the node `tamper` un
    .venv/bin/python -m heimdall_server clear-tamper node-01 --reason "mount checked, re-armed"
    ```
 
-   It prints `cleared tamper on node-01 at 2026-11-23T18:00:00.000+00:00 (mount checked, re-armed)` once InfluxDB has it. It fails as `reset-node` does: exit 1 with an error when InfluxDB cannot take it, exit 2 for a bad node id or reason, and nothing is recorded either way. It does not reset the node's replay checks; that is `reset-node`, for a flash erase, which in turn does not clear a hold.
-3. Restart the server (Ctrl-C, then start it again). It reads the clear back only at start, so a running server keeps the node `tamper`. The broker holds the node's readings meanwhile.
+   It prints `cleared tamper on node-01 at 2026-11-23T18:00:00.000+00:00 by andrew (mount checked, re-armed); a running server takes it up within 5 s, and a stopped one when it starts` once InfluxDB has it, and stores your login on this machine with the reason, so the record says who cleared it. It needs `NODE_PUBLIC_KEY_PATH` as well as the InfluxDB keys, and refuses a node the server has no key for, such as the typo `node-1`, with exit 1. It fails as `reset-node` does otherwise: exit 1 with an error when InfluxDB cannot take it, exit 2 for a bad node id or reason, and nothing is recorded either way. It does not reset the node's replay checks; that is `reset-node`, for a flash erase, which in turn does not clear a hold.
+3. No restart is needed: a running server reads the newest clear at every 5 s state tick and logs `server: INFO node-01 tamper cleared at ...`, then the node's new state. A reading that says `tamper: true` taken at or after the clear holds the node again (`docs/adr/0006-server-holds-tamper-until-cleared.md` has the clock limit).
 
 ## Gap report after the reliability run
 

@@ -136,7 +136,7 @@ Every 5 s the server sets each node's state. The first match wins:
 4. `unarmed`: the newest accepted reading has `armed: false`.
 5. `ok`: none of the above. This is REF OK.
 
-A re-arm or a disarm sets the node's `tamper` back to `false`, so the server holds a tamper itself (ADR 0006). From the first accepted reading with `tamper: true`, the node stays `tamper` until an operator clears it with a server command (runbook), which writes a `node_tamper_clear` point. A re-arm, a disarm, a server restart, or a `node_reset` does not end the hold. At start the server reads back the node's newest `node_tamper_clear`; any `node_reading` with `tamper: true` stamped at or after it (all of them when there is none) means the node is held, from that reading's `ts`. A reading taken before the clear, such as one the node buffered while offline and sends later, does not start a new hold. While held, the ack and `node_state` say `tamper`, `age_s` is still the age of the newest accepted reading, and `rejecting` still comes first.
+A re-arm or a disarm sets the node's `tamper` back to `false`, so the server holds a tamper itself (ADR 0006). From the first accepted reading with `tamper: true`, the node stays `tamper` until an operator clears it with a server command (runbook), which writes a `node_tamper_clear` point. A re-arm, a disarm, a server restart, or a `node_reset` does not end the hold. At start and at every 5 s state tick the server reads back the node's newest `node_tamper_clear`, so a clear takes effect within 5 s without a restart; any `node_reading` with `tamper: true` stamped at or after it (all of them when there is none) means the node is held, from that reading's `ts`. A reading taken before the clear, such as one the node buffered while offline and sends later, does not start a new hold. While held, the ack and `node_state` say `tamper`, `age_s` is still the age of the newest accepted reading, and `rejecting` still comes first.
 
 ## Drone altitude (server)
 
@@ -159,7 +159,7 @@ The bucket keeps at least 30 days. Tags hold only ids and reasons, so the number
 | `node_reject` | `node` (`unknown` when the id has no key), `reason` | `count` = 1 | when received |
 | `node_state` | `node` | `state`, `age_s` (age of the newest accepted reading) | every 5 s |
 | `node_reset` | `node` | `reason` | when the operator reset it |
-| `node_tamper_clear` | `node` | `reason` | when the operator cleared its held tamper |
+| `node_tamper_clear` | `node` | `reason`, `by` (the operator's login on the machine that ran the command) | when the operator cleared its held tamper |
 | `drone_state` | `drone` | `baro_m`, `h_cm`, `tof_cm`, `bat_pct`, `motor_s` | `ts` |
 | `drone_altitude` | `drone` | `alt_m`, `corrected`, `ceiling_margin_m`, `ceiling_alert` | `ts` |
 
