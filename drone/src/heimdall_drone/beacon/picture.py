@@ -10,8 +10,8 @@ from heimdall_drone.beacon.finder import Beacon, BeaconFinder
 from heimdall_drone.frames import Frame
 
 # Frames are searched at this longer side: half the Tello's 960 x 720, which
-# keeps a blink fit well inside a frame's 33 ms. Raise it to 960 if the two LEDs
-# merge into one blob at 3 m.
+# keeps a blink fit well inside a frame's 33 ms. From about 2 m the two LEDs
+# merge into one blob here, which is fine: the finder uses the board's size.
 WORK_SIDE = 480
 
 

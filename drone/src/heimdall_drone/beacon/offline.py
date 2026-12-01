@@ -46,7 +46,7 @@ class Row:
 
 class DebugVideo:
     """An MP4 of the searched (shrunk) frames with every blinking blob ringed,
-    the beacon's blobs ringed thicker and joined, and its numbers written on."""
+    the beacon's blobs ringed thicker, and its numbers written on."""
 
     def __init__(self, path: str) -> None:
         """Opens the file; the size is set by the first frame. Raises OSError
@@ -69,8 +69,6 @@ class DebugVideo:
         points = [(round(blob.x), round(blob.y)) for blob in seen.small.blobs]
         for point in points:
             cv2.circle(image, point, 10, CHOSEN, 2)
-        if len(points) == 2:
-            cv2.line(image, points[0], points[1], CHOSEN, 1)
         b = row.beacon
         text = f"{row.time_s:6.2f}s {'FOUND' if b.ok else '-'} dx {b.dx:.0f} dy {b.dy:.0f} "
         cv2.putText(image, text + f"ds {b.ds:.0f}", (6, 18), 0, 0.5, CHOSEN, 1, cv2.LINE_AA)

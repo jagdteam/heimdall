@@ -7,14 +7,16 @@ colour and shape. The finder keeps the last WINDOW_MS of frames and fits, at
 every pixel, a 2 Hz wave (plus a constant) to that pixel's brightness over
 time by least squares. A blinking LED fits well and with a big swing. A steady
 lamp or window has no swing; a light blinking at another rate, or a single
-flicker, fits badly. The pixels that pass are grouped into blobs, and the
-beacon is the strongest pair of blobs that sit side by side and blink in phase,
-or else the strongest single blob."""
+flicker, fits badly. The pixels that pass are grouped into blobs. The beacon
+is the strongest blob together with every blob close to it that blinks in
+phase with it: the board's LEDs, merged into one blob from about 2 m, and the
+glow and reflections their blink throws on what is around them. Far blobs are
+left out, since the video's 1 s keyframes and sway make textured edges far
+away pass the blink test too."""
 
 import math
 from collections import deque
 from dataclasses import dataclass, replace
-from itertools import combinations
 
 import cv2
 import numpy as np
@@ -37,14 +39,13 @@ MIN_FIT = 0.5
 PEAK_SHARE = 0.25
 # A blob bigger than this share of the picture is not an LED (a whole wall changing).
 MAX_BLOB_SHARE = 0.01
-# Only the strongest few blobs are paired up.
+# Only the strongest few blobs are looked at.
 MAX_BLOBS = 8
-# A pair is side by side when the line between them tilts at most this much ...
-MAX_TILT_DEG = 35.0
-# ... they blink at most this far apart in their cycle (360 is a whole blink) ...
+# A blob joins the strongest one when it blinks at most this far apart from it
+# in the cycle (360 is a whole blink) ...
 MAX_PHASE_GAP_DEG = 60.0
-# ... and they are at most this share of the picture's width apart.
-MAX_PAIR_SHARE = 0.3
+# ... and its centre is at most this share of the picture's width away.
+GROUP_SHARE = 0.08
 
 
 @dataclass(frozen=True)
@@ -64,8 +65,10 @@ class Blob:
 class Beacon:
     """The finder's answer for one frame. ok says the beacon was found. dx, dy
     are its centre's offset in pixels from the picture's centre (+ right,
-    + down), 0 when not found. ds is the pixel distance between its two LEDs,
-    1.0 when only one or none was found. blobs holds the one or two blobs used."""
+    + down), 0 when not found. ds is how big the board looks: the diameter in
+    pixels of a disc as big as all its blobs together, so it grows as the drone
+    comes closer; always over 1 when found, 1.0 when not. blobs holds the blobs
+    used, strongest first."""
 
     ok: bool
     dx: float
@@ -75,12 +78,12 @@ class Beacon:
 
     def scaled(self, factor: float) -> "Beacon":
         """The same answer in a picture factor times bigger, such as the full
-        frame when a shrunk one was searched. A lone-LED ds stays 1.0."""
+        frame when a shrunk one was searched. Not found stays NOT_FOUND's 1.0."""
         blobs = tuple(
             replace(b, x=(b.x + 0.5) * factor - 0.5, y=(b.y + 0.5) * factor - 0.5)
             for b in self.blobs
         )
-        ds = self.ds * factor if len(self.blobs) == 2 else 1.0
+        ds = self.ds * factor if self.ok else 1.0
         return Beacon(self.ok, self.dx * factor, self.dy * factor, ds, blobs)
 
 
@@ -236,34 +239,26 @@ def find_blobs(
     return tuple(blobs[:MAX_BLOBS])
 
 
-def pairs_up(a: Blob, b: Blob, width: int) -> bool:
-    """Whether two blobs could be the node's two LEDs: side by side, not too
-    far apart, and blinking in phase. A reflection sits below, so it fails the
-    side-by-side test with the LED it copies."""
-    across, down = abs(a.x - b.x), abs(a.y - b.y)
-    if math.hypot(across, down) > MAX_PAIR_SHARE * width:
-        return False
-    if down > math.tan(math.radians(MAX_TILT_DEG)) * across:
-        return False
+def in_phase(a: Blob, b: Blob) -> bool:
+    """Whether two blobs blink at most MAX_PHASE_GAP_DEG apart in their cycle."""
     gap = abs((a.phase - b.phase + math.pi) % (2 * math.pi) - math.pi)
     return gap <= math.radians(MAX_PHASE_GAP_DEG)
 
 
 def choose_beacon(blobs: tuple[Blob, ...], width: int, height: int) -> Beacon:
-    """The beacon among the blobs: the pair that pairs up with the most
-    strength between them (a dimmer reflection loses), its centre halfway
-    between them; else the strongest blob alone; else not found."""
-    pairs = [(a, b) for a, b in combinations(blobs, 2) if pairs_up(a, b, width)]
-    if pairs:
-        a, b = max(pairs, key=lambda pair: pair[0].strength + pair[1].strength)
-        x, y, ds, chosen = (
-            (a.x + b.x) / 2,
-            (a.y + b.y) / 2,
-            math.hypot(a.x - b.x, a.y - b.y),
-            (a, b),
-        )
-    elif blobs:
-        x, y, ds, chosen = blobs[0].x, blobs[0].y, 1.0, (blobs[0],)
-    else:
+    """The beacon among the blobs (strongest first): the strongest blob and
+    every other one within GROUP_SHARE of the picture's width of it that blinks
+    in phase with it. Its centre is their strength-weighted centre and ds the
+    diameter of a disc of their total area; not found when there are no blobs."""
+    if not blobs:
         return NOT_FOUND
-    return Beacon(True, x - (width - 1) / 2, y - (height - 1) / 2, float(ds), chosen)
+    top = blobs[0]
+    reach = GROUP_SHARE * width
+    group = (top,) + tuple(
+        b for b in blobs[1:] if math.hypot(b.x - top.x, b.y - top.y) <= reach and in_phase(top, b)
+    )
+    strength = sum(b.strength for b in group)
+    x = sum(b.x * b.strength for b in group) / strength
+    y = sum(b.y * b.strength for b in group) / strength
+    ds = 2.0 * math.sqrt(sum(b.area for b in group) / math.pi)
+    return Beacon(True, x - (width - 1) / 2, y - (height - 1) / 2, float(ds), group)

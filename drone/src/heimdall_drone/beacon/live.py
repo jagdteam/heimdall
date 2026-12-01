@@ -2,7 +2,7 @@
 the Tello's video from the tee's copy of Gjallarhorn's relay, finds the node's
 blinking LEDs, and sends where they are in each measured frame to Gjallarhorn
 as one signed UDP datagram on this machine, in the drift tracker's envelope
-plus ds (the two LEDs' spacing in pixels). It sends the drone nothing."""
+plus ds (how big the board looks, in pixels). It sends the drone nothing."""
 
 import argparse
 import logging
@@ -38,8 +38,8 @@ IDLE_S = 5.0
 
 class BeaconTracker:
     """Turns frames into signed datagrams, numbered from 0: each frame's
-    beacon offset from the picture centre (dx, dy, + right, + down) and LED
-    spacing (ds), all in full-frame pixels, with ok false (dx, dy 0, ds 1.0)
+    beacon offset from the picture centre (dx, dy, + right, + down) and the
+    board's size (ds), all in full-frame pixels, with ok false (dx, dy 0, ds 1.0)
     when no beacon is seen."""
 
     def __init__(self, key: bytes, clock: Callable[[], float] = time.time) -> None:
