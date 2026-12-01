@@ -74,7 +74,7 @@ export interface Snapshot {
 }
 
 /** Home mode as the button shows it: unavailable (see reason), off, or the step it is on. */
-export type HomeState = "unavailable" | "off" | "face" | "search-turn" | "search-look" | "centre" | "check" | "approach" | "lost" | "landing";
+export type HomeState = "unavailable" | "off" | "face" | "search-turn" | "search-look" | "centre" | "approach" | "lost" | "landing";
 
 export interface HomeInfo {
   state: HomeState;

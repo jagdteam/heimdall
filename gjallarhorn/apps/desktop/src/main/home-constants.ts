@@ -18,20 +18,16 @@ export const STALE_MS = 1000;
 export const SMOOTH_N = 7;
 /** Yaw rc per pixel the beacon sits off the picture centre. */
 export const K_YAW = 0.1;
-/** The beacon counts as centred inside this many pixels of the picture centre (at 30 Home sat turning at yaw 4, which the Tello ignores; flight 2026-12-01 13:12). */
+/** The beacon counts as centred inside this many pixels of the picture centre. */
 export const CENTRE_PX = 60;
-/** The smallest yaw rc while centring: the Tello did not turn at 4 to 8 and turned slowly at 10 to 15 (flight 2026-12-01 13:12). */
-export const CENTRE_MIN_YAW = 12;
 /** How long the beacon must stay centred before the approach starts. */
 export const CENTRED_MS = 300;
 /** Forward rc during the approach. Not held to MAX_NUDGE: at 15 the Tello did not tilt and drifted backward while Home centred well (flight 2026-12-01 12:49); 50 is Johnny's call. */
 export const APPROACH_FB = 50;
 /** The board's size in px (the finder's ds) that means "home" when no Set home target was taken. Table check 2026-12-01: about 67 at 1 m, 28 to 31 at 2 m, so 60 lands a little over 1 m out. */
 export const DEFAULT_LAND_DS = 60;
-/** How long the moving board size must stay at or over the target before landing during the approach. */
+/** How long the board size must stay at or over the target before landing. */
 export const CLOSE_MS = 500;
-/** A check needs at least this many settled readings before it decides. */
-export const MIN_CHECK_READINGS = 3;
 /** How long to hover after losing the beacon before looking again. */
 export const LOST_HOVER_MS = 1000;
 /** An approach longer than this gives up and hands back (so one LED alone cannot drive it into the board). */
