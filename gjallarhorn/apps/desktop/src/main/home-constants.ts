@@ -18,8 +18,10 @@ export const STALE_MS = 1000;
 export const SMOOTH_N = 7;
 /** Yaw rc per pixel the beacon sits off the picture centre. */
 export const K_YAW = 0.1;
-/** The beacon counts as centred inside this many pixels of the picture centre (still readings are steady to a pixel or two). */
-export const CENTRE_PX = 30;
+/** The beacon counts as centred inside this many pixels of the picture centre (at 30 Home sat turning at yaw 4, which the Tello ignores; flight 2026-12-01 13:12). */
+export const CENTRE_PX = 60;
+/** The smallest yaw rc while centring: the Tello did not turn at 4 to 8 and turned slowly at 10 to 15 (flight 2026-12-01 13:12). */
+export const CENTRE_MIN_YAW = 12;
 /** How long the beacon must stay centred before the approach starts. */
 export const CENTRED_MS = 300;
 /** Forward rc during the approach. Not held to MAX_NUDGE: at 15 the Tello did not tilt and drifted backward while Home centred well (flight 2026-12-01 12:49); 50 is Johnny's call. */

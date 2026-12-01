@@ -1,6 +1,7 @@
 import {
   APPROACH_FB,
   APPROACH_MAX_MS,
+  CENTRE_MIN_YAW,
   CENTRE_PX,
   CENTRED_MS,
   DEFAULT_LAND_DS,
@@ -214,7 +215,7 @@ export class HomeController {
       return this.out(ZERO);
     }
     this.centredSince = null;
-    return this.out({ ...ZERO, yaw: limit(K_YAW * m.dx) });
+    return this.out({ ...ZERO, yaw: limit(Math.sign(m.dx) * Math.max(CENTRE_MIN_YAW, Math.abs(K_YAW * m.dx))) });
   }
 
   /**
