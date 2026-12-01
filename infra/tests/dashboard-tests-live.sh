@@ -119,6 +119,38 @@ EOF
   assert_output "boxes: Node Broker Server InfluxDB Grafana Drone" "values not queried: " "says evidence: True"
 }
 
+# No label on the system diagram touches another or leaves its box: every
+# title, subtitle, and value has a band of its own, inside its box, so a
+# narrow window that wraps a label cannot run it into the next.
+test_system_canvas_labels_never_overlap() {
+  ran="the \"System\" canvas's label bands"
+  python3 - "$DASHBOARD_FILE" > "$OUT" 2>&1 <<'EOF'
+import json, sys
+panel = next(p for p in json.load(open(sys.argv[1]))["panels"] if p["title"] == "System")
+elements = panel["options"]["root"]["elements"]
+def area(e):
+    p = e["placement"]
+    return p["left"], 100 - p["right"], p["top"], 100 - p["bottom"]
+boxes = {e["name"]: area(e) for e in elements if e["type"] == "rectangle"}
+labels = [e for e in elements if e["type"] != "rectangle"]
+outside, touching = [], []
+for e in labels:
+    l, r, t, b = area(e)
+    bl, br, bt, bb = next(a for n, a in boxes.items() if n.startswith(e["name"].split()[0]))
+    if not (bl <= l and r <= br and bt <= t and b <= bb):
+        outside.append(e["name"])
+for i, a in enumerate(labels):
+    for c in labels[i + 1:]:
+        (l1, r1, t1, b1), (l2, r2, t2, b2) = area(a), area(c)
+        if max(l1, l2) < min(r1, r2) and max(t1, t2) < min(b1, b2):
+            touching.append(f"{a['name']} on {c['name']}")
+print("labels: " + str(len(labels)))
+print("outside their box: " + ", ".join(outside))
+print("overlapping: " + ", ".join(touching))
+EOF
+  assert_output "labels: 17" "outside their box: " "overlapping: "
+}
+
 # Last reading age shows how old the newest reading was at the server's last
 # state write, and goes from green to orange at 15 s and red at 60 s. Its first
 # step is a neutral color, so the "No state" shown with no age is not green.

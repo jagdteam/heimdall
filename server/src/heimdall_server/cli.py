@@ -41,6 +41,48 @@ def utc_time(text: str) -> datetime:
     return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
 
 
+def add_record_command(commands, name: str, summary: str, example: str) -> None:
+    """Adds an operator record command, NAME NODE --reason TEXT, with summary
+    as its help and example as the reason its help shows."""
+    command = commands.add_parser(name, help=f"{summary} (server/README.md)")
+    command.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
+    command.add_argument("--reason", type=reason, required=True, help=f"why, such as '{example}'")
+
+
+def add_gap_report(commands) -> None:
+    """Adds the gap-report command and its options."""
+    gap_report = commands.add_parser(
+        "gap-report",
+        help="report a node's readings, uptime, and gaps in a time range (server/README.md)",
+    )
+    gap_report.add_argument(
+        "--node", type=node_id, default="node-01", help="the node (default: node-01)"
+    )
+    gap_report.add_argument(
+        "--start", type=utc_time, required=True, help="the range's start, ISO 8601 UTC"
+    )
+    gap_report.add_argument(
+        "--end", type=utc_time, required=True, help="the range's end, ISO 8601 UTC"
+    )
+    gap_report.add_argument(
+        "--csv", type=Path, metavar="PATH", help="also write one row per gap here"
+    )
+
+
+def add_replay_options(parser: argparse.ArgumentParser) -> None:
+    """Adds the options that replay a flight log alongside the server."""
+    parser.add_argument(
+        "--replay-flight",
+        type=Path,
+        metavar="LOG",
+        help="also replay this Gjallarhorn flight log as the drone, at real speed",
+    )
+    parser.add_argument(
+        "--replay-from", type=float, metavar="S", help="replay from S seconds into the log"
+    )
+    parser.add_argument("--replay-to", type=float, metavar="S", help="replay up to S seconds in")
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     """Reads the command line. With no command, the server runs; argparse
     exits 2 with a message on anything it refuses."""
@@ -58,48 +100,30 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=REPO_ROOT / ".env",
         help="the .env file to read settings from (default: .env at the repo root)",
     )
-    parser.add_argument(
-        "--replay-flight",
-        type=Path,
-        metavar="LOG",
-        help="also replay this Gjallarhorn flight log as the drone, at real speed",
-    )
-    parser.add_argument(
-        "--replay-from", type=float, metavar="S", help="replay from S seconds into the log"
-    )
-    parser.add_argument("--replay-to", type=float, metavar="S", help="replay up to S seconds in")
+    add_replay_options(parser)
     commands = parser.add_subparsers(
         dest="command",
         title="commands",
         description="With no command, the server runs.",
         metavar="COMMAND",
     )
-    reset = commands.add_parser(
+    add_record_command(
+        commands,
         "reset-node",
-        help="record that a node's flash was erased, before it comes back (server/README.md)",
+        "record that a node's flash was erased, before it comes back",
+        "flash erased",
     )
-    reset.add_argument("node", type=node_id, metavar="NODE", help="the node id, such as node-01")
-    reset.add_argument("--reason", type=reason, required=True, help="why, such as 'flash erased'")
+    add_record_command(
+        commands,
+        "clear-tamper",
+        "end a node's held tamper once it has been checked",
+        "mount checked",
+    )
     commands.add_parser(
         "make-server-key",
         help="make the server's signing key, once, on the machine it runs on (server/README.md)",
     )
-    gap_report = commands.add_parser(
-        "gap-report",
-        help="report a node's readings, uptime, and gaps in a time range (server/README.md)",
-    )
-    gap_report.add_argument(
-        "--node", type=node_id, default="node-01", help="the node (default: node-01)"
-    )
-    gap_report.add_argument(
-        "--start", type=utc_time, required=True, help="the range's start, ISO 8601 UTC"
-    )
-    gap_report.add_argument(
-        "--end", type=utc_time, required=True, help="the range's end, ISO 8601 UTC"
-    )
-    gap_report.add_argument(
-        "--csv", type=Path, metavar="PATH", help="also write one row per gap here"
-    )
+    add_gap_report(commands)
     args = parser.parse_args(argv)
     if args.command == "gap-report" and args.end <= args.start:
         parser.error("gap-report: --end must be after --start")

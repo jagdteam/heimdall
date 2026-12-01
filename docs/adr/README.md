@@ -16,3 +16,4 @@ An architecture decision record (ADR) is a half-page note about one decision: th
 - 0003 [TAK instead of Lattice](0003-tak-instead-of-lattice.md): the drone demo's map is a self-hosted FreeTAKServer, because the Lattice SDK application had no reply; decided by giuseppi.
 - 0004 [Sign payloads with the ATECC608A](0004-sign-payloads-with-atecc608a.md): the chip signs every reading with ECDSA P-256 using a key that never leaves it; the server drops and counts unsigned or invalid messages.
 - 0005 [Run the broker, InfluxDB, and Grafana in Docker](0005-broker-influxdb-grafana-in-docker.md): Mosquitto with per-login topic rules, InfluxDB, and Grafana run together on a team machine, not on hosted free tiers.
+- 0006 [The server holds a tamper until an operator clears it](0006-server-holds-tamper-until-cleared.md): a node that said `tamper` stays `tamper` through a re-arm or a restart until `clear-tamper`; an arm counter in flash was not chosen now; decided by Andrew.
