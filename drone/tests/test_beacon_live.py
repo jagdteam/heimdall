@@ -148,11 +148,16 @@ def test_the_running_command_sends_signed_beacon_messages_from_relayed_video():
         # It logs this line once its port is open, so no video is sent too early.
         while "waiting for video" not in process.stderr.readline():
             assert process.poll() is None, "the command stopped before listening"
+        pieces = h264_of(tello_frames(2.0, [Dot(100, 110), Dot(130, 110)]))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
-            for piece in h264_of(tello_frames(2.0, [Dot(100, 110), Dot(130, 110)])):
+            # Frame i goes out at begin + i/30 by the clock. A fixed sleep after
+            # each frame let every late wake-up add up (a busy Mac sent about
+            # 23 fps), which slows the 2 Hz blink until the finder rejects it.
+            begin = time.perf_counter()
+            for index, piece in enumerate(pieces):
+                time.sleep(max(0.0, begin + index / 30 - time.perf_counter()))
                 for start in range(0, len(piece), 1460):
                     sender.sendto(piece[start : start + 1460], ("127.0.0.1", relay_port))
-                time.sleep(1 / 30)
         bodies = []
         while len(bodies) < 40:
             data = gj.recv(65535)
