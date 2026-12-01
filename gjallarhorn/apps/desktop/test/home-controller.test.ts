@@ -3,16 +3,17 @@ import { HomeController } from "../src/main/home-controller";
 import {
   APPROACH_FB,
   APPROACH_MAX_MS,
-  CLOSE_MS,
   CENTRED_MS,
   DEFAULT_LAND_DS,
   FACE_MAX_MS,
   FACE_MIN_YAW,
   FACE_TOL_DEG,
+  HOP_MS,
   LOOK_MS,
   LOST_HOVER_MS,
   MAX_NUDGE,
   MAX_STEPS,
+  MIN_CHECK_READINGS,
   SEARCH_YAW,
   SETTLE_MS,
   SMOOTH_N,
@@ -142,17 +143,19 @@ describe("HomeController", () => {
     expect(y).toBeGreaterThanOrEqual(-MAX_NUDGE);
   });
 
-  it("centred for CENTRED_MS moves on to approach", () => {
+  it("centred for CENTRED_MS stops to check", () => {
     const t0 = SETTLE_MS + 30;
     const h = centring(0);
     h.onBeacon(beacon(t0, { dx: 5 }));
     expect(h.tick(t0).step).toBe("centre");
     h.onBeacon(beacon(t0 + CENTRED_MS, { dx: 5 }));
-    expect(h.tick(t0 + CENTRED_MS).step).toBe("approach");
+    const r = h.tick(t0 + CENTRED_MS);
+    expect(r.step).toBe("check");
+    expect(r.nudge).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
   });
 
-  /** A controller approaching, with the target ds given. Returns it and the time it reached approach. */
-  function approaching(target: number | null): { h: HomeController; t: number } {
+  /** A controller that has just stopped to check, with the target ds given. Returns it and the time it began checking. */
+  function checking(target: number | null): { h: HomeController; t: number } {
     const h = new HomeController();
     h.start(0, target);
     let t = SETTLE_MS + 10;
@@ -164,23 +167,43 @@ describe("HomeController", () => {
     return { h, t };
   }
 
-  it("approach flies forward while ds is under the target, and lands after CLOSE_MS at the target", () => {
-    const { h, t } = approaching(40);
-    const r = h.tick(feed(h, t + 100, SMOOTH_N, { ds: 30 }));
-    expect(r.step).toBe("approach");
-    expect(r.nudge.fb).toBe(APPROACH_FB);
-    expect(h.tick(feed(h, t + 200, SMOOTH_N, { ds: 41 })).nudge.fb).toBe(0);
-    const land = h.tick(feed(h, t + 200 + CLOSE_MS, SMOOTH_N, { ds: 42 }));
-    expect(land.step).toBe("landing");
-    expect(land.land).toBe(true);
-    // land is asked for once only
-    expect(h.tick(t + 300 + CLOSE_MS).land).toBe(false);
+  it("check waits for the drone to settle, then hops forward while the board looks small", () => {
+    const { h, t } = checking(40);
+    h.onBeacon(beacon(t + 100, { ds: 50 })); // before the settle: left out
+    const wait = h.tick(t + 100);
+    expect(wait.step).toBe("check");
+    expect(wait.nudge.fb).toBe(0);
+    const hop = h.tick(feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: 30 }));
+    expect(hop.step).toBe("approach");
+    expect(hop.nudge).toEqual({ lr: 0, fb: APPROACH_FB, ud: 0, yaw: 0 });
   });
 
-  it("with no Set home target, approach uses DEFAULT_LAND_DS", () => {
-    const { h, t } = approaching(null);
-    expect(h.tick(feed(h, t + 100, SMOOTH_N, { ds: DEFAULT_LAND_DS - 1 })).nudge.fb).toBe(APPROACH_FB);
-    expect(h.tick(feed(h, t + 200, SMOOTH_N, { ds: DEFAULT_LAND_DS })).nudge.fb).toBe(0);
+  it("a hop lasts HOP_MS, then it stops to check again, and readings taken while moving do not count", () => {
+    const { h, t } = checking(40);
+    const s = feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: 30 });
+    h.tick(s);
+    feed(h, s + 100, SMOOTH_N, { ds: 100 }); // smeared readings from the hop
+    expect(h.tick(s + HOP_MS - 1).nudge.fb).toBe(APPROACH_FB);
+    const stop = h.tick(s + HOP_MS);
+    expect(stop.step).toBe("check");
+    expect(stop.nudge.fb).toBe(0);
+    expect(h.tick(s + HOP_MS + 100).step).toBe("check");
+  });
+
+  it("lands at once when the settled board size reaches the target, and asks once", () => {
+    const { h, t } = checking(40);
+    const s = feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: 41 });
+    const land = h.tick(s);
+    expect(land.step).toBe("landing");
+    expect(land.land).toBe(true);
+    expect(h.tick(s + 100).land).toBe(false);
+  });
+
+  it("with no Set home target, check uses DEFAULT_LAND_DS", () => {
+    const a = checking(null);
+    expect(a.h.tick(feed(a.h, a.t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: DEFAULT_LAND_DS - 1 })).step).toBe("approach");
+    const b = checking(null);
+    expect(b.h.tick(feed(b.h, b.t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: DEFAULT_LAND_DS })).step).toBe("landing");
   });
 
   it("one wild reading among steady ones does not flip the turn", () => {
@@ -191,21 +214,20 @@ describe("HomeController", () => {
   });
 
   it("the median board size decides landing", () => {
-    const { h, t } = approaching(40);
-    // the two older readings (ds 20) plus one big one: the newest is over the target but the median is not
-    h.onBeacon(beacon(t + 100, { ds: 50 }));
-    expect(h.tick(t + 100).nudge.fb).toBe(APPROACH_FB);
-    h.onBeacon(beacon(t + 100 + CLOSE_MS, { ds: 50 }));
-    const still = h.tick(t + 100 + CLOSE_MS);
-    expect(still.step).toBe("approach");
-    expect(still.land).toBe(false);
-    // enough big readings to move the median over the target, held for CLOSE_MS
-    const t2 = feed(h, t + 200 + CLOSE_MS, SMOOTH_N, { ds: 50 });
-    expect(h.tick(t2).step).toBe("approach");
-    const t3 = feed(h, t2 + CLOSE_MS, SMOOTH_N, { ds: 50 });
-    const land = h.tick(t3);
-    expect(land.step).toBe("landing");
-    expect(land.land).toBe(true);
+    const { h, t } = checking(40);
+    const s = feed(h, t + SETTLE_MS + 10, 2, { ds: 30 });
+    h.onBeacon(beacon(s + 10, { ds: 50 })); // the newest is over the target, the median is not
+    const r = h.tick(s + 10);
+    expect(r.step).toBe("approach");
+    expect(r.land).toBe(false);
+  });
+
+  it("a board off centre at the check turns back toward it", () => {
+    const { h, t } = checking(40);
+    const r = h.tick(feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { dx: 100, ds: 30 }));
+    expect(r.step).toBe("centre");
+    expect(r.nudge.yaw).toBeGreaterThan(0);
+    expect(r.nudge.fb).toBe(0);
   });
 
   it("readings from before the settle do not count", () => {
@@ -222,23 +244,25 @@ describe("HomeController", () => {
     expect(r.nudge.yaw).toBeLessThan(0); // the old +300 readings are left out of the median
   });
 
-  it("a stale beacon hovers for LOST_HOVER_MS, then goes back to looking", () => {
-    const { h, t } = approaching(40);
-    const lost = h.tick(t + STALE_MS + 1);
+  it("no settled reading within LOOK_MS hovers as lost, then goes back to looking", () => {
+    const { h, t } = checking(40);
+    const lost = h.tick(t + LOOK_MS);
     expect(lost.step).toBe("lost");
     expect(lost.nudge).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
-    expect(h.tick(t + STALE_MS + 1 + LOST_HOVER_MS).step).toBe("search-look");
+    expect(h.tick(t + LOOK_MS + LOST_HOVER_MS).step).toBe("search-look");
   });
 
   it("gives up when the approach runs longer than APPROACH_MAX_MS", () => {
-    const { h, t } = approaching(1000);
+    const { h, t } = checking(1000);
     let r = h.tick(t);
-    for (let now = t; now <= t + APPROACH_MAX_MS + 200; now += 100) {
+    for (let now = t; now <= t + APPROACH_MAX_MS + 5000; now += 100) {
       h.onBeacon(beacon(now, { ds: 10 }));
       r = h.tick(now);
+      inLimit(h, now);
       if (r.giveUp) break;
     }
     expect(r.giveUp).toBe(true);
+    expect(r.step).toBe("check");
   });
 
   it("knows the median fresh board size for Set home, and none when stale", () => {
