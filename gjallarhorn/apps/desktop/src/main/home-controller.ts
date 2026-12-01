@@ -42,11 +42,12 @@ interface Reading {
 
 const ZERO: Nudge = { lr: 0, fb: 0, ud: 0, yaw: 0 };
 
-/** The middle value of a list (the mean of the middle two when the count is even). */
+/** The middle value of a non-empty list (the mean of the middle two when the count is even). */
 function median(v: number[]): number {
   const a = [...v].sort((x, y) => x - y);
   const mid = a.length >> 1;
-  return a.length % 2 === 1 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+  const hi = a[mid] ?? 0;
+  return a.length % 2 === 1 ? hi : ((a[mid - 1] ?? hi) + hi) / 2;
 }
 
 /** An angle difference folded into -180..180, so the turn goes the short way. */
