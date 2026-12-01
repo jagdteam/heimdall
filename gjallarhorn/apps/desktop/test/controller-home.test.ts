@@ -117,11 +117,11 @@ describe("Home mode (HMDL-93)", () => {
     expect(ctl.home("key")).toEqual({ ok: false, message: "Beacon finder unavailable: HEIMDALL_TRACKER_KEY is not set" });
   });
 
-  it("starts with a search turn sent as rc yaw 20, and a second press turns it off", async () => {
+  it("looks first, then search turns as rc yaw 20; a second press turns it off", async () => {
     await fly();
     expect(ctl.home("button")).toEqual({ ok: true });
-    expect(homeState()).toBe("search-turn");
-    await vi.waitFor(() => expect(rcSent).toContain("rc 0 0 0 20"), { timeout: 1000 });
+    expect(homeState()).toBe("search-look"); // looks before turning: the board may already be in view
+    await vi.waitFor(() => expect(rcSent).toContain("rc 0 0 0 20"), { timeout: 3000 });
     for (const t of rcSent) {
       const n = t.split(" ").slice(1).map(Number);
       expect(Math.max(...n.map(Math.abs))).toBeLessThanOrEqual(20);

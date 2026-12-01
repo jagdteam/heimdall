@@ -6,6 +6,9 @@ import {
   CLOSE_MS,
   CENTRED_MS,
   DEFAULT_LAND_DS,
+  FACE_MAX_MS,
+  FACE_MIN_YAW,
+  FACE_TOL_DEG,
   LOOK_MS,
   LOST_HOVER_MS,
   MAX_NUDGE,
@@ -26,34 +29,70 @@ function inLimit(h: HomeController, now: number): void {
 }
 
 describe("HomeController", () => {
-  it("search turns right for TURN_MS, then holds still for LOOK_MS", () => {
+  it("with no takeoff heading it looks first, then turns right for TURN_MS, then looks again", () => {
     const h = new HomeController();
     h.start(0, null);
-    expect(h.tick(0).nudge.yaw).toBe(SEARCH_YAW);
-    expect(h.tick(TURN_MS - 1).step).toBe("search-turn");
-    const look = h.tick(TURN_MS);
+    const first = h.tick(0);
+    expect(first.step).toBe("search-look");
+    expect(first.nudge).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
+    const turn = h.tick(LOOK_MS);
+    expect(turn.step).toBe("search-turn");
+    expect(turn.nudge.yaw).toBe(SEARCH_YAW);
+    expect(h.tick(LOOK_MS + TURN_MS - 1).step).toBe("search-turn");
+    expect(h.tick(LOOK_MS + TURN_MS).step).toBe("search-look");
+  });
+
+  it("with a takeoff heading it turns the short way to it, then looks", () => {
+    const h = new HomeController();
+    h.onYaw(90);
+    h.start(0, null, 0);
+    const r = h.tick(0);
+    expect(r.step).toBe("face");
+    expect(r.nudge.yaw).toBe(-MAX_NUDGE); // 90 degrees right of home: turn left, capped
+    h.onYaw(-170);
+    const h2 = new HomeController();
+    h2.onYaw(-170);
+    h2.start(0, null, 170); // 20 degrees apart across the +-180 seam: turn left, not right the long way
+    expect(h2.tick(0).nudge.yaw).toBeLessThan(0);
+    h.onYaw(FACE_TOL_DEG - 1);
+    const look = h.tick(100);
     expect(look.step).toBe("search-look");
-    expect(look.nudge).toEqual({ lr: 0, fb: 0, ud: 0, yaw: 0 });
-    expect(h.tick(TURN_MS + LOOK_MS).step).toBe("search-turn");
+    expect(look.nudge.yaw).toBe(0);
+  });
+
+  it("a small heading error still turns at FACE_MIN_YAW so the drone actually moves", () => {
+    const h = new HomeController();
+    h.onYaw(FACE_TOL_DEG + 2);
+    h.start(0, null, 0);
+    expect(h.tick(0).nudge.yaw).toBe(-FACE_MIN_YAW);
+  });
+
+  it("facing gives up after FACE_MAX_MS and looks anyway, and with no heading from the drone it looks at once", () => {
+    const h = new HomeController();
+    h.onYaw(120);
+    h.start(0, null, 0);
+    expect(h.tick(FACE_MAX_MS - 1).step).toBe("face");
+    expect(h.tick(FACE_MAX_MS).step).toBe("search-look");
+    const blind = new HomeController();
+    blind.start(0, null, 0);
+    expect(blind.tick(0).step).toBe("search-look");
   });
 
   it("a fresh beacon seen while looking (after the settle time) switches to centre", () => {
     const h = new HomeController();
     h.start(0, null);
-    h.tick(TURN_MS);
-    h.onBeacon(beacon(TURN_MS + 10)); // too soon after the turn: video lag
-    expect(h.tick(TURN_MS + 20).step).toBe("search-look");
-    h.onBeacon(beacon(TURN_MS + SETTLE_MS + 10, { dx: 100 }));
-    const r = h.tick(TURN_MS + SETTLE_MS + 20);
+    h.onBeacon(beacon(10)); // too soon after the turn: video lag
+    expect(h.tick(20).step).toBe("search-look");
+    h.onBeacon(beacon(SETTLE_MS + 10, { dx: 100 }));
+    const r = h.tick(SETTLE_MS + 20);
     expect(r.step).toBe("centre");
   });
 
   it("a beacon message with ok false is ignored", () => {
     const h = new HomeController();
     h.start(0, null);
-    h.tick(TURN_MS);
-    h.onBeacon(beacon(TURN_MS + SETTLE_MS + 10, { ok: false }));
-    expect(h.tick(TURN_MS + SETTLE_MS + 20).step).toBe("search-look");
+    h.onBeacon(beacon(SETTLE_MS + 10, { ok: false }));
+    expect(h.tick(SETTLE_MS + 20).step).toBe("search-look");
   });
 
   it("gives up after a full circle of steps with no beacon", () => {
@@ -74,14 +113,13 @@ describe("HomeController", () => {
   function centring(dx: number): HomeController {
     const h = new HomeController();
     h.start(0, null);
-    h.tick(TURN_MS);
-    h.onBeacon(beacon(TURN_MS + SETTLE_MS + 10, { dx }));
-    h.tick(TURN_MS + SETTLE_MS + 20);
+    h.onBeacon(beacon(SETTLE_MS + 10, { dx }));
+    h.tick(SETTLE_MS + 20);
     return h;
   }
 
   it("centre turns toward the beacon, capped at the limit", () => {
-    const t = TURN_MS + SETTLE_MS + 30;
+    const t = SETTLE_MS + 30;
     const right = centring(500);
     right.onBeacon(beacon(t, { dx: 500 }));
     expect(right.tick(t).nudge.yaw).toBe(MAX_NUDGE);
@@ -93,7 +131,7 @@ describe("HomeController", () => {
   });
 
   it("centred for CENTRED_MS moves on to approach", () => {
-    const t0 = TURN_MS + SETTLE_MS + 30;
+    const t0 = SETTLE_MS + 30;
     const h = centring(0);
     h.onBeacon(beacon(t0, { dx: 5 }));
     expect(h.tick(t0).step).toBe("centre");
@@ -105,8 +143,7 @@ describe("HomeController", () => {
   function approaching(target: number | null): { h: HomeController; t: number } {
     const h = new HomeController();
     h.start(0, target);
-    h.tick(TURN_MS);
-    let t = TURN_MS + SETTLE_MS + 10;
+    let t = SETTLE_MS + 10;
     h.onBeacon(beacon(t));
     h.tick(t);
     t += CENTRED_MS;
