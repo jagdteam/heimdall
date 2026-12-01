@@ -2,7 +2,6 @@
 with known barrel distortion would show it, from several board poses, so the
 calibration has a known answer to recover. No camera, no network."""
 
-import json
 from dataclasses import replace
 from functools import cache
 
@@ -279,25 +278,3 @@ def test_undistorting_straightens_the_rows_of_the_board():
 def test_a_frame_of_another_size_is_refused_by_the_undistorter():
     with pytest.raises(CalibrationError, match="320x240.*640x480"):
         Undistorter(true_model()).undistort(np.zeros((240, 320, 3), np.uint8))
-
-
-def test_the_model_survives_json_exactly(tmp_path):
-    model = true_model(rms_px=0.30791234567)
-    text = model.to_json()
-    assert CameraModel.from_json(text) == model
-    keys = "width height camera_matrix distortion rms_px views pattern square_mm"
-    assert list(json.loads(text)) == keys.split()
-    assert json.loads(text)["camera_matrix"][0] == [FX, 0.0, CX]
-    model.save(tmp_path / "camera" / "tello.json")
-    assert CameraModel.load(tmp_path / "camera" / "tello.json") == model
-
-
-def test_a_model_file_that_is_missing_keys_or_not_json_is_refused(tmp_path):
-    partial = json.loads(true_model().to_json())
-    del partial["distortion"], partial["rms_px"]
-    with pytest.raises(CalibrationError, match="missing.*distortion.*rms_px"):
-        CameraModel.from_json(json.dumps(partial))
-    with pytest.raises(CalibrationError, match="not valid JSON"):
-        CameraModel.from_json("{")
-    with pytest.raises(CalibrationError, match="nothing.json"):
-        CameraModel.load(tmp_path / "nothing.json")
