@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## The room map refused metres on real flights because the Tello's camera points down (HMDL-89)
+
+- Found: 2026-11-30, on the two tape-mark flights (16:54 and 17:10): both tracked well (74% and 85%, one map each), but the scale fit refused them, R² 0.53 and 0.36, under 0.8.
+- Resolved: 2026-11-30, on feature/HMDL-89-orbslam3 (not merged yet).
+- The problem: the fit took the map's down as the mean of the camera's y axis, assuming the camera looks level. The Tello's camera points about 12 degrees down (11 and 13 degrees on those flights), so flying toward the board read as climbing, and the map's height stopped following the Tello's.
+- The fix: `slam/scale.py` fits up from the data, as the direction along which the camera's positions best follow the Tello's heights, and falls back to the camera's own up when that leans more than 30 degrees from it (a climb tied to forward flight, where the two cannot be told apart). Both flights now fit (R² 0.97 and 0.93), and on the 17:10 flight the gap between the tape marks at 3.07 m and 1.96 m came out 1.11 m for 1.12 m. A new test flies a camera pitched 12 degrees down; it gave 1.75 m per unit for 2.5 before the fix.
+
 ## The late-flag ceiling alert test failed once when a check ran late (HMDL-87)
 
 - Found: 2026-11-23, as a one-off failure ("inactive", expected "firing") while testing HMDL-86; it passed on a rerun.
