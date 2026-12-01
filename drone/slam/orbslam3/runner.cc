@@ -100,6 +100,36 @@ void EmitPoints(ORB_SLAM3::System& slam, int frame) {
   fflush(g_out);
 }
 
+// One frame's line: its index, time, tracking state, the camera-to-world pose
+// when it was tracked (null otherwise), and the map it was tracked in.
+void EmitFrame(ORB_SLAM3::System& slam, int frame, double t, const Sophus::SE3f& Tcw, int state) {
+  const bool tracked = state == 2 || state == 5;
+  fprintf(g_out, "{\"i\":%d,\"t\":%.6f,\"state\":\"%s\",\"pose\":", frame, t, StateName(state));
+  if (tracked) {
+    Eigen::Matrix4f Twc = Tcw.inverse().matrix();
+    fputc('[', g_out);
+    for (int r = 0; r < 4; ++r) {
+      for (int c = 0; c < 4; ++c) {
+        if (r || c) fputc(',', g_out);
+        PrintNum(Twc(r, c));
+      }
+    }
+    fputc(']', g_out);
+  } else {
+    fputs("null", g_out);
+  }
+  // Only a frame with a pose has a map; the others say null.
+  const long map_id = tracked ? TrackedMapId(slam) : -1;
+  fputs(",\"map\":", g_out);
+  if (map_id >= 0) {
+    fprintf(g_out, "%ld", map_id);
+  } else {
+    fputs("null", g_out);
+  }
+  fputs("}\n", g_out);
+  fflush(g_out);
+}
+
 bool ReadFull(unsigned char* buf, size_t len) {
   size_t got = 0;
   while (got < len) {
@@ -141,33 +171,7 @@ int main(int argc, char** argv) {
     cv::Mat img(height, width, CV_8UC3, buf.data());
     const double t = i / fps;
     Sophus::SE3f Tcw = slam.TrackMonocular(img, t);
-    const int state = slam.GetTrackingState();
-
-    fprintf(g_out, "{\"i\":%d,\"t\":%.6f,\"state\":\"%s\",\"pose\":", i, t, StateName(state));
-    if (state == 2 || state == 5) {
-      Eigen::Matrix4f Twc = Tcw.inverse().matrix();
-      fputc('[', g_out);
-      for (int r = 0; r < 4; ++r) {
-        for (int c = 0; c < 4; ++c) {
-          if (r || c) fputc(',', g_out);
-          PrintNum(Twc(r, c));
-        }
-      }
-      fputc(']', g_out);
-    } else {
-      fputs("null", g_out);
-    }
-    // Only a frame with a pose has a map; the others say null.
-    const long map_id = (state == 2 || state == 5) ? TrackedMapId(slam) : -1;
-    fputs(",\"map\":", g_out);
-    if (map_id >= 0) {
-      fprintf(g_out, "%ld", map_id);
-    } else {
-      fputs("null", g_out);
-    }
-    fputs("}\n", g_out);
-    fflush(g_out);
-
+    EmitFrame(slam, i, t, Tcw, slam.GetTrackingState());
     if (i % kPointsEvery == kPointsEvery - 1) EmitPoints(slam, i);
     ++i;
   }
