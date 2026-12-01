@@ -1,6 +1,7 @@
 import { ControllerHold } from "./controller-hold";
 import type { ActionResult, ControllerOptions, HoldSource, HoldWhy, HomeInfo, HomeWhy, Snapshot } from "./controller-types";
 import { HomeController, type HomeStep } from "./home-controller";
+import { FACE_TAKEOFF_HEADING } from "./home-constants";
 
 /** How often Home mode steps its maths and sends fresh sticks, in ms. */
 const HOME_TICK_MS = 100;
@@ -17,6 +18,8 @@ export class ControllerHome extends ControllerHold {
   private homeTarget: number | null = null;
   private homeStepShown: HomeStep | null = null;
   private unsubBeacon: (() => void) | undefined;
+  /** The heading on the ground before takeoff (the pilot takes off facing the node); frozen while airborne. */
+  private takeoffYaw: number | null = null;
 
   /** Keep the options; keep every beacon message (Set home reads the newest even while Home is off). */
   constructor(opts: ControllerOptions, onSnapshot: (s: Snapshot) => void) {
@@ -54,11 +57,13 @@ export class ControllerHome extends ControllerHold {
     if (info.state !== "off") return { ok: false, message: info.reason ?? "Home is not available" };
     super.holdOff("home"); // Hold's own off path only, so Home is not turned off by it
     this.homing = true;
-    this.homeMath.start(Date.now(), this.homeTarget);
+    const faceYaw = FACE_TAKEOFF_HEADING ? this.takeoffYaw : null;
+    this.homeMath.start(Date.now(), this.homeTarget, faceYaw);
     this.homeStepShown = null;
     this.homeTimer = setInterval(() => this.homeStep(), HOME_TICK_MS);
     this.opts.recorder?.record({ type: "home", on: true, why: source, targetDs: this.homeTarget });
-    this.addLog(`Home on (land at LED gap ${this.homeTarget ?? "default"} px)`);
+    const face = faceYaw === null ? "look first" : `face ${faceYaw} deg first`;
+    this.addLog(`Home on (${face}, land at LED gap ${this.homeTarget ?? "default"} px)`);
     this.homeStep();
     return { ok: true };
   }
@@ -100,6 +105,16 @@ export class ControllerHome extends ControllerHold {
   protected override cancelHoldOnSticks(s: { lr: number; fb: number; ud: number; yaw: number }): void {
     if (this.homing && [s.lr, s.fb, s.ud, s.yaw].some((v) => v !== 0)) this.homeOff("stick");
     super.cancelHoldOnSticks(s);
+  }
+
+  /** A state packet: give Home the heading, and keep the takeoff heading up to date while on the ground. */
+  protected override holdOnState(yaw: number | undefined): void {
+    if (yaw !== undefined) {
+      this.homeMath.onYaw(yaw);
+      const b = this.session?.basePhase;
+      if (b !== "takingoff" && b !== "flying" && b !== "landing") this.takeoffYaw = yaw;
+    }
+    super.holdOnState(yaw);
   }
 
   /** Stop listening to the beacon and turn Home off (the controller is closing). */

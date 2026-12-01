@@ -5,6 +5,10 @@ import {
   CENTRED_MS,
   CLOSE_MS,
   DEFAULT_LAND_DS,
+  FACE_MAX_MS,
+  FACE_MIN_YAW,
+  FACE_TOL_DEG,
+  K_FACE,
   K_YAW,
   LOOK_MS,
   LOST_HOVER_MS,
@@ -18,8 +22,8 @@ import {
 import type { Nudge } from "./hold-controller";
 import type { TrackerMessage } from "./tracker-types";
 
-/** Where Home mode is: turning to search, holding still to look, centring on the beacon, flying in, hovering after losing it, or landing. */
-export type HomeStep = "search-turn" | "search-look" | "centre" | "approach" | "lost" | "landing";
+/** Where Home mode is: turning back to the takeoff heading, turning to search, holding still to look, centring on the beacon, flying in, hovering after losing it, or landing. */
+export type HomeStep = "face" | "search-turn" | "search-look" | "centre" | "approach" | "lost" | "landing";
 
 /** One tick's answer: the sticks to send, the step, whether to send land now (once), and whether to give up and hand back. */
 export interface HomeTick {
@@ -31,13 +35,18 @@ export interface HomeTick {
 
 const ZERO: Nudge = { lr: 0, fb: 0, ud: 0, yaw: 0 };
 
+/** An angle difference folded into -180..180, so the turn goes the short way. */
+function wrapDeg(d: number): number {
+  return ((((d + 180) % 360) + 360) % 360) - 180;
+}
+
 /** Round, clamp to the nudge limit, and turn -0 into 0. */
 function limit(v: number): number {
   return Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, Math.round(v))) + 0;
 }
 
 /**
- * The maths of Home mode (HMDL-93): turn in steps and look for the node's blinking LEDs, centre them, fly in until
+ * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them, fly in until
  * their gap reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
  */
 export class HomeController {
@@ -47,18 +56,29 @@ export class HomeController {
   private target = DEFAULT_LAND_DS;
   private last: TrackerMessage | null = null;
   private centredSince: number | null = null;
+  private faceYaw: number | null = null;
+  private yaw: number | null = null;
   private closeSince: number | null = null;
   private approachAt = 0;
   private landSent = false;
 
-  /** Begin a return: forget the old run and start with a search turn. targetDs is the Set home gap, or null for the default. */
-  start(nowMs: number, targetDs: number | null): void {
+  /**
+   * Begin a return: forget the old run, turn to faceYaw (the takeoff heading) if given, else look where it points.
+   * targetDs is the Set home gap, or null for the default.
+   */
+  start(nowMs: number, targetDs: number | null, faceYaw: number | null = null): void {
     this.target = targetDs ?? DEFAULT_LAND_DS;
+    this.faceYaw = faceYaw;
     this.steps = 0;
     this.centredSince = null;
     this.closeSince = null;
     this.landSent = false;
-    this.enter("search-turn", nowMs);
+    this.enter(faceYaw === null ? "search-look" : "face", nowMs);
+  }
+
+  /** The drone's current heading in degrees, from its state packets. */
+  onYaw(yawDeg: number): void {
+    this.yaw = yawDeg;
   }
 
   /** A beacon message; only seen ones (ok true) are kept. Kept even while Home is off, so Set home can read it. */
@@ -81,6 +101,15 @@ export class HomeController {
   tick(nowMs: number): HomeTick {
     const seen = this.fresh(nowMs);
     switch (this.step) {
+      case "face": {
+        const err = this.faceYaw === null || this.yaw === null ? 0 : wrapDeg(this.faceYaw - this.yaw);
+        if (Math.abs(err) <= FACE_TOL_DEG || nowMs - this.stepAt >= FACE_MAX_MS) {
+          this.enter("search-look", nowMs);
+          return this.out(ZERO);
+        }
+        const turn = Math.sign(err) * Math.max(FACE_MIN_YAW, Math.abs(K_FACE * err));
+        return this.out({ ...ZERO, yaw: limit(turn) });
+      }
       case "search-turn":
         if (nowMs - this.stepAt >= TURN_MS) {
           this.enter("search-look", nowMs);

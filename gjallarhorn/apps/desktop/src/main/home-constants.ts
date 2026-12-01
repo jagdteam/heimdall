@@ -30,3 +30,13 @@ export const CLOSE_MS = 500;
 export const LOST_HOVER_MS = 1000;
 /** An approach longer than this gives up and hands back (so one LED alone cannot drive it into the board). */
 export const APPROACH_MAX_MS = 15000;
+/** Turn back to the takeoff heading before looking (B). Off until it has flown (Johnny, 2026-12-01: test look-first alone first). */
+export const FACE_TAKEOFF_HEADING = false;
+/** Facing the takeoff heading: close enough inside this many degrees. */
+export const FACE_TOL_DEG = 8;
+/** Yaw rc per degree off the takeoff heading while facing it. */
+export const K_FACE = 0.5;
+/** The smallest yaw rc while facing, so a small error still turns the Tello. */
+export const FACE_MIN_YAW = 10;
+/** Facing longer than this gives up and looks where it points (a half turn at the cap takes about 9 s). */
+export const FACE_MAX_MS = 10000;
