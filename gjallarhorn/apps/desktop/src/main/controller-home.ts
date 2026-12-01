@@ -133,7 +133,7 @@ export class ControllerHome extends ControllerHold {
     if (!this.homing) return;
     const t = this.homeMath.tick(Date.now());
     if (t.giveUp) {
-      this.homeOff(t.step === "approach" ? "timeout" : "not-found");
+      this.homeOff(t.step === "approach" || t.step === "check" ? "timeout" : "not-found");
       this.emit();
       return;
     }

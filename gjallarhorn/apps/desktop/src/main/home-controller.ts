@@ -3,17 +3,18 @@ import {
   APPROACH_MAX_MS,
   CENTRE_PX,
   CENTRED_MS,
-  CLOSE_MS,
   DEFAULT_LAND_DS,
   FACE_MAX_MS,
   FACE_MIN_YAW,
   FACE_TOL_DEG,
+  HOP_MS,
   K_FACE,
   K_YAW,
   LOOK_MS,
   LOST_HOVER_MS,
   MAX_NUDGE,
   MAX_STEPS,
+  MIN_CHECK_READINGS,
   SEARCH_YAW,
   SETTLE_MS,
   SMOOTH_N,
@@ -24,7 +25,7 @@ import type { Nudge } from "./hold-controller";
 import type { TrackerMessage } from "./tracker-types";
 
 /** Where Home mode is: turning back to the takeoff heading, turning to search, holding still to look, centring on the beacon, flying in, hovering after losing it, or landing. */
-export type HomeStep = "face" | "search-turn" | "search-look" | "centre" | "approach" | "lost" | "landing";
+export type HomeStep = "face" | "search-turn" | "search-look" | "centre" | "check" | "approach" | "lost" | "landing";
 
 /** One tick's answer: the sticks to send, the step, whether to send land now (once), and whether to give up and hand back. */
 export interface HomeTick {
@@ -61,8 +62,8 @@ function limit(v: number): number {
 }
 
 /**
- * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them (steering on the median of the last SMOOTH_N readings), fly in until
- * their board size reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
+ * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them (steering on the median of the last SMOOTH_N readings), fly in by
+ * short hops, stopping after each to read the board size while still, until it reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
  */
 export class HomeController {
   private step: HomeStep = "search-turn";
@@ -74,8 +75,7 @@ export class HomeController {
   private centredSince: number | null = null;
   private faceYaw: number | null = null;
   private yaw: number | null = null;
-  private closeSince: number | null = null;
-  private approachAt = 0;
+  private approachAt: number | null = null;
   private landSent = false;
 
   /**
@@ -87,7 +87,7 @@ export class HomeController {
     this.faceYaw = faceYaw;
     this.steps = 0;
     this.centredSince = null;
-    this.closeSince = null;
+    this.approachAt = null;
     this.landSent = false;
     this.enter(faceYaw === null ? "search-look" : "face", nowMs);
   }
@@ -150,9 +150,14 @@ export class HomeController {
       case "centre":
         if (!s) return this.lose(nowMs);
         return this.centre(s, nowMs);
+      case "check":
+        return this.check(nowMs);
       case "approach":
-        if (!s) return this.lose(nowMs);
-        return this.approach(s, nowMs);
+        if (nowMs - this.stepAt >= HOP_MS) {
+          this.enter("check", nowMs);
+          return this.out(ZERO);
+        }
+        return this.out({ ...ZERO, fb: APPROACH_FB });
       case "lost":
         if (seen && s && seen.ts >= this.stepAt) {
           this.enter("centre", nowMs);
@@ -179,7 +184,7 @@ export class HomeController {
 
   /** The median dx and ds of the fresh readings taken after minTs, or null if there are none. */
   private smoothed(nowMs: number): Reading | null {
-    const v = this.recent.filter((m) => nowMs - m.ts <= STALE_MS && m.ts >= this.minTs);
+    const v = this.settled(nowMs);
     if (v.length === 0) return null;
     return { dx: median(v.map((m) => m.dx)), ds: median(v.map((m) => m.ds)) };
   }
@@ -188,21 +193,23 @@ export class HomeController {
   private enter(step: HomeStep, nowMs: number): void {
     this.step = step;
     this.stepAt = nowMs;
-    if (step === "search-look") this.minTs = nowMs + SETTLE_MS;
+    if (step === "search-look" || step === "check") this.minTs = nowMs + SETTLE_MS;
     if (step === "centre") this.centredSince = null;
-    if (step === "approach") {
-      this.approachAt = nowMs;
-      this.closeSince = null;
-    }
+    if (step === "check") this.approachAt ??= nowMs;
   }
 
-  /** Turn toward the beacon; once it stays centred for CENTRED_MS, start the approach. */
+  /** The fresh readings taken after minTs (once the drone had settled). */
+  private settled(nowMs: number): TrackerMessage[] {
+    return this.recent.filter((m) => nowMs - m.ts <= STALE_MS && m.ts >= this.minTs);
+  }
+
+  /** Turn toward the beacon; once it stays centred for CENTRED_MS, hold still and check. */
   private centre(m: Reading, nowMs: number): HomeTick {
     if (Math.abs(m.dx) < CENTRE_PX) {
       this.centredSince ??= nowMs;
       if (nowMs - this.centredSince >= CENTRED_MS) {
-        this.enter("approach", nowMs);
-        return this.approach(m, nowMs);
+        this.enter("check", nowMs);
+        return this.out(ZERO);
       }
       return this.out(ZERO);
     }
@@ -210,21 +217,29 @@ export class HomeController {
     return this.out({ ...ZERO, yaw: limit(K_YAW * m.dx) });
   }
 
-  /** Keep centring and fly forward until the board size reaches the target for CLOSE_MS, then land; give up if it takes too long. */
-  private approach(m: Reading, nowMs: number): HomeTick {
-    if (nowMs - this.approachAt > APPROACH_MAX_MS) return this.out(ZERO, true);
-    const yaw = Math.abs(m.dx) < CENTRE_PX / 2 ? 0 : limit(K_YAW * m.dx);
-    if (m.ds >= this.target) {
-      this.closeSince ??= nowMs;
-      if (nowMs - this.closeSince >= CLOSE_MS) {
+  /**
+   * Hover still and read the board once the drone has settled: land when it looks at least the target size, turn back
+   * toward it when it is off centre, else hop forward again. Gives up when the approach takes too long.
+   */
+  private check(nowMs: number): HomeTick {
+    if (this.approachAt !== null && nowMs - this.approachAt > APPROACH_MAX_MS) return this.out(ZERO, true);
+    const v = this.settled(nowMs);
+    if (v.length >= MIN_CHECK_READINGS) {
+      const m: Reading = { dx: median(v.map((r) => r.dx)), ds: median(v.map((r) => r.ds)) };
+      if (m.ds >= this.target) {
         this.enter("landing", nowMs);
         this.landSent = true;
         return { nudge: { ...ZERO }, step: "landing", land: true, giveUp: false };
       }
-      return this.out({ ...ZERO, yaw });
+      if (Math.abs(m.dx) >= CENTRE_PX) {
+        this.enter("centre", nowMs);
+        return this.centre(m, nowMs);
+      }
+      this.enter("approach", nowMs);
+      return this.out({ ...ZERO, fb: APPROACH_FB });
     }
-    this.closeSince = null;
-    return this.out({ ...ZERO, yaw, fb: APPROACH_FB });
+    if (nowMs - this.stepAt >= LOOK_MS) return this.lose(nowMs);
+    return this.out(ZERO);
   }
 
   /** The beacon went stale: hover, and look again after LOST_HOVER_MS. */
