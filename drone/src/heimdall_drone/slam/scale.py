@@ -4,12 +4,17 @@ In flight the Tello reports its height above takeoff (h, in cm, about 10 times
 a second, in Gjallarhorn's flight log). Fitting the tracked camera's height in
 the map to that height gives metres per map unit.
 
-The map's down direction is taken as the mean of the camera's y axis (down in
-the picture) over the tracked frames, since the Tello's camera looks ahead and
-stays near level in flight. Only frames in the air count (h above 0): on the
-ground h says nothing. A fit needs at least MIN_HEIGHT_RANGE_M of climb and an
-R squared of at least MIN_R2, otherwise it is refused with the reason. On the
-2026-11-24 flight A1 it gave 2.95 m per map unit, R squared 0.96."""
+The map's up direction is fitted too: it is the direction in the map along
+which the camera's position best follows the Tello's height. The camera's own
+axes are not up: the Tello's camera points about 12 degrees down (11 and 13 on
+the two 2026-11-30 flights), so taking its y axis as down mixes forward flight
+into height, and those flights' fits were refused. When the climb and the
+horizontal flight happened together the whole time, the heights cannot tell
+up from forward, and the fitted up leans far from the camera's; past
+MAX_UP_TILT_DEG the camera's own up is used instead. Only frames in the air
+count (h above 0): on the ground h says nothing. A fit needs at least
+MIN_HEIGHT_RANGE_M of climb and an R squared of at least MIN_R2, otherwise it
+is refused with the reason."""
 
 import json
 from dataclasses import dataclass
@@ -23,6 +28,10 @@ MIN_HEIGHT_RANGE_M = 0.5
 MIN_R2 = 0.8
 # Fewer tracked frames in the air than this is not a fit.
 MIN_POINTS = 30
+# The camera is fixed to the Tello and looks ahead, about 12 degrees down, and
+# the body leans at most about 15 degrees more while flying. A fitted up further
+# than this from the camera's own up came from a climb tied to forward flight.
+MAX_UP_TILT_DEG = 30.0
 
 
 @dataclass(frozen=True)
@@ -141,9 +150,9 @@ def fit_scale(poses: list[TrackedPose], heights: Heights) -> ScaleFit:
             map_id,
             climbed,
         )
-    down = poses_used[:, :3, 1].mean(axis=0)
-    down /= np.linalg.norm(down)
-    in_map = -(poses_used[:, :3, 3] @ down)
+    positions = poses_used[:, :3, 3]
+    up = map_up(positions, tello, -poses_used[:, :3, 1].mean(axis=0))
+    in_map = positions @ up
     design = np.column_stack([in_map, np.ones_like(in_map)])
     (scale, offset), *_ = np.linalg.lstsq(design, tello, rcond=None)
     residual = tello - design @ np.array([scale, offset])
@@ -155,4 +164,21 @@ def fit_scale(poses: list[TrackedPose], heights: Heights) -> ScaleFit:
         return ScaleFit(None, r2, len(group), map_id, climbed, reason)
     if scale <= 0:
         return ScaleFit(None, r2, len(group), map_id, climbed, "the map's up is the Tello's down")
-    return ScaleFit(float(scale), r2, len(group), map_id, climbed, "", -down)
+    return ScaleFit(float(scale), r2, len(group), map_id, climbed, "", up)
+
+
+def map_up(positions: np.ndarray, tello: np.ndarray, camera_up: np.ndarray) -> np.ndarray:
+    """The map's up as a unit vector: the direction along which the camera's
+    positions best follow the Tello's heights (a least squares fit of height
+    to position), or camera_up when that leans more than MAX_UP_TILT_DEG from
+    it or the heights follow no direction at all."""
+    camera_up = camera_up / np.linalg.norm(camera_up)
+    design = np.column_stack([positions, np.ones(len(positions))])
+    solution, *_ = np.linalg.lstsq(design, tello, rcond=None)
+    slope = solution[:3]
+    size = float(np.linalg.norm(slope))
+    if size == 0:
+        return camera_up
+    up = slope / size
+    tilt = float(np.degrees(np.arccos(np.clip(up @ camera_up, -1.0, 1.0))))
+    return up if tilt <= MAX_UP_TILT_DEG else camera_up

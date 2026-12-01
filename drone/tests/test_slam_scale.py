@@ -73,6 +73,60 @@ def test_the_maps_own_axes_do_not_matter():
     assert fit_scale(poses, heights).scale == pytest.approx(TRUE_SCALE, rel=0.02)
 
 
+def tilted_flight(pitch_deg: float) -> tuple[list[TrackedPose], Heights, np.ndarray]:
+    """A camera pitched pitch_deg down that climbs straight up from 0.3 m to
+    1.2 m, then flies 2 m forward at that height while drifting sideways, as
+    a Tello takes off and then flies. The map is in the first camera's axes,
+    as ORB-SLAM3's is. Also gives the true up direction in the map."""
+    pitch = np.radians(pitch_deg)
+    # Camera to world, world x right, y down, z forward: the camera's forward
+    # (z) leans toward the world's down.
+    camera = np.array(
+        [[1, 0, 0], [0, np.cos(pitch), np.sin(pitch)], [0, -np.sin(pitch), np.cos(pitch)]]
+    )
+    times = np.arange(900) / 30
+    heights = np.concatenate([climb(0.3, 1.2, 300), np.full(600, 1.2)])
+    forward = np.concatenate([np.zeros(300), np.linspace(0, 2.0, 600)])
+    poses = []
+    for t, height, ahead in zip(times, heights, forward, strict=True):
+        world = np.array([0.3 * np.sin(t), -height, ahead])
+        pose = np.eye(4)
+        pose[:3, 3] = camera.T @ world / TRUE_SCALE
+        poses.append(TrackedPose(float(t), pose, 0))
+    log_times = np.arange(0, times[-1] + 0.1, 0.1)
+    rng = np.random.default_rng(3)
+    log_heights = np.interp(log_times, times, heights) + rng.normal(0, 0.02, len(log_times))
+    return poses, Heights(log_times, log_heights), camera.T @ np.array([0.0, -1.0, 0.0])
+
+
+def angle_deg(a: np.ndarray, b: np.ndarray) -> float:
+    """The angle between two directions, in degrees."""
+    cosine = a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
+    return float(np.degrees(np.arccos(np.clip(cosine, -1, 1))))
+
+
+def test_a_camera_that_looks_down_still_gives_the_scale():
+    """The Tello's camera points about 12 degrees down, so its own axes mix
+    forward flight into height. Up is found from the heights instead: the
+    scale comes back within 2% and up within 1 degree."""
+    poses, heights, true_up = tilted_flight(12)
+    fit = fit_scale(poses, heights)
+    assert fit.reason == ""
+    assert fit.scale == pytest.approx(TRUE_SCALE, rel=0.02)
+    assert fit.r2 > 0.95
+    assert angle_deg(fit.up, true_up) < 1
+
+
+def test_a_climb_tied_to_forward_flight_falls_back_to_the_cameras_up():
+    """When the climb and the forward flight happen together the whole time,
+    the heights cannot tell up from forward; a level camera's own up is used,
+    and the scale still comes back."""
+    poses, heights = flight(climb(0.2, 1.6), noise_m=0.03)
+    fit = fit_scale(poses, heights)
+    assert fit.scale == pytest.approx(TRUE_SCALE, rel=0.02)
+    assert angle_deg(fit.up, np.array([0.0, -1.0, 0.0])) < 1
+
+
 def test_too_little_climb_is_refused():
     """0.3 m of climb is too little to tell scale from height noise."""
     poses, heights = flight(climb(1.0, 1.3), noise_m=0.01)
