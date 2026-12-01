@@ -76,8 +76,9 @@ def test_the_maps_own_axes_do_not_matter():
 def tilted_flight(pitch_deg: float) -> tuple[list[TrackedPose], Heights, np.ndarray]:
     """A camera pitched pitch_deg down that climbs straight up from 0.3 m to
     1.2 m, then flies 2 m forward at that height while drifting sideways, as
-    a Tello takes off and then flies. The map is in the first camera's axes,
-    as ORB-SLAM3's is. Also gives the true up direction in the map."""
+    a Tello takes off and then flies. The map is in the first camera's axes
+    and starts at its position, 0.3 m up, as ORB-SLAM3's does. Also gives the
+    true up direction in the map."""
     pitch = np.radians(pitch_deg)
     # Camera to world, world x right, y down, z forward: the camera's forward
     # (z) leans toward the world's down.
@@ -88,10 +89,11 @@ def tilted_flight(pitch_deg: float) -> tuple[list[TrackedPose], Heights, np.ndar
     heights = np.concatenate([climb(0.3, 1.2, 300), np.full(600, 1.2)])
     forward = np.concatenate([np.zeros(300), np.linspace(0, 2.0, 600)])
     poses = []
+    start = np.array([0.0, -heights[0], 0.0])
     for t, height, ahead in zip(times, heights, forward, strict=True):
         world = np.array([0.3 * np.sin(t), -height, ahead])
         pose = np.eye(4)
-        pose[:3, 3] = camera.T @ world / TRUE_SCALE
+        pose[:3, 3] = camera.T @ (world - start) / TRUE_SCALE
         poses.append(TrackedPose(float(t), pose, 0))
     log_times = np.arange(0, times[-1] + 0.1, 0.1)
     rng = np.random.default_rng(3)
@@ -108,13 +110,15 @@ def angle_deg(a: np.ndarray, b: np.ndarray) -> float:
 def test_a_camera_that_looks_down_still_gives_the_scale():
     """The Tello's camera points about 12 degrees down, so its own axes mix
     forward flight into height. Up is found from the heights instead: the
-    scale comes back within 2% and up within 1 degree."""
+    scale comes back within 2%, up within 1 degree, and the map's origin
+    0.3 m above the floor, within 3 cm."""
     poses, heights, true_up = tilted_flight(12)
     fit = fit_scale(poses, heights)
     assert fit.reason == ""
     assert fit.scale == pytest.approx(TRUE_SCALE, rel=0.02)
     assert fit.r2 > 0.95
     assert angle_deg(fit.up, true_up) < 1
+    assert fit.offset_m == pytest.approx(0.3, abs=0.03)
 
 
 def test_a_climb_tied_to_forward_flight_falls_back_to_the_cameras_up():

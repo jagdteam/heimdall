@@ -10,11 +10,97 @@ from pathlib import Path
 
 import numpy as np
 import rerun as rr
+import rerun.blueprint as rrb
 
 from heimdall_drone.slam.protocol import OK_STATE, FrameResult, MapPoints
 from heimdall_drone.slam.status import LockStatus
 
 log = logging.getLogger(__name__)
+
+# The screen: the 3D map takes this share of the width, the column beside it the rest.
+MAP_SHARE = 2.6
+SIDE_SHARE = 1.0
+# Beside the map, top to bottom: the status, the drone's camera, the tracked share.
+SIDE_ROW_SHARES = [0.35, 1.5, 1.0]
+# The camera picture's letterbox, dark like the map's background.
+CAMERA_BACKGROUND = (24, 24, 30)
+# Map points are coloured by height, from LOW_COLOUR through MID_COLOUR to
+# HIGH_COLOUR, between the 2nd and 98th percentile of their heights, so a few
+# stray points do not wash out the rest.
+LOW_COLOUR = (52, 101, 235)
+MID_COLOUR = (38, 198, 170)
+HIGH_COLOUR = (255, 196, 61)
+HEIGHT_PERCENTILES = (2.0, 98.0)
+PATH_COLOUR = (255, 90, 120)
+FRUSTUM_COLOUR = (235, 235, 245)
+# The floor grid in the metres view: one line every GRID_SPACING_M.
+GRID_SPACING_M = 0.5
+GRID_COLOUR = (150, 150, 170, 120)
+# Up in ORB-SLAM3's map before any pose says otherwise: its y axis points down.
+DEFAULT_UP = np.array([0.0, -1.0, 0.0])
+
+
+def room_map_layout(floor_grid: rrb.LineGrid3D | None = None) -> rrb.Blueprint:
+    """The room map's screen: the 3D map large on the left, on a dark
+    background; beside it the status line, the drone's camera, and the share
+    of frames tracked. The per-frame state log stays in the recording but off
+    the screen, and Rerun's side panels start collapsed. floor_grid, once the
+    floor is known, lays a grid on it; until then there is none."""
+    return rrb.Blueprint(
+        rrb.Horizontal(
+            rrb.Spatial3DView(
+                origin="world",
+                name="Room map",
+                background=rrb.Background(kind=rrb.BackgroundKind.GradientDark),
+                line_grid=floor_grid or rrb.LineGrid3D(visible=False),
+            ),
+            rrb.Vertical(
+                rrb.TextDocumentView(origin="slam/status", name="Status"),
+                rrb.Spatial2DView(
+                    origin="world/camera/image",
+                    name="Drone camera",
+                    background=CAMERA_BACKGROUND,
+                ),
+                rrb.TimeSeriesView(
+                    origin="slam/tracked_percent",
+                    name="Frames tracked (%)",
+                    axis_y=rrb.ScalarAxis(range=(0.0, 100.0)),
+                    plot_legend=rrb.PlotLegend(visible=False),
+                ),
+                row_shares=SIDE_ROW_SHARES,
+            ),
+            column_shares=[MAP_SHARE, SIDE_SHARE],
+        ),
+        collapse_panels=True,
+    )
+
+
+def floor_grid(up: np.ndarray, offset_m: float) -> rrb.LineGrid3D:
+    """A grid on the floor of a map in metres: the plane where a point's
+    height, its position along up plus offset_m, is zero."""
+    up = np.asarray(up, dtype=float) / np.linalg.norm(up)
+    return rrb.LineGrid3D(
+        visible=True,
+        spacing=GRID_SPACING_M,
+        plane=rr.encodings.Plane3D(normal=up, distance=-offset_m),
+        color=GRID_COLOUR,
+    )
+
+
+def height_colours(points: np.ndarray, up: np.ndarray) -> np.ndarray:
+    """An (n, 3) array of colours for map points by their height along up,
+    from LOW_COLOUR to HIGH_COLOUR across HEIGHT_PERCENTILES of the heights."""
+    heights = np.asarray(points, dtype=float) @ (np.asarray(up, dtype=float) / np.linalg.norm(up))
+    if len(heights) == 0:
+        return np.zeros((0, 3), dtype=np.uint8)
+    low, high = np.percentile(heights, HEIGHT_PERCENTILES)
+    share = np.full(len(heights), 0.5) if high <= low else (heights - low) / (high - low)
+    share = np.clip(share, 0.0, 1.0)[:, None]
+    low_c, mid_c, high_c = (np.array(c, dtype=float) for c in (LOW_COLOUR, MID_COLOUR, HIGH_COLOUR))
+    lower = low_c + (mid_c - low_c) * (share * 2)
+    upper = mid_c + (high_c - mid_c) * (share * 2 - 1)
+    return np.rint(np.where(share < 0.5, lower, upper)).astype(np.uint8)
+
 
 # The Tello's picture size, and a focal length and centre that are only a rough
 # guess (the real calibration is in drone/camera). Enough to draw the frustum.
@@ -25,7 +111,7 @@ PATH_EVERY = 10
 # JPEG quality of the video frames in the viewer and the .rrd file.
 JPEG_QUALITY = 75
 # Map points are drawn this big, in screen points, so they stay visible at any zoom.
-POINT_RADIUS_UI = 2.0
+POINT_RADIUS_UI = 2.5
 
 
 class SlamViewer:
@@ -48,13 +134,21 @@ class SlamViewer:
         self._status = LockStatus()
         # Frames whose result came, how many were OK, and the newest frame's index.
         self._seen = self._ok = self._last_index = 0
+        # The sum of the posed cameras' up directions, for colouring points by
+        # height while the map has no metres yet.
+        self._up_sum = np.zeros(3)
         self._stream = rr.RecordingStream("heimdall_room_map")
+        layout = room_map_layout()
         if rrd_path is None:
             # rr.spawn, not RecordingStream.spawn: only rr.spawn takes the
             # viewer's path (rerun 0.44).
-            rr.spawn(executable_path=self._viewer_executable(), recording=self._stream)
+            rr.spawn(
+                executable_path=self._viewer_executable(),
+                recording=self._stream,
+                default_blueprint=layout,
+            )
         else:
-            self._stream.save(rrd_path)
+            self._stream.save(rrd_path, default_blueprint=layout)
         self._stream.log("world", rr.ViewCoordinates.RDF, static=True)
         self._stream.log(
             "world/camera/image",
@@ -64,6 +158,7 @@ class SlamViewer:
                 resolution=[width, height],
                 camera_xyz=rr.ViewCoordinates.RDF,
                 image_plane_distance=0.3,
+                color=FRUSTUM_COLOUR,
             ),
             static=True,
         )
@@ -106,7 +201,10 @@ class SlamViewer:
             self._follow_map(result.map_id)
             status = self._status.update(result)
             if status is not None:
-                self._stream.log("slam/status", rr.TextDocument(status))
+                # A markdown heading, so the status reads from across the room.
+                self._stream.log(
+                    "slam/status", rr.TextDocument(f"# {status}", media_type="text/markdown")
+                )
             self._stream.log("slam/state", rr.TextLog(result.state))
             self._ok += result.state == OK_STATE
             self._seen += 1
@@ -115,6 +213,7 @@ class SlamViewer:
             if result.pose is None:
                 return
             rotation, position = result.pose[:3, :3], result.pose[:3, 3]
+            self._up_sum -= rotation[:, 1]
             self._stream.log("world/camera", rr.Transform3D(translation=position, mat3x3=rotation))
             self._path.append(position.tolist())
             self._posed += 1
@@ -134,13 +233,22 @@ class SlamViewer:
             )
             self._path = []
             self._posed = 0
+            self._up_sum = np.zeros(3)
         self._map_id = map_id
+
+    def _live_up(self) -> np.ndarray:
+        """The map's up as the posed cameras' mean up so far. The Tello's
+        camera points about 12 degrees down, so this is only close enough for
+        colours; the metres view uses the up fitted from the heights."""
+        size = np.linalg.norm(self._up_sum)
+        return DEFAULT_UP if size == 0 else self._up_sum / size
 
     def _log_path(self) -> None:
         """Logs the whole path so far as one line. Call with the lock held."""
         if len(self._path) > 1:
             self._stream.log(
-                "world/path", rr.LineStrips3D([self._path], radii=rr.Radius.ui_points(1.5))
+                "world/path",
+                rr.LineStrips3D([self._path], radii=rr.Radius.ui_points(2.0), colors=[PATH_COLOUR]),
             )
 
     def log_map(self, points: MapPoints) -> None:
@@ -153,25 +261,44 @@ class SlamViewer:
             self._set_time(points.index)
             self._stream.log(
                 "world/map",
-                rr.Points3D(points.points, radii=rr.Radius.ui_points(POINT_RADIUS_UI)),
+                rr.Points3D(
+                    points.points,
+                    radii=rr.Radius.ui_points(POINT_RADIUS_UI),
+                    colors=height_colours(points.points, self._live_up()),
+                ),
             )
 
     def log_in_metres(
-        self, scale: float, poses: list[np.ndarray], points: MapPoints | None, note: str
+        self,
+        scale: float,
+        poses: list[np.ndarray],
+        points: MapPoints | None,
+        note: str,
+        up: np.ndarray | None = None,
+        offset_m: float | None = None,
     ) -> None:
         """At the end of the run, shows one map in metres: its camera path,
         its points, the camera, and a 1 m bar at the path's start, all scaled
         by scale (metres per map unit), with a note saying so. poses are that
-        map's camera-to-world 4x4s in order."""
+        map's camera-to-world 4x4s in order. With the fitted up and the
+        Tello's height at the map's origin (offset_m), the points are coloured
+        by their height along that up, and a grid is laid on the floor."""
         with self._lock:
             self._set_time(self._last_index)
             self._path = [(scale * pose[:3, 3]).tolist() for pose in poses]
             self._log_path()
+            colour_up = self._live_up() if up is None else up
             if points is not None:
                 self._stream.log(
                     "world/map",
-                    rr.Points3D(scale * points.points, radii=rr.Radius.ui_points(POINT_RADIUS_UI)),
+                    rr.Points3D(
+                        scale * points.points,
+                        radii=rr.Radius.ui_points(POINT_RADIUS_UI),
+                        colors=height_colours(points.points, colour_up),
+                    ),
                 )
+            if up is not None and offset_m is not None:
+                self._stream.send_blueprint(room_map_layout(floor_grid(up, offset_m)))
             if poses:
                 last = poses[-1]
                 self._stream.log(

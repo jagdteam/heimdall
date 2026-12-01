@@ -16,6 +16,7 @@ class KeptStream:
     def __init__(self) -> None:
         """Starts empty."""
         self.logged: list[tuple[str, object]] = []
+        self.blueprints: list = []
 
     def log(self, path: str, *archetypes, static: bool = False) -> None:
         """Keeps each archetype with its path."""
@@ -23,6 +24,10 @@ class KeptStream:
 
     def set_time(self, *args, **kwargs) -> None:
         """Time is not checked here."""
+
+    def send_blueprint(self, blueprint, **kwargs) -> None:
+        """Keeps each screen layout sent."""
+        self.blueprints.append(blueprint)
 
     def flush(self) -> None:
         """Nothing to flush."""
@@ -107,7 +112,80 @@ def test_the_status_panel_changes_only_when_the_status_does(tmp_path):
     for index, state in enumerate(states):
         pose = np.eye(4) if state == "OK" else None
         viewer.log_result(FrameResult(index, index / 30, state, pose, 0))
-    assert texts(stream.at("slam/status", rr.TextDocument)) == [STARTING, TRACKING, LOST, TRACKING]
+    shown = texts(stream.at("slam/status", rr.TextDocument))
+    assert all(text.startswith("# ") for text in shown)
+    assert [text.removeprefix("# ") for text in shown] == [STARTING, TRACKING, LOST, TRACKING]
+
+
+def views(container) -> list:
+    """Every view in a layout container, depth first."""
+    found = []
+    for part in container.contents:
+        found.extend(views(part) if hasattr(part, "kind") else [part])
+    return found
+
+
+def test_the_screen_shows_the_map_large_with_status_camera_and_tracking_beside_it():
+    """The 3D map takes three quarters of the width; beside it, the status, the
+    drone's camera and the share of frames tracked. The per-frame state log is
+    left off the screen, and Rerun's side panels are collapsed."""
+    import rerun.blueprint as rrb
+
+    from heimdall_drone.slam.viewer import room_map_layout
+
+    layout = room_map_layout()
+    assert layout.collapse_panels
+    root = layout.root_container
+    assert isinstance(root, rrb.Horizontal)
+    shares = list(root.column_shares)
+    assert shares[0] / sum(shares) >= 0.7
+    map_view = root.contents[0]
+    assert isinstance(map_view, rrb.Spatial3DView)
+    assert str(map_view.origin) == "world"
+    beside = {str(view.origin): type(view) for view in views(root.contents[1])}
+    assert beside == {
+        "slam/status": rrb.TextDocumentView,
+        "world/camera/image": rrb.Spatial2DView,
+        "slam/tracked_percent": rrb.TimeSeriesView,
+    }
+    assert "slam/state" not in {str(view.origin) for view in views(root)}
+
+
+def colours(points: rr.Points3D) -> list[tuple[int, int, int]]:
+    """Each point's colour as (r, g, b)."""
+    packed = points.colors.as_arrow_array().to_pylist()
+    return [((c >> 24) & 255, (c >> 16) & 255, (c >> 8) & 255) for c in packed]
+
+
+def test_map_points_are_coloured_from_low_to_high(tmp_path):
+    """Up is the camera's up (its y axis points down): the lowest point gets
+    the low colour and the highest the high colour."""
+    from heimdall_drone.slam.viewer import HIGH_COLOUR, LOW_COLOUR
+
+    viewer, stream = viewer_with_kept_stream(tmp_path)
+    viewer.log_result(ok(0, 0.0, 0))
+    points = np.array([[0.0, 1.0, 2.0], [0.0, 0.0, 2.0], [0.0, -1.0, 2.0]])
+    viewer.log_map(MapPoints(0, points, 0))
+    shown = colours(stream.at("world/map", rr.Points3D)[-1])
+    assert shown[0] == LOW_COLOUR
+    assert shown[2] == HIGH_COLOUR
+    assert shown[1] not in (LOW_COLOUR, HIGH_COLOUR)
+
+
+def test_the_map_in_metres_lays_a_grid_on_the_floor(tmp_path):
+    """With the map's up and the Tello's height at the map's origin, the
+    metres view sends a layout whose 3D grid lies on the floor: the plane
+    1.2 m below the origin along up."""
+    viewer, stream = viewer_with_kept_stream(tmp_path)
+    poses = [ok(i, 0.1 * i, 0).pose for i in range(5)]
+    up = np.array([0.0, -1.0, 0.0])
+    viewer.log_in_metres(2.0, poses, None, "in metres", up=up, offset_m=1.2)
+    assert len(stream.blueprints) == 1
+    map_view = stream.blueprints[-1].root_container.contents[0]
+    grid = map_view.properties["LineGrid3D"]
+    assert grid.visible.as_arrow_array().to_pylist() == [True]
+    normal_and_distance = grid.plane.as_arrow_array().to_pylist()[0]
+    assert normal_and_distance == pytest.approx([0.0, -1.0, 0.0, -1.2])
 
 
 def test_the_map_in_metres_scales_path_points_and_camera_and_adds_a_1_m_bar(tmp_path):

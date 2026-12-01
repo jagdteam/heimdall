@@ -57,7 +57,8 @@ class TrackedPose:
 class ScaleFit:
     """A scale fit: metres per map unit, or None when refused (reason says
     why, and is empty when accepted), its R squared, the frames used, the
-    map they are in, the climb they cover, and the map's up direction."""
+    map they are in, the climb they cover, the map's up direction, and the
+    Tello's height at the map's origin."""
 
     scale: float | None
     r2: float
@@ -66,6 +67,9 @@ class ScaleFit:
     height_range_m: float
     reason: str
     up: np.ndarray | None = None
+    # The Tello's height above the floor at the map's origin, in metres: a map
+    # point p is scale * (p . up) + offset_m above the floor.
+    offset_m: float = 0.0
 
 
 def file_name(path: str) -> str:
@@ -164,7 +168,7 @@ def fit_scale(poses: list[TrackedPose], heights: Heights) -> ScaleFit:
         return ScaleFit(None, r2, len(group), map_id, climbed, reason)
     if scale <= 0:
         return ScaleFit(None, r2, len(group), map_id, climbed, "the map's up is the Tello's down")
-    return ScaleFit(float(scale), r2, len(group), map_id, climbed, "", up)
+    return ScaleFit(float(scale), r2, len(group), map_id, climbed, "", up, float(offset))
 
 
 def map_up(positions: np.ndarray, tello: np.ndarray, camera_up: np.ndarray) -> np.ndarray:

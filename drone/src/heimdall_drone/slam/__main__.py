@@ -116,7 +116,14 @@ def show_scale(bridge: SlamBridge, heights: Heights, viewer: SlamViewer) -> str:
     )
     same_map = [tracked.pose for tracked in poses if tracked.map_id == fit.map_id]
     note = f"path, map and camera in metres from here: {line}"
-    viewer.log_in_metres(fit.scale, same_map, bridge.map_points.get(fit.map_id), note)
+    viewer.log_in_metres(
+        fit.scale,
+        same_map,
+        bridge.map_points.get(fit.map_id),
+        note,
+        up=fit.up,
+        offset_m=fit.offset_m,
+    )
     return line
 
 
