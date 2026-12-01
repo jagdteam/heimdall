@@ -65,7 +65,8 @@ def topic_node(topic: str) -> str:
 
 class ReadingPipeline:
     """Checks each message, stores the result, and keeps Nodes up to date.
-    handle() is called by one thread at a time, the subscriber's worker."""
+    handle() is called by one thread at a time, the subscriber's worker;
+    start() also by the 5 s state tick."""
 
     def __init__(
         self,
@@ -84,12 +85,15 @@ class ReadingPipeline:
         self._stopping = stopping
         self._retry_seconds = retry_seconds
         self._started: set[str] = set()
+        # The reading worker and the 5 s state tick both start nodes, so one at
+        # a time: a node is read back once, and before any of its readings is checked.
+        self._starting = threading.Lock()
 
     def handle(self, topic: str, payload: bytes) -> Accepted | Rejected:
         """Checks one message and returns what the check decided once it is
         stored, so the subscriber may confirm it. Raises NotStored when the
         server stops first."""
-        self._start(topic_node(topic))
+        self.start(topic_node(topic))
         at_ms = now_ms()
         result = self._checker.check(topic, payload, at_ms)
         if isinstance(result, Rejected):
@@ -115,15 +119,18 @@ class ReadingPipeline:
         self._log_order(reading, before)
         return result
 
-    def _start(self, node: str) -> None:
-        """Fills in where the node left off from InfluxDB, the first time the
-        node sends anything, so a restart does not reopen replays. An id the
-        schema does not allow is never sent to InfluxDB; the checks drop it."""
-        if node in self._started or not NODE_ID.fullmatch(node):
-            return
-        position = self._retrying(lambda: self._store.position(node))
-        self._nodes.start_from(node, position)
-        self._started.add(node)
+    def start(self, node: str) -> None:
+        """Fills in where the node left off from InfluxDB, at the first state
+        tick or the node's first message, whichever comes first, so a restart
+        neither reopens replays nor forgets the node's state. An id the schema
+        does not allow is never sent to InfluxDB; the checks drop it. Raises
+        NotStored when the server stops while InfluxDB is down."""
+        with self._starting:
+            if node in self._started or not NODE_ID.fullmatch(node):
+                return
+            position = self._retrying(lambda: self._store.position(node))
+            self._nodes.start_from(node, position)
+            self._started.add(node)
 
     def _log_order(self, reading: Reading, before: tuple[int, int] | None) -> None:
         """Logs a new boot, or a gap in seq within one boot: readings the node

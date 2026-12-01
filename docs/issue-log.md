@@ -9,6 +9,20 @@ Significant bugs found and discussed, newest first: when each was found, when it
 - The problem: the fit took the map's down as the mean of the camera's y axis, assuming the camera looks level. The Tello's camera points about 12 degrees down (11 and 13 degrees on those flights), so flying toward the board read as climbing, and the map's height stopped following the Tello's.
 - The fix: `slam/scale.py` fits up from the data, as the direction along which the camera's positions best follow the Tello's heights, and falls back to the camera's own up when that leans more than 30 degrees from it (a climb tied to forward flight, where the two cannot be told apart). Both flights now fit (R² 0.97 and 0.93), and on the 17:10 flight the gap between the tape marks at 3.07 m and 1.96 m came out 1.11 m for 1.12 m. A new test flies a camera pitched 12 degrees down; it gave 1.75 m per unit for 2.5 before the fix.
 
+## A button press after a tamper turned the node ok again (HMDL-63)
+
+- Found: 2026-11-23, in review of the tamper button behaviour.
+- Resolved: 2026-11-23, by the pull request for HMDL-63.
+- The problem: a short press re-arms the node and a 3 s hold disarms it, and both set `tamper` back to `false`. The server's node state looked only at the newest reading, so the next reading after a press brought the node back to `ok` (or `unarmed`), and whoever moved the node erased the evidence.
+- The fix: the server holds `tamper` from the first reading that says so until an operator runs `clear-tamper`, which writes a `node_tamper_clear` point (ADR 0006). At start and at every 5 s state tick it reads the newest clear back, so a clear works without a restart, and a tamper reading at or after it keeps the node held, so a restart does not end the hold either. The clear records who ran it, and refuses a node with no key. `tests/test_tamper_hold.py` covers the state, `tests/test_live_tamper_clear.py` the clear on a running server, and `tests/test_clear_tamper.py` the command and the restart on a real InfluxDB. No node change.
+
+## A restart forgot each node's recent drops and newest reading (HMDL-60)
+
+- Found: 2026-11-16, in review of #22, which added the node state and the ack.
+- Resolved: 2026-11-23, by the pull request for HMDL-60.
+- The problem: at start the server read back only where each node left off, not when its last counted drop was or its newest reading. A `bad_signature` drop, a restart 10 s later, and a good reading 5 s after that got an `ok` ack, though the schema keeps the node `rejecting` for 60 s. Until a node's first message after a restart, its state was `stale` with no `age_s`, even if its newest reading said `tamper`. Separately, the 5 s tick read a node's state and its reading's age under two separate locks, so a reading landing in between could store `stale` with an `age_s` of 0.1.
+- The fix: `Store.position` also reads back the node's newest reading whole and its newest `node_reject` other than `duplicate`, and the state tick reads every node back before its first state. The tick takes the state and the age from one locked call. `tests/test_restart_state.py` covers the restart on a real InfluxDB, and `tests/test_state_tick.py` the 5 s cadence and the race.
+
 ## The late-flag ceiling alert test failed once when a check ran late (HMDL-87)
 
 - Found: 2026-11-23, as a one-off failure ("inactive", expected "firing") while testing HMDL-86; it passed on a rerun.

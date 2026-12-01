@@ -3,10 +3,13 @@ and where InfluxDB is, read from .env at the repo root (.env.example lists
 every key)."""
 
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from dotenv import dotenv_values
 
 # The password placeholder in .env.example; a server must never run with it.
 # Ruff's S105 reads this as a hardcoded password; it is the known placeholder that is refused.
@@ -19,6 +22,21 @@ MQTT_USERNAME = "server"
 
 class SettingsError(ValueError):
     """A setting is missing, still a .env.example placeholder, or not a valid value."""
+
+
+def read_env(env_file: Path) -> dict[str, str]:
+    """Reads every value from the env file. A variable already set in the
+    shell wins over the file, as usual for .env files. Values are read as
+    written, with no ${...} filled in, so a $ in a password is seen and refused."""
+    if not env_file.is_file():
+        raise SettingsError(f"no env file at {env_file}; copy .env.example to .env (README.md)")
+    values = {
+        key: value
+        for key, value in dotenv_values(env_file, interpolate=False).items()
+        if value is not None
+    }
+    values.update(os.environ)
+    return values
 
 
 @dataclass(frozen=True)
@@ -47,7 +65,7 @@ class Settings:
             mqtt_port=_port(env),
             mqtt_password=_password(env),
             ca_file=_path(env, "MQTT_CA_FILE", base_dir),
-            node_key_file=_path(env, "NODE_PUBLIC_KEY_PATH", base_dir),
+            node_key_file=node_key_path(env, base_dir),
             server_key_file=server_key_path(env, base_dir),
         )
 
@@ -138,6 +156,12 @@ def server_key_path(env: Mapping[str, str], base_dir: Path) -> Path:
     """Returns SERVER_PRIVATE_KEY_PATH, taking a relative one from base_dir.
     The make-server-key command needs only this setting."""
     return _path(env, "SERVER_PRIVATE_KEY_PATH", base_dir)
+
+
+def node_key_path(env: Mapping[str, str], base_dir: Path) -> Path:
+    """Returns NODE_PUBLIC_KEY_PATH, taking a relative one from base_dir. The
+    clear-tamper command needs it to refuse a node the server has no key for."""
+    return _path(env, "NODE_PUBLIC_KEY_PATH", base_dir)
 
 
 def _path(env: Mapping[str, str], key: str, base_dir: Path) -> Path:
