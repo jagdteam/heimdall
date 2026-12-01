@@ -30,7 +30,7 @@ export class ControllerHome extends ControllerHold {
     });
   }
 
-  /** What the Home button shows: unavailable with the reason, off, or the current step; plus the Set home gap. */
+  /** What the Home button shows: unavailable with the reason, off, or the current step; plus the Set home board size. */
   protected override homeInfo(): HomeInfo {
     const target = this.homeTarget;
     if (this.homing) return { state: this.homeMath.current, reason: null, targetDs: target };
@@ -63,18 +63,18 @@ export class ControllerHome extends ControllerHold {
     this.homeTimer = setInterval(() => this.homeStep(), HOME_TICK_MS);
     this.opts.recorder?.record({ type: "home", on: true, why: source, targetDs: this.homeTarget });
     const face = faceYaw === null ? "look first" : `face ${faceYaw} deg first`;
-    this.addLog(`Home on (${face}, land at LED gap ${this.homeTarget ?? "default"} px)`);
+    this.addLog(`Home on (${face}, land at board size ${this.homeTarget ?? "default"} px)`);
     this.homeStep();
     return { ok: true };
   }
 
-  /** Keep the newest fresh beacon's LED gap as the landing target. Refused without a fresh beacon showing both LEDs. */
+  /** Keep the board size of the fresh beacon readings (median) as the landing target. Refused without a fresh beacon. */
   setHome(): ActionResult {
     const ds = this.homeMath.freshDs(Date.now());
-    if (ds === null) return { ok: false, message: "No fresh beacon with both LEDs to set home from" };
+    if (ds === null) return { ok: false, message: "No fresh beacon to set home from" };
     this.homeTarget = ds;
     this.opts.recorder?.record({ type: "home-set", targetDs: ds });
-    this.addLog(`Home set: land at LED gap ${ds.toFixed(1)} px`);
+    this.addLog(`Home set: land at board size ${ds.toFixed(1)} px`);
     return { ok: true };
   }
 

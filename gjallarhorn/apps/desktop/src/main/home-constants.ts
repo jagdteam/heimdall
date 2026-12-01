@@ -1,4 +1,4 @@
-/** Home mode tuning (HMDL-93), all in one place. Times in ms, sticks in rc units of 100, gaps in pixels. */
+/** Home mode tuning (HMDL-93), all in one place. Times in ms, sticks in rc units of 100, sizes in pixels. */
 
 /** No Home axis goes past this (of 100), the same cap as Hold. */
 export const MAX_NUDGE = 20;
@@ -14,17 +14,19 @@ export const SETTLE_MS = 300;
 export const MAX_STEPS = 12;
 /** A beacon message older than this counts as no beacon. */
 export const STALE_MS = 1000;
+/** How many recent beacon readings Home takes the median of (one wild reading cannot swing it). */
+export const SMOOTH_N = 7;
 /** Yaw rc per pixel the beacon sits off the picture centre. */
 export const K_YAW = 0.1;
 /** The beacon counts as centred inside this many pixels of the picture centre. */
-export const CENTRE_PX = 40;
+export const CENTRE_PX = 60;
 /** How long the beacon must stay centred before the approach starts. */
-export const CENTRED_MS = 500;
+export const CENTRED_MS = 300;
 /** Forward rc during the approach. */
 export const APPROACH_FB = 15;
-/** The LED gap in pixels that means "home" when no Set home target was taken. */
+/** The board's size in px (the finder's ds) that means "home" when no Set home target was taken; placeholder, calibrate on the table (home-fix C3). */
 export const DEFAULT_LAND_DS = 60;
-/** How long the gap must stay at or over the target before landing. */
+/** How long the board size must stay at or over the target before landing. */
 export const CLOSE_MS = 500;
 /** How long to hover after losing the beacon before looking again. */
 export const LOST_HOVER_MS = 1000;

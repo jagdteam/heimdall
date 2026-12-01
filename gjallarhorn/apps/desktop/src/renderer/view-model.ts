@@ -29,7 +29,7 @@ export interface ViewModel {
   homeLabel: string;
   /** The Home button tooltip: the reason when unavailable, the keys otherwise. */
   homeTitle: string;
-  /** The Set home button text, with the kept LED gap when there is one. */
+  /** The Set home button text, with the kept board size when there is one. */
   setHomeLabel: string;
   showLostBanner: boolean;
   batteryText: string;

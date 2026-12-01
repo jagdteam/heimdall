@@ -69,7 +69,7 @@ export interface Snapshot {
   recording: boolean;
   /** Hold mode: its state for the button, and why it is unavailable. */
   hold: HoldInfo;
-  /** Home mode (HMDL-93): its state for the button, why it is unavailable, and the Set home LED gap. */
+  /** Home mode (HMDL-93): its state for the button, why it is unavailable, and the Set home board size. */
   home: HomeInfo;
 }
 
@@ -80,7 +80,7 @@ export interface HomeInfo {
   state: HomeState;
   /** Why Home is unavailable; null otherwise. Never holds the tracker key. */
   reason: string | null;
-  /** The LED gap in pixels Set home kept as the landing target; null for the default. */
+  /** The board size in pixels Set home kept as the landing target; null for the default. */
   targetDs: number | null;
 }
 

@@ -90,7 +90,7 @@ function HoldButton({ vm, hold }: { vm: ViewModel; hold: HoldControl }) {
   );
 }
 
-/** Home (fly back to the node's LEDs and land) and Set home (keep the LED gap seen now as the landing size). */
+/** Home (fly back to the node's LEDs and land) and Set home (keep how big the board looks now as the landing size). */
 function HomeButtons({ vm }: { vm: ViewModel }) {
   return (
     <>
@@ -99,7 +99,7 @@ function HomeButtons({ vm }: { vm: ViewModel }) {
       </button>
       <button
         className="small"
-        title="Hover where the drone should land, facing the node, then press: keeps the LED gap seen now as the landing size."
+        title="Hover where the drone should land, facing the node, then press: keeps how big the board looks now as the landing size."
         onClick={() => report("setHome", window.gjallarhorn.setHome())}
       >
         {vm.setHomeLabel}

@@ -16,6 +16,7 @@ import {
   MAX_STEPS,
   SEARCH_YAW,
   SETTLE_MS,
+  SMOOTH_N,
   STALE_MS,
   TURN_MS,
 } from "./home-constants";
@@ -33,7 +34,20 @@ export interface HomeTick {
   giveUp: boolean;
 }
 
+/** The smoothed numbers Home steers on: the median dx and the median board size. */
+interface Reading {
+  dx: number;
+  ds: number;
+}
+
 const ZERO: Nudge = { lr: 0, fb: 0, ud: 0, yaw: 0 };
+
+/** The middle value of a list (the mean of the middle two when the count is even). */
+function median(v: number[]): number {
+  const a = [...v].sort((x, y) => x - y);
+  const mid = a.length >> 1;
+  return a.length % 2 === 1 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+}
 
 /** An angle difference folded into -180..180, so the turn goes the short way. */
 function wrapDeg(d: number): number {
@@ -46,15 +60,16 @@ function limit(v: number): number {
 }
 
 /**
- * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them, fly in until
- * their gap reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
+ * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them (steering on the median of the last SMOOTH_N readings), fly in until
+ * their board size reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
  */
 export class HomeController {
   private step: HomeStep = "search-turn";
   private stepAt = 0;
   private steps = 0;
   private target = DEFAULT_LAND_DS;
-  private last: TrackerMessage | null = null;
+  private recent: TrackerMessage[] = [];
+  private minTs = 0;
   private centredSince: number | null = null;
   private faceYaw: number | null = null;
   private yaw: number | null = null;
@@ -64,7 +79,7 @@ export class HomeController {
 
   /**
    * Begin a return: forget the old run, turn to faceYaw (the takeoff heading) if given, else look where it points.
-   * targetDs is the Set home gap, or null for the default.
+   * targetDs is the Set home board size, or null for the default.
    */
   start(nowMs: number, targetDs: number | null, faceYaw: number | null = null): void {
     this.target = targetDs ?? DEFAULT_LAND_DS;
@@ -83,13 +98,15 @@ export class HomeController {
 
   /** A beacon message; only seen ones (ok true) are kept. Kept even while Home is off, so Set home can read it. */
   onBeacon(msg: TrackerMessage): void {
-    if (msg.ok) this.last = msg;
+    if (!msg.ok) return;
+    this.recent.push(msg);
+    if (this.recent.length > SMOOTH_N) this.recent.shift();
   }
 
-  /** The gap of the newest fresh beacon with both LEDs seen, for Set home; null when there is none. */
+  /** The board size (median ds of the fresh readings with ds above 1), for Set home; null when there is none. */
   freshDs(nowMs: number): number | null {
-    const m = this.fresh(nowMs);
-    return m && m.ds > 1 ? m.ds : null;
+    const v = this.recent.filter((m) => nowMs - m.ts <= STALE_MS && m.ds > 1).map((m) => m.ds);
+    return v.length > 0 ? median(v) : null;
   }
 
   /** The current step, for the log and the button. */
@@ -100,6 +117,7 @@ export class HomeController {
   /** The step for now and the sticks to send. Call about every 100 ms and on each beacon message. */
   tick(nowMs: number): HomeTick {
     const seen = this.fresh(nowMs);
+    const s: Reading | null = seen ? (this.smoothed(nowMs) ?? { dx: seen.dx, ds: seen.ds }) : null;
     switch (this.step) {
       case "face": {
         const err = this.faceYaw === null || this.yaw === null ? 0 : wrapDeg(this.faceYaw - this.yaw);
@@ -117,9 +135,9 @@ export class HomeController {
         }
         return this.out({ ...ZERO, yaw: SEARCH_YAW });
       case "search-look":
-        if (seen && seen.ts >= this.stepAt + SETTLE_MS) {
+        if (seen && s && seen.ts >= this.stepAt + SETTLE_MS) {
           this.enter("centre", nowMs);
-          return this.centre(seen, nowMs);
+          return this.centre(s, nowMs);
         }
         if (nowMs - this.stepAt >= LOOK_MS) {
           this.steps++;
@@ -129,15 +147,15 @@ export class HomeController {
         }
         return this.out(ZERO);
       case "centre":
-        if (!seen) return this.lose(nowMs);
-        return this.centre(seen, nowMs);
+        if (!s) return this.lose(nowMs);
+        return this.centre(s, nowMs);
       case "approach":
-        if (!seen) return this.lose(nowMs);
-        return this.approach(seen, nowMs);
+        if (!s) return this.lose(nowMs);
+        return this.approach(s, nowMs);
       case "lost":
-        if (seen && seen.ts >= this.stepAt) {
+        if (seen && s && seen.ts >= this.stepAt) {
           this.enter("centre", nowMs);
-          return this.centre(seen, nowMs);
+          return this.centre(s, nowMs);
         }
         if (nowMs - this.stepAt >= LOST_HOVER_MS) {
           this.steps = 0;
@@ -154,13 +172,22 @@ export class HomeController {
 
   /** The newest seen beacon if it is fresh, else null. */
   private fresh(nowMs: number): TrackerMessage | null {
-    return this.last && nowMs - this.last.ts <= STALE_MS ? this.last : null;
+    const last = this.recent[this.recent.length - 1];
+    return last && nowMs - last.ts <= STALE_MS ? last : null;
+  }
+
+  /** The median dx and ds of the fresh readings taken after minTs, or null if there are none. */
+  private smoothed(nowMs: number): Reading | null {
+    const v = this.recent.filter((m) => nowMs - m.ts <= STALE_MS && m.ts >= this.minTs);
+    if (v.length === 0) return null;
+    return { dx: median(v.map((m) => m.dx)), ds: median(v.map((m) => m.ds)) };
   }
 
   /** Move to a step, noting when. */
   private enter(step: HomeStep, nowMs: number): void {
     this.step = step;
     this.stepAt = nowMs;
+    if (step === "search-look") this.minTs = nowMs + SETTLE_MS;
     if (step === "centre") this.centredSince = null;
     if (step === "approach") {
       this.approachAt = nowMs;
@@ -169,7 +196,7 @@ export class HomeController {
   }
 
   /** Turn toward the beacon; once it stays centred for CENTRED_MS, start the approach. */
-  private centre(m: TrackerMessage, nowMs: number): HomeTick {
+  private centre(m: Reading, nowMs: number): HomeTick {
     if (Math.abs(m.dx) < CENTRE_PX) {
       this.centredSince ??= nowMs;
       if (nowMs - this.centredSince >= CENTRED_MS) {
@@ -182,8 +209,8 @@ export class HomeController {
     return this.out({ ...ZERO, yaw: limit(K_YAW * m.dx) });
   }
 
-  /** Keep centring and fly forward until the LED gap reaches the target for CLOSE_MS, then land; give up if it takes too long. */
-  private approach(m: TrackerMessage, nowMs: number): HomeTick {
+  /** Keep centring and fly forward until the board size reaches the target for CLOSE_MS, then land; give up if it takes too long. */
+  private approach(m: Reading, nowMs: number): HomeTick {
     if (nowMs - this.approachAt > APPROACH_MAX_MS) return this.out(ZERO, true);
     const yaw = Math.abs(m.dx) < CENTRE_PX / 2 ? 0 : limit(K_YAW * m.dx);
     if (m.ds >= this.target) {
