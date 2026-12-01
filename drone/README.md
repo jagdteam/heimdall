@@ -92,7 +92,13 @@ Ultralytics sends anonymous usage reports online by default; loading the people 
 - **Suggested turn.** The smallest turn in place that faces an open slice, positive to the right as the Tello's `cw`, with how far that way is open. Never a sideways slide: the camera cannot see beside the drone.
 - **Floor.** The camera cannot see below the drone, so `climb_needed_m` uses the Tello's downward sensor: under 0.5 m above the floor, it says how far to climb.
 
-The distances need the depth model, which is not in this package yet: it goes in after the room map's branch lands, which pins its own dependencies. The scale setting fixes the model's constant error on the Tello's lens once step 5 measures it.
+The distances come from `heimdall_drone.depth.model`: Depth Anything V2 Metric Indoor, Small by default (about 15 depth maps a second on an Apple M5, the model alone), or Base with `--model base` (steadier, about 5.5 a second). The scale setting fixes the model's constant error on the Tello's lens once step 5 measures it. To run both over a recorded flight:
+
+```
+.venv/bin/python -m heimdall_drone.depth.run flight.mp4 --log flight.jsonl --video keepout.mp4 --pictures out/
+```
+
+It prints the model's speed, the nearest thing in view over the clip, each change of the signal with why and the suggested turn, and, with the flight's Gjallarhorn log, when the drone was under 0.5 m above the floor. `--video` writes every frame as the camera with red under 1 m and amber from 1 to 2 m beside a top-down map with the blocked slices and the suggested heading; `--pictures` saves one at each change and every 5 s. The first run downloads the model (about 100 MB) from Hugging Face. Footage and the pictures made from it stay out of git (decision 0009).
 
 ## Tests
 
