@@ -154,7 +154,7 @@ def test_the_command_counts_a_clip_with_the_real_model(tmp_path):
 @needs_model
 def test_the_command_exits_1_when_the_check_fails(tmp_path):
     """A failed check exits 1, so a script can tell. It loads the real model, so it
-    is skipped when drone/models/yolov8s.pt is missing."""
+    is skipped when the model's weights are missing."""
     image = np.zeros((120, 160, 3), np.uint8)
     write_image_mp4(tmp_path / "empty.mp4", image, 2)
     manifest = write_manifest(tmp_path, "empty.mp4,3\n")

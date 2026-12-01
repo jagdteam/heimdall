@@ -1,4 +1,4 @@
-"""The people count: YOLOv8 finds the people in each frame and ByteTrack
+"""The people count: YOLO finds the people in each frame and ByteTrack
 follows each one from frame to frame, both through Ultralytics, run natively so
 they can use the Mac's GPU (decision 0007). In this repo "track" means only the
 TAK map's term (CONTRIBUTING.md), so the code here says find and follow."""
@@ -21,9 +21,11 @@ events.enabled = False
 
 # drone/models/, where the model weights are downloaded on first use; git ignores it.
 MODELS = Path(__file__).resolve().parents[2] / "models"
-# The default model: YOLOv8s found all 4 people in Ultralytics' bus photo, where
-# YOLOv8n found 3, at about 15 ms a frame on an M-series GPU.
-DEFAULT_WEIGHTS = MODELS / "yolov8s.pt"
+# The default model. On the 2026-11-24 people clips (two people, 2,212 frames),
+# YOLO26s counted exactly 2 in 93% of frames and a person too many in 2%, against
+# 89% and 5% for YOLOv8s and 87% and 12% for YOLO11s, at 12 to 14 ms a frame for
+# all three on an M-series GPU. An extra person is the worse mistake on screen.
+DEFAULT_WEIGHTS = MODELS / "yolo26s.pt"
 # YOLO's class number for a person, in the COCO classes it was trained on.
 PERSON = 0
 # Frames are shrunk to this longer side before counting: the Tello's 960 x 720,
@@ -50,13 +52,13 @@ class Finder(Protocol):
 
 
 class PeopleFinder:
-    """YOLOv8 and ByteTrack on one stream of frames. It remembers who it has
+    """YOLO and ByteTrack on one stream of frames. It remembers who it has
     seen, so a person YOLO misses for a frame keeps their number; use a new one
     for each clip or flight."""
 
     def __init__(self, weights: Path = DEFAULT_WEIGHTS) -> None:
         """Loads the model from weights. Ultralytics downloads its own models
-        (such as yolov8s.pt) there the first time."""
+        (such as yolo26s.pt) there the first time."""
         weights.parent.mkdir(parents=True, exist_ok=True)
         self._model = YOLO(str(weights))
         # The Mac's GPU when there is one, as decision 0007 runs YOLO natively for it.
