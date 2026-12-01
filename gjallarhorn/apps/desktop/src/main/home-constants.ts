@@ -6,10 +6,10 @@ export const MAX_NUDGE = 20;
 export const SEARCH_YAW = 20;
 /** How long each search turn lasts: about 30 degrees at SEARCH_YAW (tune on the drone). */
 export const TURN_MS = 1500;
-/** How long the drone holds still after each turn to look for the blink. */
-export const LOOK_MS = 1500;
-/** A beacon message must come from a frame at least this long after the turn stopped (video lag). */
-export const SETTLE_MS = 300;
+/** How long the drone holds still after each turn to look for the blink (longer than SETTLE_MS, so a settled reading can arrive). */
+export const LOOK_MS = 2500;
+/** A beacon message must come from a frame at least this long after the turn stopped: the finder judges the last 1 s of video, plus video lag. */
+export const SETTLE_MS = 1200;
 /** Search turns before giving up: one full circle. */
 export const MAX_STEPS = 12;
 /** A beacon message older than this counts as no beacon. */

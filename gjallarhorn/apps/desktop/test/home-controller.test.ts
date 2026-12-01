@@ -111,7 +111,7 @@ describe("HomeController", () => {
     h.start(0, null);
     let t = 0;
     let last = h.tick(t);
-    for (let i = 0; i < MAX_STEPS * 2 + 2 && !last.giveUp; i++) {
+    for (let i = 0; i < MAX_STEPS * 4 && !last.giveUp; i++) {
       t += Math.min(TURN_MS, LOOK_MS);
       last = h.tick(t);
       inLimit(h, t);
