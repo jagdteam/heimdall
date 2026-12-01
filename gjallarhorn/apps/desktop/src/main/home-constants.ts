@@ -24,7 +24,7 @@ export const CENTRE_PX = 60;
 export const CENTRED_MS = 300;
 /** Forward rc during the approach. */
 export const APPROACH_FB = 15;
-/** The board's size in px (the finder's ds) that means "home" when no Set home target was taken; placeholder, calibrate on the table (home-fix C3). */
+/** The board's size in px (the finder's ds) that means "home" when no Set home target was taken. Table check 2026-12-01: about 67 at 1 m, 28 to 31 at 2 m, so 60 lands a little over 1 m out. */
 export const DEFAULT_LAND_DS = 60;
 /** How long the board size must stay at or over the target before landing. */
 export const CLOSE_MS = 500;
