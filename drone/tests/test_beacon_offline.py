@@ -28,9 +28,9 @@ def write_flight(path: Path, seconds: float, dots: list[Dot]) -> Path:
 
 @pytest.fixture(scope="module")
 def flight(tmp_path_factory) -> Path:
-    """Two seconds of the two LEDs blinking side by side, 120 px apart at full size."""
+    """Two seconds of the two LEDs blinking side by side, 48 px apart at full size."""
     path = tmp_path_factory.mktemp("flight") / "flight.mp4"
-    return write_flight(path, 2.0, [Dot(100, 110), Dot(130, 110)])
+    return write_flight(path, 2.0, [Dot(110, 110), Dot(122, 110)])
 
 
 def test_each_second_says_how_often_and_where_the_beacon_was_found(flight, capsys):
@@ -41,10 +41,10 @@ def test_each_second_says_how_often_and_where_the_beacon_was_found(flight, capsy
     second_1 = next(line for line in lines if line.split()[0] == "1")
     found, dx, dy, ds = second_1.split()[1:5]
     assert found == "30/30"
-    expected_dx, expected_dy = centre_offset(115, 110)
+    expected_dx, expected_dy = centre_offset(116, 110)
     assert float(dx) == pytest.approx(4 * expected_dx, abs=2.0)
     assert float(dy) == pytest.approx(4 * expected_dy, abs=2.0)
-    assert float(ds) == pytest.approx(120.0, abs=3.0)
+    assert float(ds) == pytest.approx(29.25, abs=3.0)
     assert any(line.startswith("found in") for line in lines)
 
 

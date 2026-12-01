@@ -54,22 +54,24 @@ def messages(frames: list[Frame]) -> list[dict]:
 
 
 def test_the_beacon_comes_out_in_full_frame_pixels_and_verifies():
-    """The two LEDs, 120 px apart at full size, are reported as that, with the
-    centre halfway between them, though a half-size picture is searched."""
-    bodies = messages(tello_frames(1.5, [Dot(100, 110), Dot(130, 110)]))
+    """The two LEDs, 48 px apart at full size, are reported with the centre
+    halfway between them and the board's size (a disc as big as both dots,
+    84 px each at full size, is 29 px across), though a half-size picture is
+    searched."""
+    bodies = messages(tello_frames(1.5, [Dot(110, 110), Dot(122, 110)]))
     last = bodies[-1]
-    dx, dy = centre_offset(115, 110)
+    dx, dy = centre_offset(116, 110)
     assert last["ok"] is True
     assert last["dx"] == pytest.approx(4 * dx, abs=2.0)
     assert last["dy"] == pytest.approx(4 * dy, abs=2.0)
-    assert last["ds"] == pytest.approx(120.0, abs=2.0)
+    assert last["ds"] == pytest.approx(29.25, abs=1.0)
     assert [body["seq"] for body in bodies] == list(range(len(bodies)))
     assert last["ts"] == round(START_MS + 1000 * (len(bodies) - 1) / 30)
 
 
 def test_before_the_beacon_is_found_it_sends_ok_false_with_zeros_and_ds_1():
     """The first frames cannot judge a blink yet."""
-    first = messages(tello_frames(0.1, [Dot(100, 110), Dot(130, 110)]))[0]
+    first = messages(tello_frames(0.1, [Dot(110, 110), Dot(122, 110)]))[0]
     assert (first["ok"], first["dx"], first["dy"], first["ds"]) == (False, 0.0, 0.0, 1.0)
 
 
@@ -148,7 +150,7 @@ def test_the_running_command_sends_signed_beacon_messages_from_relayed_video():
         # It logs this line once its port is open, so no video is sent too early.
         while "waiting for video" not in process.stderr.readline():
             assert process.poll() is None, "the command stopped before listening"
-        pieces = h264_of(tello_frames(2.0, [Dot(100, 110), Dot(130, 110)]))
+        pieces = h264_of(tello_frames(2.0, [Dot(110, 110), Dot(122, 110)]))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
             # Frame i goes out at begin + i/30 by the clock. A fixed sleep after
             # each frame let every late wake-up add up (a busy Mac sent about
@@ -167,4 +169,4 @@ def test_the_running_command_sends_signed_beacon_messages_from_relayed_video():
         process.communicate(timeout=10)
         gj.close()
     assert bodies[-1]["ok"] is True
-    assert bodies[-1]["ds"] == pytest.approx(120.0, abs=4.0)
+    assert bodies[-1]["ds"] == pytest.approx(29.25, abs=4.0)
