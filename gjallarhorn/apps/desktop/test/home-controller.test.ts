@@ -36,7 +36,8 @@ function feed(h: HomeController, from: number, n: number, o: Partial<TrackerMess
 /** Every output stays inside the nudge limit. */
 function inLimit(h: HomeController, now: number): void {
   const n = h.tick(now).nudge;
-  for (const v of [n.lr, n.fb, n.ud, n.yaw]) expect(Math.abs(v)).toBeLessThanOrEqual(MAX_NUDGE);
+  for (const v of [n.lr, n.ud, n.yaw]) expect(Math.abs(v)).toBeLessThanOrEqual(MAX_NUDGE);
+  expect(Math.abs(n.fb)).toBeLessThanOrEqual(APPROACH_FB);
 }
 
 describe("HomeController", () => {

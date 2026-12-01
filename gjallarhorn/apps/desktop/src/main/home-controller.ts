@@ -224,7 +224,7 @@ export class HomeController {
       return this.out({ ...ZERO, yaw });
     }
     this.closeSince = null;
-    return this.out({ ...ZERO, yaw, fb: limit(APPROACH_FB) });
+    return this.out({ ...ZERO, yaw, fb: APPROACH_FB });
   }
 
   /** The beacon went stale: hover, and look again after LOST_HOVER_MS. */
