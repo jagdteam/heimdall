@@ -84,7 +84,7 @@ Ultralytics sends anonymous usage reports online by default; loading the people 
 
 ## Keep-out signal
 
-`heimdall_drone.keepout` (HMDL-94, decision 0007 step 7) turns each depth map of the front camera, plus the people count's person boxes for the same frame, into a keep-out signal. It is shown only: nothing here moves the drone.
+`heimdall_drone.depth.keepout` (HMDL-94, decision 0007 step 7) turns each depth map of the front camera, plus the people count's person boxes for the same frame, into a keep-out signal. It is shown only: nothing here moves the drone.
 
 - **Whole frame, in slices.** The picture is split into 7 vertical slices like a radar sweep, each judged on its own, so a near wall at the edge is not lost in an open room. A slice is blocked when its 5th-percentile distance is under 1 m, a person in it is under 2 m, or under half its pixels have a depth. The low percentile, not the nearest pixel, so one noisy pixel is not an obstacle.
 - **Over time.** The signal starts UNKNOWN. It raises KEEP_OUT on 2 flagged frames of the last 3, says CLEAR only after 5 clear frames in a row, and turns UNKNOWN when its newest depth is over 0.5 s old. An unreadable frame is never clear.

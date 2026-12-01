@@ -5,7 +5,7 @@ depth model squashed flat are skipped."""
 
 import numpy as np
 
-from heimdall_drone.keepout import KeepOut, Settings, measure
+from heimdall_drone.depth.keepout import KeepOut, Settings, measure
 from tests.keepout_maps import AHEAD, PERSON_AHEAD, Feed, collapsed, room, with_patch, with_slices
 
 

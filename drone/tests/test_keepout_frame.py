@@ -7,7 +7,7 @@ depth model squashed flat is recognised."""
 import numpy as np
 import pytest
 
-from heimdall_drone.keepout import (
+from heimdall_drone.depth.keepout import (
     Settings,
     climb_needed_m,
     measure,

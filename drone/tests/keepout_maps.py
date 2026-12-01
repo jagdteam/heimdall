@@ -6,7 +6,7 @@ Depth maps are 60 x 80 (rows x columns), in metres. Slice k covers columns
 
 import numpy as np
 
-from heimdall_drone.keepout import Box, KeepOut, KeepOutSignal, Settings, slice_columns
+from heimdall_drone.depth.keepout import Box, KeepOut, KeepOutSignal, Settings, slice_columns
 
 ROWS, COLS = 60, 80
 # A 10 fps depth loop: one depth map every 100 ms.
