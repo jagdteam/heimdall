@@ -57,6 +57,9 @@ export const MARK_BUTTON = 3;
 /** The gamepad button that switches Hold on or off (X, standard mapping index 2). */
 export const HOLD_BUTTON = 2;
 
+/** The gamepad button that starts Home mode, like the J key (Menu, standard mapping index 9). */
+export const HOME_BUTTON = 9;
+
 /** The help table: action, keyboard key, Xbox controller control. */
 export const MAPPING: Array<[string, string, string]> = [
   ["Forward / back", "W / S", "Left stick up / down"],
@@ -70,4 +73,5 @@ export const MAPPING: Array<[string, string, string]> = [
   ["Emergency", "Hold Esc 0.5 s", "Hold LB + RB 0.5 s"],
   ["Mark (drift check)", "M", "Y"],
   ["Hold (drift)", "H", "X"],
+  ["Home (fly back to the board)", "J", "Menu"],
 ];
