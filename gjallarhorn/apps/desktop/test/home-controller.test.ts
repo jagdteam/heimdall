@@ -6,11 +6,11 @@ import {
   CENTRE_MIN_YAW,
   CENTRE_PX,
   CENTRED_MS,
+  CLOSE_MS,
   DEFAULT_LAND_DS,
   FACE_MAX_MS,
   FACE_MIN_YAW,
   FACE_TOL_DEG,
-  HOP_MS,
   LOOK_MS,
   LOST_HOVER_MS,
   MAX_NUDGE,
@@ -190,16 +190,27 @@ describe("HomeController", () => {
     expect(hop.nudge).toEqual({ lr: 0, fb: APPROACH_FB, ud: 0, yaw: 0 });
   });
 
-  it("a hop lasts HOP_MS, then it stops to check again, and readings taken while moving do not count", () => {
+  it("after the check it keeps flying forward, and lands when the board size stays at the target for CLOSE_MS", () => {
     const { h, t } = checking(40);
-    const s = feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: 30 });
-    h.tick(s);
-    feed(h, s + 100, SMOOTH_N, { ds: 100 }); // smeared readings from the hop
-    expect(h.tick(s + HOP_MS - 1).nudge.fb).toBe(APPROACH_FB);
-    const stop = h.tick(s + HOP_MS);
-    expect(stop.step).toBe("check");
-    expect(stop.nudge.fb).toBe(0);
-    expect(h.tick(s + HOP_MS + 100).step).toBe("check");
+    const s0 = feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: 30 });
+    expect(h.tick(s0).step).toBe("approach");
+    const go = h.tick(feed(h, s0 + 1000, SMOOTH_N, { ds: 30 }));
+    expect(go.step).toBe("approach");
+    expect(go.nudge.fb).toBe(APPROACH_FB);
+    const s1 = feed(h, s0 + 2000, SMOOTH_N, { ds: 45 });
+    expect(h.tick(s1).nudge.fb).toBe(APPROACH_FB);
+    const land = h.tick(feed(h, s1 + CLOSE_MS, SMOOTH_N, { ds: 45 }));
+    expect(land.step).toBe("landing");
+    expect(land.land).toBe(true);
+  });
+
+  it("the approach turns toward a board drifting off centre while flying", () => {
+    const { h, t } = checking(40);
+    const s0 = feed(h, t + SETTLE_MS + 10, MIN_CHECK_READINGS, { ds: 30 });
+    h.tick(s0);
+    const r = h.tick(feed(h, s0 + 500, SMOOTH_N, { dx: -100, ds: 30 }));
+    expect(r.nudge.yaw).toBeLessThan(0);
+    expect(r.nudge.fb).toBe(APPROACH_FB);
   });
 
   it("lands at once when the settled board size reaches the target, and asks once", () => {
@@ -274,7 +285,7 @@ describe("HomeController", () => {
       if (r.giveUp) break;
     }
     expect(r.giveUp).toBe(true);
-    expect(r.step).toBe("check");
+    expect(r.step).toBe("approach");
   });
 
   it("knows the median fresh board size for Set home, and none when stale", () => {
