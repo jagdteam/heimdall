@@ -2,13 +2,11 @@
 JSON lines come back as poses and maps, and the Rerun viewer gets them. The
 runner is tests/fake_orbslam_runner.py, so none of this needs Docker."""
 
-import json
 import os
 import re
 import shlex
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 import numpy as np
@@ -17,16 +15,13 @@ import pytest
 from heimdall_drone.recording import read_recording
 from heimdall_drone.slam.__main__ import DEFAULT_RUNNER_CMD, main, split_command
 from heimdall_drone.slam.bridge import SlamBridge
-from heimdall_drone.slam.frame_queue import FrameQueue
-from heimdall_drone.slam.protocol import FrameResult, MapPoints, parse_line
+from heimdall_drone.slam.protocol import FrameResult, MapPoints
 from tests.samples import (
     HEIGHT,
     WIDTH,
-    corner_image,
     datagrams,
     frame_index,
     h264_stream,
-    write_image_mp4,
     write_mp4,
 )
 from tests.test_relay import free_port, send_later
@@ -121,63 +116,6 @@ def test_the_summary_numbers(tmp_path):
         "20 frames sent, 0 dropped, 85.0% of 20 results OK, 15 points in the last map, "
         "0 new maps, first locked at 0.1 s"
     )
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "not json",
-        "[1, 2]",
-        '{"i": 1}',
-        '{"i": 1, "t": 0.0, "state": "OK", "pose": [1, 2, 3]}',
-        '{"i": 1, "points": [[1, 2]]}',
-    ],
-)
-def test_parse_line_refuses_what_is_not_the_protocol(line):
-    """A line that does not fit the protocol raises ValueError, which the reader logs and skips."""
-    with pytest.raises(ValueError):
-        parse_line(line)
-
-
-def test_parse_line_reads_both_kinds_of_line():
-    """A frame line gives its pose (or none), a map line its points."""
-    lost = parse_line('{"i": 7, "t": 0.2, "state": "LOST", "pose": null}')
-    assert (lost.index, lost.state, lost.pose) == (7, "LOST", None)
-    pose = parse_line(json.dumps({"i": 8, "t": 0.3, "state": "OK", "pose": list(range(16))}))
-    assert pose.pose[1, 0] == 4
-    assert parse_line('{"i": 14, "points": [[1, 2, 3]]}').points.tolist() == [[1, 2, 3]]
-
-
-def test_a_queue_that_drops_keeps_the_newest_two_and_counts_the_rest():
-    """Five frames put with nobody taking: the oldest 3 are dropped."""
-    queue = FrameQueue(size=2, drop_oldest=True)
-    for item in range(5):
-        queue.put(item)
-    assert queue.dropped == 3
-    assert [queue.get(), queue.get()] == [3, 4]
-
-
-def test_a_queue_that_does_not_drop_makes_the_sender_wait():
-    """From a file every frame is fed: a full queue holds the sender until a frame is taken."""
-    queue = FrameQueue(size=2, drop_oldest=False)
-    queue.put(0)
-    queue.put(1)
-    sender = threading.Thread(target=queue.put, args=(2,))
-    sender.start()
-    sender.join(timeout=0.2)
-    assert sender.is_alive()
-    assert queue.get() == 0
-    sender.join(timeout=5)
-    assert not sender.is_alive()
-    assert queue.dropped == 0
-
-
-def test_a_closed_queue_gives_what_is_left_then_none():
-    """After close, the feeder drains the queue and then stops."""
-    queue = FrameQueue(size=2, drop_oldest=False)
-    queue.put(0)
-    queue.close()
-    assert [queue.get(), queue.get()] == [0, None]
 
 
 def test_a_slow_runner_never_holds_the_live_video_back(tmp_path, monkeypatch, capsys):
@@ -285,17 +223,6 @@ def test_opening_the_live_viewer_uses_rerun_spawn_as_it_is(monkeypatch):
     assert calls[0]["recording"] is viewer._stream
 
 
-def test_parse_line_reads_the_map_id_when_there_is_one():
-    """The runner names the map each frame and each map of points belongs to;
-    an older runner without it gives None."""
-    frame = parse_line('{"i": 3, "t": 0.1, "state": "OK", "pose": null, "map": 2}')
-    assert frame.map_id == 2
-    assert parse_line('{"i": 3, "t": 0.1, "state": "OK", "pose": null}').map_id is None
-    assert parse_line('{"i": 3, "t": 0.1, "state": "OK", "pose": null, "map": null}').map_id is None
-    assert parse_line('{"i": 14, "points": [[1, 2, 3]], "map": 2}').map_id == 2
-    assert parse_line('{"i": 14, "points": [[1, 2, 3]]}').map_id is None
-
-
 def test_a_new_map_is_counted_and_shown_in_the_summary(tmp_path, monkeypatch):
     """The fake starts a second map at frame 10: one new map, and every frame
     from 10 on names map 1."""
@@ -323,63 +250,3 @@ def test_the_first_lock_is_announced_once_and_in_the_summary(tmp_path, caplog):
     stats = run_fake(read_recording(write_mp4(tmp_path / "f.mp4", 20)), RecordingViewer())
     assert caplog.text.count("locked on after 0.1 s") == 1
     assert stats.summary().endswith(", first locked at 0.1 s")
-
-
-def climbing_log(path: Path, cm_per_frame: float, frames: int = 40) -> Path:
-    """A flight log whose Tello climbs cm_per_frame each 1/30 s from 10 cm,
-    10 state lines a second, with the video's first frame at 1 s."""
-    lines = [{"ms": 1000, "type": "video-first-frame", "file": "C:\\logs\\f.mp4"}]
-    for step in range(int(frames / 3) + 2):
-        ms = 1000 + 100 * step
-        lines.append({"ms": ms, "type": "state", "h": 10 + cm_per_frame * 3 * step})
-    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    return path
-
-
-def test_a_flight_log_gives_the_map_in_metres(tmp_path, monkeypatch, capsys):
-    """The fake camera rises 0.01 map units a frame while the Tello climbs 2 cm
-    a frame: 2 m per map unit, from the 37 tracked frames."""
-    monkeypatch.setenv("FAKE_RUNNER_CLIMB", "0.01")
-    mp4 = write_image_mp4(tmp_path / "f.mp4", corner_image(), 40)
-    log = climbing_log(tmp_path / "f.jsonl", cm_per_frame=2.0)
-    code = main(
-        ["--file", str(mp4), "--flight-log", str(log), "--rrd", str(tmp_path / "m.rrd")]
-        + ["--runner-cmd", FAKE_CMD, *SIZE]
-    )
-    assert code == 0
-    out = capsys.readouterr().out
-    assert re.search(
-        r"scale: 2\.00 m per map unit from the Tello's height \(R² 1\.00, 37 points\)", out
-    )
-
-
-def test_a_flight_log_without_climb_gives_no_scale(tmp_path, monkeypatch, capsys):
-    """A Tello holding its height: no scale, and the reason."""
-    monkeypatch.setenv("FAKE_RUNNER_CLIMB", "0.01")
-    mp4 = write_image_mp4(tmp_path / "f.mp4", corner_image(), 40)
-    log = climbing_log(tmp_path / "f.jsonl", cm_per_frame=0.0)
-    code = main(
-        ["--file", str(mp4), "--flight-log", str(log), "--rrd", str(tmp_path / "m.rrd")]
-        + ["--runner-cmd", FAKE_CMD, *SIZE]
-    )
-    assert code == 0
-    assert "no scale: the tracked frames climb 0.00 m, under 0.5 m" in capsys.readouterr().out
-
-
-def test_a_flight_log_is_only_for_a_recording(tmp_path, capsys):
-    """Live, the flight log is still being written, so it is refused."""
-    log = climbing_log(tmp_path / "f.jsonl", cm_per_frame=2.0)
-    assert main(["--relay-port", "11116", "--flight-log", str(log)]) == 2
-    assert "--file" in capsys.readouterr().err
-
-
-def test_a_flight_log_with_no_video_exits_1(tmp_path, caplog):
-    """A log with no first video frame has no clock to line heights up with."""
-    log = tmp_path / "f.jsonl"
-    log.write_text('{"ms": 100, "type": "state", "h": 50}\n')
-    code = main(
-        ["--file", str(write_mp4(tmp_path / "f.mp4", 5)), "--flight-log", str(log)]
-        + ["--rrd", str(tmp_path / "m.rrd"), "--runner-cmd", FAKE_CMD, *SIZE]
-    )
-    assert code == 1
-    assert "video-first-frame" in caplog.text

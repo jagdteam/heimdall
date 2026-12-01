@@ -131,7 +131,7 @@ def test_the_screen_shows_the_map_large_with_status_camera_and_tracking_beside_i
     left off the screen, and Rerun's side panels are collapsed."""
     import rerun.blueprint as rrb
 
-    from heimdall_drone.slam.viewer import room_map_layout
+    from heimdall_drone.slam.screen import room_map_layout
 
     layout = room_map_layout()
     assert layout.collapse_panels
@@ -160,7 +160,7 @@ def colours(points: rr.Points3D) -> list[tuple[int, int, int]]:
 def test_map_points_are_coloured_from_low_to_high(tmp_path):
     """Up is the camera's up (its y axis points down): the lowest point gets
     the low colour and the highest the high colour."""
-    from heimdall_drone.slam.viewer import HIGH_COLOUR, LOW_COLOUR
+    from heimdall_drone.slam.screen import HIGH_COLOUR, LOW_COLOUR
 
     viewer, stream = viewer_with_kept_stream(tmp_path)
     viewer.log_result(ok(0, 0.0, 0))
