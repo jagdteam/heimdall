@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## The live beacon finder test failed on a busy Mac (HMDL-93)
+
+- Found: 2026-11-30, by Giuseppi on the flying Mac (failed every run); diagnosed the same evening on Barbatos, where it passed.
+- Resolved: 2026-11-30, on `feature/HMDL-93-beacon-finder`.
+- The problem: `test_the_running_command_sends_signed_beacon_messages_from_relayed_video` slept 1/30 s after each frame, so every late wake-up added up. On the Mac the video went out at about 23 fps, the 2 Hz blink looked like 1.5 Hz, and the finder (which only accepts 2 Hz) found it in 14 of 60 messages, not in the last one. Replaying at fixed rates on Barbatos: 25 fps and up pass, 24 fps flickers, 23 fps gives the Mac's pattern, 21 fps never finds it. Live flights are not affected: the Tello sends in real time, and tonight's flights found the beacon in 95 to 97% of frames.
+- The fix: the test sends frame i at start + i/30 by the clock, so late wake-ups no longer add up. Checked with every sleep made 30% long: the old test failed, the new one passes. The finder is unchanged.
+
 ## The dashboard's reject tiles counted harmless duplicate resends (HMDL-80)
 
 - Found: 2026-11-21, by Johnny in review, after #41 had merged.
