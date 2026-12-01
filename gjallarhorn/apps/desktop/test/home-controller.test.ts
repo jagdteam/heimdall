@@ -3,6 +3,8 @@ import { HomeController } from "../src/main/home-controller";
 import {
   APPROACH_FB,
   APPROACH_MAX_MS,
+  CENTRE_MIN_YAW,
+  CENTRE_PX,
   CENTRED_MS,
   DEFAULT_LAND_DS,
   FACE_MAX_MS,
@@ -141,6 +143,16 @@ describe("HomeController", () => {
     const y = left.tick(t).nudge.yaw;
     expect(y).toBeLessThan(0);
     expect(y).toBeGreaterThanOrEqual(-MAX_NUDGE);
+  });
+
+  it("a small offset still turns at CENTRE_MIN_YAW so the Tello actually turns", () => {
+    const t = SETTLE_MS + 30;
+    const h = centring(CENTRE_PX + 5);
+    h.onBeacon(beacon(t, { dx: CENTRE_PX + 5 }));
+    expect(h.tick(t).nudge.yaw).toBe(CENTRE_MIN_YAW);
+    const l = centring(-(CENTRE_PX + 5));
+    l.onBeacon(beacon(t, { dx: -(CENTRE_PX + 5) }));
+    expect(l.tick(t).nudge.yaw).toBe(-CENTRE_MIN_YAW);
   });
 
   it("centred for CENTRED_MS stops to check", () => {
