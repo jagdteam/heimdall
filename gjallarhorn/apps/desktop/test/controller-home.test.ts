@@ -167,7 +167,7 @@ describe("Home mode (HMDL-93)", () => {
     expect(homeEvents()).toEqual([[true, "button"], [false, "emergency"]]);
   });
 
-  it("Set home needs a fresh beacon with both LEDs, then shows its gap", async () => {
+  it("Set home needs a fresh beacon, then shows its board size", async () => {
     await fly();
     expect(ctl.setHome().ok).toBe(false);
     beacon.send({ ds: 1 });
