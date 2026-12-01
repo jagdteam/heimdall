@@ -22,8 +22,8 @@ export const K_YAW = 0.1;
 export const CENTRE_PX = 60;
 /** How long the beacon must stay centred before the approach starts. */
 export const CENTRED_MS = 300;
-/** Forward rc during the approach. Not held to MAX_NUDGE: at 15 the Tello did not tilt and drifted backward while Home centred well (flight 2026-12-01 12:49). */
-export const APPROACH_FB = 35;
+/** Forward rc during the approach. Not held to MAX_NUDGE: at 15 the Tello did not tilt and drifted backward while Home centred well (flight 2026-12-01 12:49); 50 is Johnny's call. */
+export const APPROACH_FB = 50;
 /** The board's size in px (the finder's ds) that means "home" when no Set home target was taken. Table check 2026-12-01: about 67 at 1 m, 28 to 31 at 2 m, so 60 lands a little over 1 m out. */
 export const DEFAULT_LAND_DS = 60;
 /** How long the board size must stay at or over the target before landing. */
