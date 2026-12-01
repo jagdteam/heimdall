@@ -4,11 +4,11 @@ import {
   CENTRE_MIN_YAW,
   CENTRE_PX,
   CENTRED_MS,
+  CLOSE_MS,
   DEFAULT_LAND_DS,
   FACE_MAX_MS,
   FACE_MIN_YAW,
   FACE_TOL_DEG,
-  HOP_MS,
   K_FACE,
   K_YAW,
   LOOK_MS,
@@ -63,8 +63,8 @@ function limit(v: number): number {
 }
 
 /**
- * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them (steering on the median of the last SMOOTH_N readings), fly in by
- * short hops, stopping after each to read the board size while still, until it reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
+ * The maths of Home mode (HMDL-93): turn back to the takeoff heading (the pilot takes off facing the node), look, then turn in steps and look for the node's blinking LEDs, centre them (steering on the median of the last SMOOTH_N readings), check the
+ * board size once while still (land at once if already close), then fly in without stopping until it reaches the home size, then ask for a land. Pure: no I/O and no clock of its own (the time is passed in).
  */
 export class HomeController {
   private step: HomeStep = "search-turn";
@@ -77,6 +77,7 @@ export class HomeController {
   private faceYaw: number | null = null;
   private yaw: number | null = null;
   private approachAt: number | null = null;
+  private closeSince: number | null = null;
   private landSent = false;
 
   /**
@@ -154,11 +155,8 @@ export class HomeController {
       case "check":
         return this.check(nowMs);
       case "approach":
-        if (nowMs - this.stepAt >= HOP_MS) {
-          this.enter("check", nowMs);
-          return this.out(ZERO);
-        }
-        return this.out({ ...ZERO, fb: APPROACH_FB });
+        if (!s) return this.lose(nowMs);
+        return this.approach(s, nowMs);
       case "lost":
         if (seen && s && seen.ts >= this.stepAt) {
           this.enter("centre", nowMs);
@@ -197,6 +195,7 @@ export class HomeController {
     if (step === "search-look" || step === "check") this.minTs = nowMs + SETTLE_MS;
     if (step === "centre") this.centredSince = null;
     if (step === "check") this.approachAt ??= nowMs;
+    if (step === "approach") this.closeSince = null;
   }
 
   /** The fresh readings taken after minTs (once the drone had settled). */
@@ -237,10 +236,30 @@ export class HomeController {
         return this.centre(m, nowMs);
       }
       this.enter("approach", nowMs);
-      return this.out({ ...ZERO, fb: APPROACH_FB });
+      return this.approach(m, nowMs);
     }
     if (nowMs - this.stepAt >= LOOK_MS) return this.lose(nowMs);
     return this.out(ZERO);
+  }
+
+  /**
+   * Fly forward without stopping (stops let the Tello drift back, flight 2026-12-01 13:17), turning toward the board when it is
+   * off centre; land when the board size stays at the target for CLOSE_MS; give up when the approach takes too long.
+   */
+  private approach(m: Reading, nowMs: number): HomeTick {
+    if (this.approachAt !== null && nowMs - this.approachAt > APPROACH_MAX_MS) return this.out(ZERO, true);
+    const yaw = Math.abs(m.dx) < CENTRE_PX ? 0 : limit(Math.sign(m.dx) * Math.max(CENTRE_MIN_YAW, Math.abs(K_YAW * m.dx)));
+    if (m.ds >= this.target) {
+      this.closeSince ??= nowMs;
+      if (nowMs - this.closeSince >= CLOSE_MS) {
+        this.enter("landing", nowMs);
+        this.landSent = true;
+        return { nudge: { ...ZERO }, step: "landing", land: true, giveUp: false };
+      }
+    } else {
+      this.closeSince = null;
+    }
+    return this.out({ ...ZERO, yaw, fb: APPROACH_FB });
   }
 
   /** The beacon went stale: hover, and look again after LOST_HOVER_MS. */

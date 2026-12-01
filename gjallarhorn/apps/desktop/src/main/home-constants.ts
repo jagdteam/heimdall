@@ -28,8 +28,8 @@ export const CENTRED_MS = 300;
 export const APPROACH_FB = 50;
 /** The board's size in px (the finder's ds) that means "home" when no Set home target was taken. Table check 2026-12-01: about 67 at 1 m, 28 to 31 at 2 m, so 60 lands a little over 1 m out. */
 export const DEFAULT_LAND_DS = 60;
-/** One approach hop: fly forward this long, then stop and check (the board size is only right while the drone is still). */
-export const HOP_MS = 600;
+/** How long the moving board size must stay at or over the target before landing during the approach. */
+export const CLOSE_MS = 500;
 /** A check needs at least this many settled readings before it decides. */
 export const MIN_CHECK_READINGS = 3;
 /** How long to hover after losing the beacon before looking again. */
