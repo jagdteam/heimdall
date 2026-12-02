@@ -2,111 +2,49 @@
 distortion), so the people, depth and map steps work on undistorted frames.
 A clip of a printed checkerboard gives the camera matrix and distortion
 coefficients, saved as JSON (drone/camera/README.md) to undistort later frames.
-OpenCV (cv2) comes through ultralytics for now, not as its own dependency.
+
+A low error alone does not prove a calibration: a board kept nearly face-on fits
+almost any focal length (decision 0007, step 2). So the focal length must also
+hold when refitted on half the views, with the board tilted 30 degrees in enough of them.
 
     python -m heimdall_drone.calibration --file clip.mp4 --pattern 9x6 --square-mm 25 \\
         --out drone/camera/tello.json [--every 10]
 """
 
 import argparse
-import json
 import logging
+import math
 import sys
 from collections.abc import Iterable, Iterator
-from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import av
 import cv2
 import numpy as np
 
+from heimdall_drone.calibration_checks import (
+    MIN_TILT_DEG,
+    Calibration,
+    Checks,
+)
+from heimdall_drone.camera_model import (
+    CalibrationError,
+    CameraModel,
+    Pattern,
+    describe_size,
+    size_of,
+)
 from heimdall_drone.frames import Frame
 from heimdall_drone.recording import RecordingError, read_recording
 
 log = logging.getLogger("heimdall_drone.calibration")
 
-# The inner corners of the board, columns by rows: a board of 10 x 7 squares has 9 x 6.
-Pattern = tuple[int, int]
-
-# The ticket's bar: a calibration is good when its reprojection error is under this.
-GOOD_RMS_PX = 0.5
 # Fewer board views than this cannot pin the lens down.
 MIN_VIEWS = 10
 # A view whose corners moved less than this, on average, from the last kept view adds nothing.
 MIN_SHIFT_PX = 10.0
 # Radial k1, k2 and tangential p1, p2; k3 is held at 0, since it overfits a few dozen views.
 FLAGS = cv2.CALIB_FIX_K3
-
-
-class CalibrationError(Exception):
-    """A calibration that cannot be done (too few views of the board, frames
-    of different sizes), or a model file that cannot be used."""
-
-
-@dataclass(frozen=True)
-class CameraModel:
-    """What a calibration found: the image size it holds for, the 3x3 camera
-    matrix (fx, fy, cx, cy in pixels), the distortion coefficients (k1, k2, p1,
-    p2, k3), the root mean square reprojection error in pixels, how many views
-    of the board it used, and the board: inner corners (columns, rows) and the
-    side of a square in mm."""
-
-    width: int
-    height: int
-    camera_matrix: tuple[tuple[float, ...], ...]
-    distortion: tuple[float, ...]
-    rms_px: float
-    views: int
-    pattern: Pattern
-    square_mm: float
-
-    def to_json(self) -> str:
-        """The model as JSON text with plain lists and keys in a fixed order."""
-        return json.dumps(asdict(self), indent=2) + "\n"
-
-    @classmethod
-    def from_json(cls, text: str) -> "CameraModel":
-        """The model the JSON text holds. Raises CalibrationError, naming the
-        keys, when it is not JSON or lacks any."""
-        try:
-            data = json.loads(text)
-        except ValueError as error:
-            raise CalibrationError(f"the model is not valid JSON: {error}") from error
-        names = list(cls.__dataclass_fields__)
-        missing = [name for name in names if not isinstance(data, dict) or name not in data]
-        if missing:
-            raise CalibrationError(f"the model is missing {', '.join(missing)}")
-        try:
-            return cls(
-                int(data["width"]),
-                int(data["height"]),
-                tuple(tuple(float(value) for value in row) for row in data["camera_matrix"]),
-                tuple(float(value) for value in data["distortion"]),
-                float(data["rms_px"]),
-                int(data["views"]),
-                (int(data["pattern"][0]), int(data["pattern"][1])),
-                float(data["square_mm"]),
-            )
-        except (TypeError, ValueError, IndexError) as error:
-            raise CalibrationError(f"the model has a value of the wrong kind: {error}") from error
-
-    def save(self, path: Path) -> None:
-        """Writes the model to path as JSON, making its folder if needed."""
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.to_json(), encoding="utf-8")
-
-    @classmethod
-    def load(cls, path: Path) -> "CameraModel":
-        """Reads the model at path. Raises CalibrationError, naming the file,
-        when it cannot be read or used."""
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as error:
-            raise CalibrationError(f"{path}: cannot read it: {error}") from error
-        try:
-            return cls.from_json(text)
-        except CalibrationError as error:
-            raise CalibrationError(f"{path}: {error}") from error
 
 
 def find_corners(bgr: np.ndarray, pattern: Pattern) -> np.ndarray | None:
@@ -124,22 +62,31 @@ def find_corners(bgr: np.ndarray, pattern: Pattern) -> np.ndarray | None:
     return refined.reshape(-1, 1, 2)
 
 
-def _size(bgr: np.ndarray) -> tuple[int, int]:
-    """An image's width and height."""
-    return bgr.shape[1], bgr.shape[0]
-
-
 def calibrate(
     frames: Iterable[Frame],
     pattern: Pattern,
     square_mm: float,
     every: int = 1,
-    max_views: int = 40,
+    max_views: int | None = None,
 ) -> CameraModel:
     """Calibrates the camera from every every-th frame where the whole board is
-    found, leaving out views that barely moved from the last kept one, using up
-    to max_views spread evenly across the whole clip. Raises CalibrationError
-    when fewer than MIN_VIEWS views were found or the frames differ in size."""
+    found, leaving out views that barely moved from the last kept one. Every
+    such view is used, since any subset can drop the short moments a clip spends
+    tilted, which are what pin the lens down; max_views, if given, caps them,
+    spread evenly across the whole clip. Raises CalibrationError
+    when fewer than MIN_VIEWS views were found or the frames differ in size.
+    The model is not checked; calibrate_checked also says whether to trust it."""
+    return calibrate_checked(frames, pattern, square_mm, every, max_views).model
+
+
+def calibrate_checked(
+    frames: Iterable[Frame],
+    pattern: Pattern,
+    square_mm: float,
+    every: int = 1,
+    max_views: int | None = None,
+) -> Calibration:
+    """As calibrate, with the checks that say whether the model can be trusted."""
     kept: list[np.ndarray] = []
     size: tuple[int, int] | None = None
     read = 0
@@ -148,10 +95,11 @@ def calibrate(
         if (read - 1) % every:
             continue
         bgr = frame.bgr()
-        size = size or _size(bgr)
-        if _size(bgr) != size:
+        size = size or size_of(bgr)
+        if size_of(bgr) != size:
             raise CalibrationError(
-                f"frame {frame.index} is {_describe(_size(bgr))}, not {_describe(size)} as before"
+                f"frame {frame.index} is {describe_size(size_of(bgr))}, "
+                f"not {describe_size(size)} as before"
             )
         corners = find_corners(bgr, pattern)
         if corners is not None and not _near_duplicate(corners, kept):
@@ -161,18 +109,45 @@ def calibrate(
             f"found the {pattern[0]}x{pattern[1]} board in only {len(kept)} usable views "
             f"of {read} frames, and {MIN_VIEWS} are needed: film it again from more angles"
         )
-    return _fit(_spread(kept, max_views), size, pattern, square_mm)
+    views = kept if max_views is None else _spread(kept, max_views)
+    model, rotations = _fit(views, size, pattern, square_mm)
+    return Calibration(model, _check(views, rotations, model, size, pattern, square_mm))
+
+
+def _check(
+    views: list[np.ndarray],
+    rotations: list[np.ndarray],
+    model: CameraModel,
+    size: tuple[int, int],
+    pattern: Pattern,
+    square_mm: float,
+) -> Checks:
+    """Refits on alternate views and on each half of the clip, and measures
+    each view's tilt: the angle between the board's normal and the camera's axis."""
+    focal = _focal(model)
+    halves = [views[0::2], views[1::2], views[: len(views) // 2], views[len(views) // 2 :]]
+    try:
+        spread = max(
+            abs(_focal(_fit(half, size, pattern, square_mm)[0]) - focal) for half in halves
+        )
+    except CalibrationError as error:
+        log.warning("%s", error)
+        spread = math.inf
+    tilts = [float(np.degrees(np.arccos(abs(cv2.Rodrigues(r)[0][2, 2])))) for r in rotations]
+    return Checks(
+        spread / focal, sum(tilt >= MIN_TILT_DEG for tilt in tilts), max(tilts, default=0.0)
+    )
+
+
+def _focal(model: CameraModel) -> float:
+    """The mean of a model's fx and fy, in pixels."""
+    return (model.camera_matrix[0][0] + model.camera_matrix[1][1]) / 2
 
 
 def _spread(views: list[np.ndarray], count: int) -> list[np.ndarray]:
     """Up to count views, evenly spaced from the first to the last."""
     picks = np.unique(np.linspace(0, len(views) - 1, min(count, len(views))).round().astype(int))
     return [views[i] for i in picks]
-
-
-def _describe(size: tuple[int, int]) -> str:
-    """A size as WIDTHxHEIGHT."""
-    return f"{size[0]}x{size[1]}"
 
 
 def _near_duplicate(corners: np.ndarray, kept: list[np.ndarray]) -> bool:
@@ -182,14 +157,21 @@ def _near_duplicate(corners: np.ndarray, kept: list[np.ndarray]) -> bool:
 
 def _fit(
     views: list[np.ndarray], size: tuple[int, int], pattern: Pattern, square_mm: float
-) -> CameraModel:
-    """Runs OpenCV's calibration on the corners of the kept views."""
+) -> tuple[CameraModel, list[np.ndarray]]:
+    """Runs OpenCV's calibration on the corners of the kept views: the model,
+    and each view's board rotation. Raises CalibrationError when OpenCV cannot fit them."""
     board = np.zeros((pattern[0] * pattern[1], 3), np.float32)
     board[:, :2] = np.mgrid[0 : pattern[0], 0 : pattern[1]].T.reshape(-1, 2) * square_mm
-    rms, matrix, distortion, _, _ = cv2.calibrateCamera(
-        [board] * len(views), views, size, None, None, flags=FLAGS
-    )
-    return CameraModel(
+    try:
+        rms, matrix, distortion, rotations, _ = cv2.calibrateCamera(
+            [board] * len(views), views, size, None, None, flags=FLAGS
+        )
+    except cv2.error as error:
+        reason = getattr(error, "err", None) or error
+        raise CalibrationError(
+            f"OpenCV could not fit the camera to {len(views)} views: {reason}"
+        ) from error
+    model = CameraModel(
         size[0],
         size[1],
         tuple(tuple(float(value) for value in row) for row in matrix),
@@ -199,33 +181,7 @@ def _fit(
         pattern,
         float(square_mm),
     )
-
-
-class Undistorter:
-    """Straightens frames from the camera a model describes. The remap tables
-    are made once, for the model's image size. With alpha 0 the result is
-    cropped to the pixels that are all real (no black edges); with alpha 1 it
-    keeps every source pixel, black edges and all. camera_matrix is the matrix
-    of the undistorted frames, for the steps that need it."""
-
-    def __init__(self, model: CameraModel, alpha: float = 0.0) -> None:
-        """Makes the remap tables for the model's image size."""
-        self._size = (model.width, model.height)
-        matrix = np.array(model.camera_matrix)
-        distortion = np.array(model.distortion)
-        self.camera_matrix, _ = cv2.getOptimalNewCameraMatrix(matrix, distortion, self._size, alpha)
-        self._maps = cv2.initUndistortRectifyMap(
-            matrix, distortion, None, self.camera_matrix, self._size, cv2.CV_16SC2
-        )
-
-    def undistort(self, bgr: np.ndarray) -> np.ndarray:
-        """The frame with the lens's bending taken out, the same size.
-        Raises CalibrationError when the frame is not the model's size."""
-        if _size(bgr) != self._size:
-            raise CalibrationError(
-                f"the frame is {_describe(_size(bgr))} but the model is for {_describe(self._size)}"
-            )
-        return cv2.remap(bgr, *self._maps, cv2.INTER_LINEAR)
+    return model, list(rotations)
 
 
 def _pattern(text: str) -> Pattern:
@@ -269,8 +225,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
-    """Calibrates from a clip and writes the model: 0, with a warning when the
-    error is above the bar, or 1 with why in the log when that cannot be done."""
+    """Calibrates from a clip and writes the model: 0 when it passes every
+    check, or 1 with why in the log, writing nothing, when it fails one or
+    cannot be done."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args = parse_args(argv)
     seen = 0
@@ -282,17 +239,32 @@ def main(argv: list[str]) -> int:
             yield frame
 
     try:
-        model = calibrate(counted(), args.pattern, args.square_mm, every=args.every)
-        model.save(args.out)
+        result = calibrate_checked(counted(), args.pattern, args.square_mm, every=args.every)
     except (CalibrationError, RecordingError, av.error.FFmpegError, OSError) as error:
         log.error("%s", error)
         return 1
-    if model.rms_px >= GOOD_RMS_PX:
-        log.warning("the error is not under %s px, so film the board again", GOOD_RMS_PX)
-    print(
+    model, checks = result.model, result.checks
+    summary = (
         f"calibrated from {model.views} views of {seen} frames, "
-        f"rms reprojection error {model.rms_px:.2f} px, wrote {args.out}"
+        f"rms reprojection error {model.rms_px:.2f} px, "
+        f"focal length {_focal(model):.0f} px "
+        f"(moves up to {checks.focal_spread:.1%} on half the views), "
+        f"board tilted {MIN_TILT_DEG:.0f} degrees or more in {checks.tilted_views} views "
+        f"(most {checks.max_tilt_deg:.0f})"
     )
+    problems = result.problems()
+    if problems:
+        print(summary)
+        for problem in problems:
+            log.error("%s", problem)
+        log.error("wrote nothing: film the board again, as drone/camera/filming.md says")
+        return 1
+    try:
+        model.save(args.out)
+    except OSError as error:
+        log.error("%s", error)
+        return 1
+    print(f"{summary}, wrote {args.out}")
     return 0
 
 

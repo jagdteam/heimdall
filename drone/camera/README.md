@@ -17,12 +17,25 @@ From `drone/`, with the clip of the board:
   squares has 9x6.
 - `--square-mm` is the side of one printed square, measured with a ruler.
 - `--every` looks at every Nth frame (default 10); frames where the board
-  barely moved from the last kept view are left out.
+  barely moved from the last kept view are left out. Every other view is used:
+  a clip spends only moments tilted, and picking a subset of views can drop
+  exactly those. Johnny's 79 s clip of 2026-11-30 gave 167 views and took 10 s.
 
-It prints one line, like `calibrated from 23 views of 412 frames, rms
-reprojection error 0.31 px, wrote camera/tello.json`. The ticket needs the error
-under 0.5 px; at 0.5 px or more it still writes the file but warns. It exits 1
-when the board was found in fewer than 10 views, and 2 on a bad option.
+It prints one line, like `calibrated from 167 views of 2360 frames, rms
+reprojection error 0.33 px, focal length 941 px (moves up to 0.9% on half the views),
+board tilted 30 degrees or more in 13 views (most 36), wrote camera/tello.json`.
+
+A low error alone does not prove the model: a board kept nearly face-on fits
+almost any focal length with a tiny error. So it writes the file only when all
+three checks pass (decision 0007, step 2):
+
+- the error is under 0.5 px;
+- refitting on alternate views, and on the first and second half of the clip,
+  keeps the focal length within 5% of the one from all views;
+- at least 3 views show the board tilted 30 degrees or more from face-on.
+
+Otherwise it says which checks failed, writes nothing, and exits 1. It also exits
+1 when the board was found in fewer than 10 views, and 2 on a bad option.
 
 ## What to film
 
@@ -72,7 +85,7 @@ the frame is past the clip's end, or the clip's frame size is not the model's.
 ## Using it
 
     from pathlib import Path
-    from heimdall_drone.calibration import CameraModel, Undistorter
+    from heimdall_drone.camera_model import CameraModel, Undistorter
 
     undistorter = Undistorter(CameraModel.load(Path("camera/tello.json")))
     straight = undistorter.undistort(frame.bgr())

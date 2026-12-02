@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## The calibration passed clips that cannot pin the focal length down (HMDL-84)
+
+- Found: 2026-11-27, by giuseppi's agent, calibrating the 2026-11-24 clip C1, which had passed at 0.34 px.
+- Resolved: Open until this PR merges and C is filmed again with real tilts.
+- The problem: the only check was a reprojection error under 0.5 px. In C1 the board was never tilted past 13 degrees, and nearly face-on views fit almost any focal length with a tiny error. Refitting on random sets of its views gave focal lengths from 59 to 1892 px. The run on 11-24, before #58 spread the views across the clip, wrote 66 px; main gave about 1070 px. Both passed. A model like that would have put every depth and map distance wrong by a large factor.
+- The fix: the calibration also refits on halves of the views and needs the focal length within 5%, and needs the board tilted 30 degrees or more in at least 3 views. It writes the model only when all three checks pass, and says which failed otherwise. Decision 0007 step 2 now says the same. On the 11-24 clips, C1 fails with a 93% spread and 0 tilted views, and C2 fails with a 1.06 px error and a 20% spread.
+
 ## A button press after a tamper turned the node ok again (HMDL-63)
 
 - Found: 2026-11-23, in review of the tamper button behaviour.

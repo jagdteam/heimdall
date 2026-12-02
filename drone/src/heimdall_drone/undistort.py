@@ -15,7 +15,7 @@ import av
 import cv2
 import numpy as np
 
-from heimdall_drone.calibration import CalibrationError, CameraModel, Undistorter
+from heimdall_drone.camera_model import CalibrationError, CameraModel, Undistorter
 from heimdall_drone.recording import RecordingError, read_recording
 
 log = logging.getLogger("heimdall_drone.undistort")
