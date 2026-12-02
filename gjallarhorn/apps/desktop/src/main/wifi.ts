@@ -46,6 +46,43 @@ export function parseCurrentWifi(output: string): {
   return { connected: true, ssid, signalPct };
 }
 
+/** Find the Wi-Fi device name (for example "en0") in the output of networksetup -listallhardwareports, or null. */
+export function parseMacWifiDevice(output: string): string | null {
+  let isWifi = false;
+  for (const [key, value] of keyValues(output)) {
+    const k = key.toLowerCase();
+    if (k === "hardware port") isWifi = /^(wi-?fi|airport)$/i.test(value);
+    else if (k === "device" && isWifi && value) return value;
+  }
+  return null;
+}
+
+/**
+ * Read the link state and network name from the output of ipconfig getsummary <device> on macOS.
+ * Connected means the link is active. The name is null when macOS hides it (macOS 14 and later give
+ * "<redacted>" or nothing without Location permission), so the caller never guesses.
+ */
+export function parseMacSummary(output: string): { connected: boolean; ssid: string | null } {
+  let active: boolean | null = null;
+  let ssid = "";
+  for (const [key, value] of keyValues(output)) {
+    if (key === "LinkStatusActive" && active === null) active = value.toUpperCase() === "TRUE";
+    else if (key === "SSID" && !ssid) ssid = value;
+  }
+  const hidden = ssid === "" || /^<?redacted>?$/i.test(ssid);
+  const connected = active ?? !hidden;
+  if (!connected) return { connected: false, ssid: null };
+  return { connected: true, ssid: hidden ? null : ssid };
+}
+
+/** Read the network name from the output of networksetup -getairportnetwork <device>, or null when none or hidden. */
+export function parseAirportNetwork(output: string): string | null {
+  const m = /^Current (?:Wi-Fi|AirPort) Network:\s*(.+?)\s*$/im.exec(output);
+  const name = m?.[1];
+  if (name === undefined || /^<?redacted>?$/i.test(name)) return null;
+  return name;
+}
+
 /** List the Tello network names found in the output of netsh wlan show networks, without repeats. */
 export function parseTelloNetworks(output: string): string[] {
   const found: string[] = [];
@@ -106,8 +143,41 @@ function netsh(args: string[]): Promise<Run> {
   });
 }
 
-/** The current Wi-Fi status; only supported on Windows. */
+/** Run a program and return whether it succeeded plus its combined output. */
+function run(cmd: string, args: string[]): Promise<Run> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 15000 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: `${stdout}${stderr}` });
+    });
+  });
+}
+
+/** The current network on macOS, read without admin rights; scanning and joining stay unsupported there. */
+async function getCurrentWifiMac(): Promise<WifiStatus> {
+  const none: WifiStatus = { supported: false, connected: false, ssid: null, onTello: false, signalPct: null, canJoin: false };
+  const ports = await run("networksetup", ["-listallhardwareports"]);
+  const device = parseMacWifiDevice(ports.out);
+  if (device === null) return none;
+  const summary = await run("ipconfig", ["getsummary", device]);
+  if (!summary.ok) return none;
+  const cur = parseMacSummary(summary.out);
+  let ssid = cur.ssid;
+  if (cur.connected && ssid === null) {
+    ssid = parseAirportNetwork((await run("networksetup", ["-getairportnetwork", device])).out);
+  }
+  return {
+    supported: true,
+    connected: cur.connected,
+    ssid,
+    onTello: ssid !== null && isTelloSsid(ssid),
+    signalPct: null,
+    canJoin: false,
+  };
+}
+
+/** The current Wi-Fi status; supported on Windows and macOS. */
 export async function getCurrentWifi(): Promise<WifiStatus> {
+  if (process.platform === "darwin") return getCurrentWifiMac();
   if (!isWindows) return { supported: false, connected: false, ssid: null, onTello: false, signalPct: null };
   const r = await netsh(["wlan", "show", "interfaces"]);
   const cur = parseCurrentWifi(r.out);

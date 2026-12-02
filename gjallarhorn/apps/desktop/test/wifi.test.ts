@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   isTelloSsid,
+  parseAirportNetwork,
+  parseMacSummary,
+  parseMacWifiDevice,
   needsLocationPermission,
   parseCurrentWifi,
   parseTelloNetworks,
@@ -112,5 +115,50 @@ describe("telloProfileXml", () => {
   });
   it("throws on an invalid SSID", () => {
     expect(() => telloProfileXml("evil</name>")).toThrow();
+  });
+});
+
+const MAC_PORTS = `
+Hardware Port: Ethernet Adapter (en4)
+Device: en4
+Ethernet Address: aa:bb:cc:dd:ee:00
+
+Hardware Port: Wi-Fi
+Device: en0
+Ethernet Address: aa:bb:cc:dd:ee:ff
+
+Hardware Port: Thunderbolt Bridge
+Device: bridge0
+`;
+
+const mac = (ssidLine: string, active = "TRUE") => `<dictionary> {
+  InterfaceType : WiFi
+  LinkStatusActive : ${active}
+  ${ssidLine}
+  Security : NONE
+}`;
+
+describe("macOS Wi-Fi", () => {
+  it("finds the Wi-Fi device", () => {
+    expect(parseMacWifiDevice(MAC_PORTS)).toBe("en0");
+    expect(parseMacWifiDevice("Hardware Port: Ethernet\nDevice: en4\n")).toBeNull();
+    expect(parseMacWifiDevice("")).toBeNull();
+  });
+  it("reads a connected summary with a name", () => {
+    expect(parseMacSummary(mac("SSID : TELLO-5A2B1C"))).toEqual({ connected: true, ssid: "TELLO-5A2B1C" });
+    expect(parseMacSummary(mac("SSID : Home Net"))).toEqual({ connected: true, ssid: "Home Net" });
+  });
+  it("keeps connected but unnamed when the name is redacted or missing", () => {
+    expect(parseMacSummary(mac("SSID : <redacted>"))).toEqual({ connected: true, ssid: null });
+    expect(parseMacSummary(mac("BSSID : 12:34:56:78:9a:bc"))).toEqual({ connected: true, ssid: null });
+  });
+  it("reads a link that is down or an empty output as not connected", () => {
+    expect(parseMacSummary(mac("SSID : TELLO-5A2B1C", "FALSE"))).toEqual({ connected: false, ssid: null });
+    expect(parseMacSummary("")).toEqual({ connected: false, ssid: null });
+  });
+  it("reads the name from networksetup -getairportnetwork", () => {
+    expect(parseAirportNetwork("Current Wi-Fi Network: TELLO-5A2B1C\n")).toBe("TELLO-5A2B1C");
+    expect(parseAirportNetwork("You are not associated with an AirPort network.\n")).toBeNull();
+    expect(parseAirportNetwork("Current Wi-Fi Network: <redacted>\n")).toBeNull();
   });
 });
