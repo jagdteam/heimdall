@@ -17,14 +17,17 @@ P0 = 1009.842
 OK = NodeReference(p_hpa=P0, ok=True)
 
 
-def state(t_ms: int, motor_s: int, baro_m: float = 40.0, h_cm: int = 0) -> DroneState:
-    """A drone state at t_ms with the given motor time, barometer, and height."""
+def state(
+    t_ms: int, motor_s: int, baro_m: float = 40.0, h_cm: int = 0, tof_cm: int = 10
+) -> DroneState:
+    """A drone state at t_ms with the given motor time, barometer, height, and
+    floor distance, on the floor (10 cm) unless tof_cm says otherwise."""
     return DroneState(
         drone="tello-01",
         ts=t_ms,
         baro_m=baro_m,
         h_cm=h_cm,
-        tof_cm=10,
+        tof_cm=tof_cm,
         bat_pct=80,
         motor_s=motor_s,
     )
@@ -71,11 +74,21 @@ def test_takeoff_is_the_motor_timer_counting_after_being_frozen(tracker):
 
 
 def test_a_timer_frozen_for_under_2_5_s_is_not_a_takeoff(tracker):
-    """A log that starts with the timer counting within 2.5 s gives no takeoff,
-    so a drone already flying is never given a wrong takeoff point."""
-    assert tracker.update(state(0, 0), OK) is None
-    assert tracker.update(state(2400, 1), OK) is None
-    assert tracker.update(state(3400, 2), OK) is None
+    """A feed that starts off the floor with the timer counting within 2.5 s
+    gives no takeoff, so a drone already flying is never given a wrong takeoff point."""
+    assert tracker.update(state(0, 0, tof_cm=81), OK) is None
+    assert tracker.update(state(2400, 1, tof_cm=81), OK) is None
+    assert tracker.update(state(3400, 2, tof_cm=81), OK) is None
+
+
+def test_a_drone_on_the_floor_at_the_first_state_can_take_off_at_once(tracker):
+    """A feed that starts with the drone on the floor (tof_cm 10) counts its
+    motors as off already, so a takeoff 1 s later is not missed."""
+    assert tracker.update(state(0, 0, baro_m=40.0), OK) is None
+    first = tracker.update(state(1000, 1, baro_m=40.0), OK)
+    assert first is not None
+    assert first.alt_m == pytest.approx(0.0)
+    assert first.corrected is True
 
 
 def test_the_height_is_the_barometer_rise_less_the_room_pressure_change(tracker):
@@ -107,17 +120,26 @@ def test_no_node_reading_falls_back_to_the_drones_height(tracker):
     """With no node reading at all, the height is never corrected."""
     first = take_off(tracker, node=None)
     assert first.corrected is False
-    later = tracker.update(state(3100, 1, baro_m=41.0, h_cm=90), OK)
+    later = tracker.update(state(3100, 1, baro_m=41.0, h_cm=90), None)
     assert later.alt_m == pytest.approx(0.9)
     assert later.corrected is False
 
 
-def test_a_node_not_ok_at_takeoff_leaves_the_whole_flight_uncorrected(tracker):
-    """Without the node's pressure at takeoff there is no p0, so the flight
-    stays uncorrected even once the node is ok again."""
-    take_off(tracker, node=NodeReference(p_hpa=P0, ok=False))
-    later = tracker.update(state(3100, 1, baro_m=41.0, h_cm=90), OK)
-    assert later.corrected is False
+@pytest.mark.parametrize("at_takeoff", [None, NodeReference(p_hpa=P0 + 0.5, ok=False)])
+def test_a_node_not_ok_at_takeoff_corrects_from_when_it_is_ok(tracker, at_takeoff):
+    """With no ok node at takeoff, the height is h_cm / 100 until the node is
+    ok; its pressure then becomes p0, and the height is the barometer rise
+    since takeoff less the room's change from then on."""
+    take_off(tracker, baro_m=40.0, node=at_takeoff)
+    waiting = tracker.update(state(3100, 1, baro_m=40.5, h_cm=60), at_takeoff)
+    assert waiting.alt_m == pytest.approx(0.6)
+    assert waiting.corrected is False
+    first_ok = tracker.update(state(3200, 1, baro_m=41.0, h_cm=90), OK)
+    assert first_ok.alt_m == pytest.approx(1.0)
+    assert first_ok.corrected is True
+    weather = NodeReference(p_hpa=P0 - 0.12, ok=True)
+    drifted = tracker.update(state(3300, 1, baro_m=41.0, h_cm=90), weather)
+    assert drifted.alt_m == pytest.approx(0.0, abs=0.01)
 
 
 def test_a_timer_frozen_for_2_5_s_in_flight_is_a_landing(tracker):

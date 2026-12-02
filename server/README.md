@@ -55,10 +55,11 @@ The server also needs the InfluxDB keys, refused the same way. The `reset-node` 
 | `INFLUXDB_ORG` | `heimdall` |
 | `INFLUXDB_BUCKET` | `heimdall` |
 
-Replaying a flight (below) also needs:
+The live drone state and replaying a flight (both below) also need:
 
 | Key | Value |
 |---|---|
+| `DRONE_PUBLIC_KEY_PATH` | Live drone state only: `keys/tello-01.pub`, the drone laptop's public key, named after the drone. Empty (the `.env.example` value) means the server takes no live drone state |
 | `CEILING_M` | The room's ceiling in metres above the takeoff point: measure it |
 | `CEILING_ALERT_MARGIN_M` | `0.5`: the ceiling alert is on while the drone is closer to the ceiling than this |
 
@@ -134,9 +135,15 @@ A node is `stale` once its newest accepted reading is more than 15 s old (`docs/
 | `trying again in 5 s` in the server log | InfluxDB is down, so nothing is stored or confirmed | `infra/README.md` (InfluxDB) |
 | The server stopped with `could not handle a reading` | A bug in the server's checks. That reading and every one after it wait at the broker, so nothing is lost | The error it printed; fix it, then start the server again |
 
+## Live drone state
+
+With `DRONE_PUBLIC_KEY_PATH` set, the server also subscribes to `heimdall/v1/drone/+/state` at QoS 0, the state the drone laptop republishes from the Tello about 10 times a second, signed with the laptop's key. Each state goes through the reading checks with the drone's two changes (`docs/data-schema.md`, Drone state), in order: `unknown_id`, `malformed`, `bad_signature`, `bad_body`, `replay` (a `ts` not newer than the last accepted one), `bad_time` (more than 5 s from the server clock either way). A drop is logged as `dropped a drone state from tello-01: <reason>` with how many that drone has had for that reason, the first time and then at most once every 10 s for the same reason, so a laptop whose every state is dropped gives one line every 10 s, not 10 a second. A `bad_time` line says how many seconds the laptop's clock is off. An accepted state is stored as `drone_state`, and from takeoff to landing gets a `drone_altitude` point, worked out exactly as for a replayed flight (below), by the same code. The log shows `checking live drone state from tello-01` at the start, then `tello-01 took off` and `tello-01 landed`.
+
+The states are checked and stored on a thread of their own, so a slow InfluxDB never holds up the node's readings. A state InfluxDB cannot take is logged and not tried again: the next one comes 100 ms later. At most 50 states (5 s) wait; past that, each new one is dropped and counted as `queue_full`. Without `DRONE_PUBLIC_KEY_PATH`, or with `--replay-flight`, the server unsubscribes from the live state each time it logs in, since the broker keeps the subscription a run with the key made (`docs/issue-log.md`), and a drone state that still arrives is never handled as a reading. With `--replay-flight` the replay is the drone.
+
 ## Replay a recorded flight
 
-Until step 7 brings Gjallarhorn's live drone state, the drone altitude and the ceiling alert run on flights Johnny recorded with Gjallarhorn (decision 0010). The logs are in the team's "Heimdall flight logs" Drive folder and stay out of git (decision 0009). With the broker, InfluxDB, and the node running, from this folder:
+Before step 7 brought Gjallarhorn's live drone state, the drone altitude and the ceiling alert run on flights Johnny recorded with Gjallarhorn (decision 0010). The logs are in the team's "Heimdall flight logs" Drive folder and stay out of git (decision 0009). With the broker, InfluxDB, and the node running, from this folder:
 
 ```
 .venv/bin/python -m heimdall_server --replay-flight ~/flight-logs/flight-20261106-131410.jsonl --replay-from 15 --replay-to 95
@@ -144,8 +151,8 @@ Until step 7 brings Gjallarhorn's live drone state, the drone altitude and the c
 
 The server runs as usual and also replays the log's Tello states at real speed as `tello-01`, stamped now and spaced as recorded. `--replay-from` and `--replay-to` pick one flight out of a session, in seconds into the log. Each state is stored as a `drone_state` point. From takeoff to landing, each also gets a `drone_altitude` point (`docs/data-schema.md`, Drone altitude):
 
-- Takeoff is the motor timer (`motor_s`) counting again after 2.5 s or more frozen; landing is it frozen for 2.5 s. The server keeps the drone's barometer as `b0` and the node's pressure as `p0` at takeoff.
-- `alt_m = (baro_m - b0) - (H(p) - H(p0))`, with `p` the node's newest pressure, while the node is `ok`. Otherwise, or if the node was not `ok` at takeoff, `alt_m` is the drone's own `h_cm / 100` and `corrected` is false.
+- Takeoff is the motor timer (`motor_s`) counting again after 2.5 s or more frozen; landing is it frozen for 2.5 s. A first state with the drone on the floor (`tof_cm` 10) counts as frozen for 2.5 s already. The server keeps the drone's barometer as `b0` and the node's pressure as `p0` at takeoff, or, if the node is not `ok` then, its pressure the first time it is `ok` in that flight.
+- `alt_m = (baro_m - b0) - (H(p) - H(p0))`, with `p` the node's newest pressure, while the node is `ok`. Otherwise, or before the flight has a `p0`, `alt_m` is the drone's own `h_cm / 100` and `corrected` is false.
 - `ceiling_margin_m = CEILING_M - alt_m`, and `ceiling_alert` is true while it is below `CEILING_ALERT_MARGIN_M`.
 
 The log shows `tello-01 took off`, `tello-01 landed`, and at the end how many altitudes were stored, corrected, and over the alert line. When the replay ends, the server keeps running. If InfluxDB cannot take a point, the replay stops the server with that error, since the drone state is live and cannot wait. A broken log line stops it before it starts, naming the line.

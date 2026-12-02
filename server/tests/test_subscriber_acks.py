@@ -41,8 +41,9 @@ class Recorder:
 class Running:
     """A subscriber running in a thread of its own, as the server runs it."""
 
-    def __init__(self, broker: Broker, handler) -> None:
-        """Starts the subscriber and waits until the broker takes its subscription."""
+    def __init__(self, broker: Broker, handler, on_drone_state=None) -> None:
+        """Starts the subscriber, with on_drone_state if given, and waits until
+        the broker takes its subscription."""
         settings = Settings.from_env(
             {
                 "MQTT_HOST": broker.host,
@@ -55,7 +56,7 @@ class Running:
             },
             Path.cwd(),
         )
-        self.subscriber = ReadingSubscriber(settings, handler)
+        self.subscriber = ReadingSubscriber(settings, handler, on_drone_state=on_drone_state)
         self.error: Exception | None = None
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()

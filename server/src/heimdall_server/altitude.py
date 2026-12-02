@@ -5,13 +5,17 @@ node measured it, and how much room is left below the ceiling.
 At takeoff, when the motor timer starts counting after being frozen, the
 tracker keeps the drone's barometer as b0 and the node's pressure as p0. Then
 alt_m = (baro_m - b0) - (H(p) - H(p0)), with p the node's newest pressure,
-while the node is ok; otherwise h_cm / 100, marked not corrected.
+while the node is ok; otherwise h_cm / 100, marked not corrected. If the
+node is not ok at takeoff, p0 is its pressure the first time it is ok in flight.
 """
 
 from dataclasses import dataclass
 
 # How long the motor timer must stay frozen to mean the motors are off, in ms.
 MOTORS_OFF_AFTER_MS = 2500
+
+# The Tello's tof_cm on the floor: it reads no lower.
+ON_THE_FLOOR_CM = 10
 
 # The standard atmosphere's sea-level pressure, which H(p) measures from.
 SEA_LEVEL_HPA = 1013.25
@@ -79,6 +83,9 @@ class AltitudeTracker:
         self._follow_motors(state, node)
         if not self._flying:
             return None
+        if self._p0 is None and node is not None and node.ok:
+            # The node was not ok at takeoff: correct from its first ok pressure on.
+            self._p0 = node.p_hpa
         if self._p0 is not None and node is not None and node.ok:
             alt_m = (state.baro_m - self._b0) - (
                 pressure_height_m(node.p_hpa) - pressure_height_m(self._p0)
@@ -97,9 +104,13 @@ class AltitudeTracker:
 
     def _follow_motors(self, state: DroneState, node: NodeReference | None) -> None:
         """Takeoff is the motor timer moving after 2.5 s or more frozen: keep b0
-        and, if the node is ok, p0. Landing is the timer frozen for 2.5 s in flight."""
+        and, if the node is ok, p0. Landing is the timer frozen for 2.5 s in
+        flight. A first state on the floor counts as frozen for 2.5 s already,
+        so a takeoff just after the feed starts is not missed."""
         if self._motor_s is None:
-            self._motor_s, self._motor_changed_ms = state.motor_s, state.ts
+            on_floor = state.tof_cm <= ON_THE_FLOOR_CM
+            self._motor_s = state.motor_s
+            self._motor_changed_ms = state.ts - (MOTORS_OFF_AFTER_MS if on_floor else 0)
             return
         frozen_ms = state.ts - self._motor_changed_ms
         if state.motor_s != self._motor_s:

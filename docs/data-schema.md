@@ -109,7 +109,7 @@ The node shows REF OK (green LED and OLED) only while it holds a valid ack for i
 
 ## Drone state (drone laptop to server)
 
-Part of the drone code (README step 7). The laptop republishes each Tello state packet, about 10 a second, signed with the laptop's key.
+Part of the drone code (README step 7), and in use by the server, which checks it live when `DRONE_PUBLIC_KEY_PATH` is set (server/README.md). The laptop republishes each Tello state packet, about 10 a second, signed with the laptop's key.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -126,7 +126,11 @@ Part of the drone code (README step 7). The laptop republishes each Tello state 
 {"v":1,"drone":"tello-01","ts":1794212345702,"baro_m":-23.41,"h_cm":72,"tof_cm":81,"bat_pct":87,"motor_s":42}
 ```
 
-The server runs the same checks with two changes: drone state is live only, so `bad_time` means more than 5 s away from the server clock in either direction, and `replay` means a `ts` not newer than the last accepted one. There are no buffered drone messages and no duplicates.
+Every `int` field (`ts`, `h_cm`, `tof_cm`, `bat_pct`, `motor_s`) must be a JSON integer, written with no decimal point or exponent: `72`, not `72.0` or `7.2e1`. The server drops anything else as `bad_body`, even where a JSON Schema `integer` would accept it. `ts` must be strictly increasing: each state's `ts` newer than the last one the laptop sent. Two packets stamped in the same millisecond, or a laptop clock that steps back, would drop the later ones as `replay`, so stamp each as `max(now, last ts + 1)`.
+
+The server runs the same checks with two changes: drone state is live only, so `bad_time` means more than 5 s away from the server clock in either direction, and `replay` means a `ts` not newer than the last accepted one. There are no buffered drone messages and no duplicates. A laptop clock more than 5 s off drops every state as `bad_time`; the server logs it at most once every 10 s, with how many seconds the clock is off, and stores nothing for it, since `node_reject` is for nodes.
+
+A signed drone state, with its throwaway public key, is in `server/tests/fixtures/drone-state-v1/` for the laptop's publisher to test against, with the same state written with `h_cm` as `72.0`, which the server drops as `bad_body`.
 
 ## Server to drone laptop
 
@@ -200,7 +204,7 @@ alt_m = (baro_m - b0) - (H(p) - H(p0))
 H(p)  = 44330.8 * (1 - (p / 1013.25) ** 0.190263)    # metres
 ```
 
-`p` is the node's newest accepted pressure. `H(p) - H(p0)` is how far the room's pressure has moved since takeoff, as a height. Near sea level 1 hPa is about 8.3 m, so a slow 1 hPa weather change would move an uncorrected drone height by about 8 m. The node is used only while its state is `ok`; otherwise the server falls back to `h_cm / 100` and marks the value as not corrected. `ceiling_margin_m = ceiling - alt_m` is the room left above the drone, so `alt_m + ceiling_margin_m` is the ceiling. `ceiling_alert` is true while `ceiling_margin_m` is below the alert margin, 0.5 m. The ceiling height and the alert margin are server settings, not message fields. Only the server compares against the margin, so Grafana and the drone laptop act on `ceiling_alert` and keep no copy of the number.
+`p` is the node's newest accepted pressure. `H(p) - H(p0)` is how far the room's pressure has moved since takeoff, as a height. Near sea level 1 hPa is about 8.3 m, so a slow 1 hPa weather change would move an uncorrected drone height by about 8 m. The node is used only while its state is `ok`; otherwise the server falls back to `h_cm / 100` and marks the value as not corrected. If the node is not `ok` at takeoff, `p0` is its pressure the first time it is `ok` in that flight, so the room's pressure change before then is not corrected. The server's first state from a drone on the floor (`tof_cm` 10) counts as motors off for 2.5 s already, so a takeoff just after the feed starts is not missed. `ceiling_margin_m = ceiling - alt_m` is the room left above the drone, so `alt_m + ceiling_margin_m` is the ceiling. `ceiling_alert` is true while `ceiling_margin_m` is below the alert margin, 0.5 m. The ceiling height and the alert margin are server settings, not message fields. Only the server compares against the margin, so Grafana and the drone laptop act on `ceiling_alert` and keep no copy of the number.
 
 ## InfluxDB
 
@@ -229,7 +233,7 @@ A `node_reading` is stored at its `ts` in milliseconds plus `seq % 1000000` in t
 | Server private key | Only on the server, in a gitignored file whose path is in `.env`. |
 | Server public key | `keys/server.pub`, committed, built into the node firmware, and read by the drone laptop. |
 | Laptop private key | Only on the drone laptop, in a gitignored file. |
-| Laptop public key | `keys/tello-01.pub`, committed. |
+| Laptop public key | `keys/tello-01.pub`, committed. The server reads it from `DRONE_PUBLIC_KEY_PATH` in `.env`; empty means no live drone state. |
 
 Public keys are PEM files (SubjectPublicKeyInfo) named `*.pub`. The secret check passes them as it is today and still blocks any private key block (tested on 2026-11-09), so no rule changes; `*.pem` stays forbidden. The chip's GenKey returns 64 raw bytes, X then Y. The public key's DER is the fixed prefix `3059301306072a8648ce3d020106082a8648ce3d03010703420004` followed by those 64 bytes, then base64 between the PEM header and footer lines. Step 4 changes `NODE_PUBLIC_KEY_PATH` in `.env.example` to `keys/node-01.pub`.
 

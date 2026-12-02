@@ -4,6 +4,7 @@ with the node's live pressure and stored, as the dashboard reads it. They need
 Docker; conftest.py starts and removes the broker and InfluxDB."""
 
 import json
+import time
 from pathlib import Path
 
 from influxdb_client import InfluxDBClient
@@ -36,10 +37,13 @@ def write_flight(path: Path) -> Path:
     return path
 
 
-def altitudes(influxdb: InfluxDB) -> list[dict]:
-    """Every tello-01 drone_altitude point, oldest first, read straight from InfluxDB."""
+def altitudes(influxdb: InfluxDB, since_ms: int = 0) -> list[dict]:
+    """Every tello-01 drone_altitude point from since_ms on, oldest first, read
+    straight from InfluxDB. Tests that share InfluxDB pass when they started,
+    since every drone test stores as tello-01."""
+    since = f"time(v: {since_ms * 1_000_000})"
     flux = (
-        f'from(bucket: "{influxdb.bucket}") |> range(start: 0, stop: {FAR_FUTURE}) '
+        f'from(bucket: "{influxdb.bucket}") |> range(start: {since}, stop: {FAR_FUTURE}) '
         '|> filter(fn: (r) => r._measurement == "drone_altitude" and r.drone == "tello-01") '
         '|> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value") '
         '|> sort(columns: ["_time"])'
@@ -63,6 +67,7 @@ def test_a_replayed_flight_is_corrected_with_the_live_node_and_stored(
         CEILING_ALERT_MARGIN_M="0.5",
     )
     flight = write_flight(tmp_path / "flight.jsonl")
+    started_ms = time.time_ns() // 1_000_000
     server = ServerProcess(env, "--replay-flight", str(flight))
     try:
         server.wait_for(SUBSCRIBED)
@@ -79,7 +84,7 @@ def test_a_replayed_flight_is_corrected_with_the_live_node_and_stored(
         assert "0 with the ceiling alert on" in line
     finally:
         assert server.stop() == 0
-    stored = altitudes(influxdb)
+    stored = altitudes(influxdb, started_ms)
     assert stored, "no drone_altitude points were stored"
     assert all(point["corrected"] is True for point in stored)
     assert round(stored[0]["alt_m"], 3) == 0.0

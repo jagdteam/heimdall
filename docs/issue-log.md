@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## A server run without a drone key still got drone states and stored them as rejects (HMDL-15)
+
+- Found: 2026-11-27, by Giuseppi in review of #62, reproduced with the broker tests.
+- Resolved: 2026-11-30, in PR #62 before it merged.
+- The problem: the server's MQTT session never expires, so the broker keeps every subscription it ever took. After one run with `DRONE_PUBLIC_KEY_PATH` set, a later run without it, or with `--replay-flight`, was still sent every drone state, handled each one as a reading, and stored it as a `node_reject` for `unknown` with `unknown_id`, about 10 a second.
+- The fix: a server with no drone key unsubscribes from `heimdall/v1/drone/+/state` each time it logs in, and a drone state never reaches the reading handler, so one that arrives before the broker takes the unsubscribe is left out. A broker test runs the server with the key, then without it, publishes a drone state, and checks no `node_reject` is stored.
+
 ## A button press after a tamper turned the node ok again (HMDL-63)
 
 - Found: 2026-11-23, in review of the tamper button behaviour.

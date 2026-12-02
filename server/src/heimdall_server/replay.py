@@ -2,8 +2,9 @@
 each logged Tello state becomes a drone state stamped now, is stored, and
 gives the drone's altitude, corrected with the node's live pressure.
 
-Until step 7 brings Gjallarhorn's live, signed drone state, this is how the
-server gets drone states (decision 0010 in the team brain). It calls the
+Before step 7 brought Gjallarhorn's live, signed drone state (live_drone.py),
+this was how the server got drone states (decision 0010 in the team brain),
+and it still replays recorded flights in place of the live feed. It calls the
 altitude code directly, in the server's own process, so it sees the node's
 newest reading and state as the server has them.
 """
@@ -13,9 +14,9 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 from heimdall_server.altitude import Altitude, AltitudeTracker, DroneState, NodeReference
+from heimdall_server.drone_flight import DroneFlight, DroneWriter
 from heimdall_server.flightlog import LoggedState, read_flight_log
 from heimdall_server.settings import DroneSettings, InfluxSettings, SettingsError
 from heimdall_server.store import Store, now_ms
@@ -24,16 +25,6 @@ from heimdall_server.store import Store, now_ms
 DRONE_ID = "tello-01"
 
 log = logging.getLogger(__name__)
-
-
-class DroneWriter(Protocol):
-    """Where drone states and altitudes go: the store."""
-
-    def write_drone_state(self, state: DroneState) -> None:
-        """Stores one drone state."""
-
-    def write_drone_altitude(self, drone: str, ts: int, altitude: Altitude) -> None:
-        """Stores one drone altitude at ts."""
 
 
 @dataclass(frozen=True)
@@ -66,9 +57,8 @@ class FlightReplay:
         wait(seconds) waits and returns True if the replay should stop."""
         self._states = states
         self._drone = drone
-        self._tracker = tracker
-        self._reference = reference
-        self._writer = writer
+        # The same flight following, and so the same math, as the live drone state.
+        self._flight = DroneFlight(drone, tracker, reference, writer)
         self._time_ms = time_ms
         self._wait = wait
         self._stop = stop
@@ -108,7 +98,7 @@ class FlightReplay:
 
     def _replay_one(self, logged: LoggedState, ts: int) -> Altitude | None:
         """Turns one logged state into a drone state at ts, stores it, and stores
-        its altitude when the drone is flying. Logs each takeoff and landing."""
+        its altitude when the drone is flying (drone_flight.py)."""
         state = DroneState(
             drone=self._drone,
             ts=ts,
@@ -118,14 +108,7 @@ class FlightReplay:
             bat_pct=logged.bat_pct,
             motor_s=logged.motor_s,
         )
-        was_flying = self._tracker.flying
-        altitude = self._tracker.update(state, self._reference(ts))
-        if self._tracker.flying != was_flying:
-            log.info("%s %s", self._drone, "took off" if self._tracker.flying else "landed")
-        self._writer.write_drone_state(state)
-        if altitude is not None:
-            self._writer.write_drone_altitude(self._drone, ts, altitude)
-        return altitude
+        return self._flight.take(state)
 
 
 class ReplayThread(threading.Thread):
@@ -170,27 +153,20 @@ class ReplayPlan:
             raise SettingsError(f"--replay-flight: {error}") from error
         return cls(states, DroneSettings.from_env(env), InfluxSettings.from_env(env))
 
-    def start(
-        self, reference: Callable[[int], NodeReference | None], on_failure: Callable[[], None]
-    ) -> "RunningReplay":
-        """Starts the replay now, next to the server, as the drone tello-01."""
-        return RunningReplay(self, reference, on_failure)
+    def open(self, reference: Callable[[int], NodeReference | None]) -> "RunningReplay":
+        """Prepares the replay as the drone tello-01; it starts with start()."""
+        return RunningReplay(self, reference)
 
 
 class RunningReplay:
     """A replay running next to the server, with its own connection to InfluxDB."""
 
-    def __init__(
-        self,
-        plan: ReplayPlan,
-        reference: Callable[[int], NodeReference | None],
-        on_failure: Callable[[], None],
-    ) -> None:
-        """Opens the store and starts the replay thread."""
+    def __init__(self, plan: ReplayPlan, reference: Callable[[int], NodeReference | None]):
+        """Opens the store and prepares the replay."""
         self._store = Store(plan.influx)
         self._stop = threading.Event()
         tracker = AltitudeTracker(plan.drone.ceiling_m, plan.drone.alert_margin_m)
-        flight = FlightReplay(
+        self._flight = FlightReplay(
             plan.states,
             DRONE_ID,
             tracker,
@@ -207,13 +183,18 @@ class RunningReplay:
             plan.drone.ceiling_m,
             plan.drone.alert_margin_m,
         )
-        self._thread = ReplayThread(flight, on_failure)
+        self._thread: ReplayThread | None = None
+
+    def start(self, on_failure: Callable[[], None]) -> None:
+        """Starts the replay now, on its own thread; on_failure asks the server to stop."""
+        self._thread = ReplayThread(self._flight, on_failure)
         self._thread.start()
 
     def finish(self) -> Exception | None:
         """Stops the replay if it is still going, waits for it, closes the
         store, and returns the error that ended it, or None."""
         self._stop.set()
-        self._thread.join()
+        if self._thread is not None:
+            self._thread.join()
         self._store.close()
-        return self._thread.error
+        return self._thread and self._thread.error
