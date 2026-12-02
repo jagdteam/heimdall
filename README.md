@@ -6,16 +6,9 @@ The node, its server, and its dashboard are our CS244P IoT project at UC Irvine.
 
 ## How it works
 
-```
- node (ESP32)                     team machine (Docker + Python)
- BMP280, MPU-6050, ATECC608A
-  |  signed reading every 5 s
-  |  MQTT over TLS, QoS 1 -------> Mosquitto broker ---> server: check signature,
-  |                                                      order and range, then store
-  |  <------- signed ack -------------------------------  |
-  v                                                       v
- OLED + green LED: REF OK                      InfluxDB ---> Grafana dashboard
-```
+![Block diagram: the node signs each reading and sends it over Wi-Fi with MQTT over TLS to the broker on the team machine; the server checks it, stores it in InfluxDB for Grafana, and sends the node a signed ack.](docs/diagrams/block-diagram.png)
+
+`docs/diagrams/draw_block_diagram.py` draws this picture; redraw it when the system changes.
 
 - An ESP32 node reads air pressure and temperature every 5 seconds, and watches for being bumped or moved. If it is, it raises a tamper flag that stays set until someone re-arms it.
 - A secure chip on the node (ATECC608A) signs each reading with a key that never leaves the chip, and the node sends it over encrypted MQTT.
@@ -66,7 +59,7 @@ You can run the whole server side without our hardware: the stand-in node in `se
 | `server/` | Python service: MQTT subscriber, signature check, InfluxDB writer, signed acks, drone altitude |
 | `dashboard/` | Grafana dashboard exports (JSON) |
 | `infra/` | Docker Compose for the Mosquitto broker, InfluxDB, and Grafana, and the script that makes the TLS certificates |
-| `docs/` | Data schema, decision records (`docs/adr/`), power budget, issue log; the bill of materials, test plan, and runbook come with the handoff package |
+| `docs/` | Data schema, decision records (`docs/adr/`), the block diagram (`docs/diagrams/`), power budget, issue log; the bill of materials, test plan, and runbook come with the handoff package |
 | `keys/` | The node's and the server's public keys |
 | `drone/` | The ungraded drone demo's vision code |
 | `gjallarhorn/` | Gjallarhorn, the desktop app (Electron, TypeScript) that flies the Tello from a laptop; the only code that talks to the drone |
