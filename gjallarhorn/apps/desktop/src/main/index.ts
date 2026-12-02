@@ -7,7 +7,7 @@ import { FlightRecorder } from "./flight-recorder";
 import { newestLog, writeReportFor } from "./flight-report-files";
 import { isSticks, isUiAction, isUiSource } from "./flight-types";
 import { VideoPipeline } from "./video-pipeline";
-import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks } from "./wifi";
+import { getCurrentWifi, isTelloSsid, joinTello, scanTelloNetworks, skipWhileBusy } from "./wifi";
 
 const env = process.env;
 const endpoints = buildEndpoints(env);
@@ -146,9 +146,12 @@ handle("gj:joinWifi", (_e, ssid) =>
     : { ok: false, message: "Not a Tello network" },
 );
 
-/** Read the current Wi-Fi status once and hand it to the controller. */
+/** Read the current Wi-Fi status once and hand it to the controller; skipped while the previous read is still running. */
+const pollWifiGuarded = skipWhileBusy(async () => {
+  controller.setWifi(await getCurrentWifi());
+});
 const pollWifi = (): void => {
-  void getCurrentWifi().then((w) => controller.setWifi(w));
+  void pollWifiGuarded();
 };
 /** Every 1 s while a session exists (the flight log wants the signal), every 3 s otherwise. */
 const schedulePoll = (): void => {

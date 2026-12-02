@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  createMacWifiReader,
   isTelloSsid,
   parseAirportNetwork,
   parseMacSummary,
@@ -7,6 +8,7 @@ import {
   needsLocationPermission,
   parseCurrentWifi,
   parseTelloNetworks,
+  skipWhileBusy,
   telloProfileXml,
 } from "../src/main/wifi";
 
@@ -123,8 +125,7 @@ Hardware Port: Ethernet Adapter (en4)
 Device: en4
 Ethernet Address: aa:bb:cc:dd:ee:00
 
-Hardware Port: Wi-Fi
-Device: en0
+Hardware Port: Wi-Fi\nDevice: en0
 Ethernet Address: aa:bb:cc:dd:ee:ff
 
 Hardware Port: Thunderbolt Bridge
@@ -163,5 +164,55 @@ describe("macOS Wi-Fi", () => {
     expect(parseAirportNetwork("Current Wi-Fi Network: TELLO-5A2B1C\n")).toBe("TELLO-5A2B1C");
     expect(parseAirportNetwork("You are not associated with an AirPort network.\n")).toBeNull();
     expect(parseAirportNetwork("Current Wi-Fi Network: <redacted>\n")).toBeNull();
+  });
+});
+
+describe("Wi-Fi poll guard", () => {
+  it("skips a poll while the first is still pending", async () => {
+    let release: () => void = () => undefined;
+    const job = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    const poll = skipWhileBusy(job);
+    const first = poll();
+    const second = await poll();
+    expect(second).toBe(false);
+    expect(job).toHaveBeenCalledTimes(1);
+    release();
+    expect(await first).toBe(true);
+    const third = poll();
+    release();
+    expect(await third).toBe(true);
+    expect(job).toHaveBeenCalledTimes(2);
+  });
+  it("runs again after a job that throws", async () => {
+    const job = vi.fn(() => Promise.reject(new Error("x")));
+    const poll = skipWhileBusy(job);
+    await expect(poll()).rejects.toThrow("x");
+    await expect(poll()).rejects.toThrow("x");
+    expect(job).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("macOS Wi-Fi reader device cache", () => {
+  const out = (text: string, ok = true) => Promise.resolve({ ok, out: text });
+  it("looks the device up once across several polls", async () => {
+    const run = vi.fn((cmd: string, args: string[]) =>
+      args[0] === "-listallhardwareports" ? out("Hardware Port: Wi-Fi\nDevice: en0\n") : out("LinkStatusActive : TRUE\nSSID : Home\n"),
+    );
+    const read = createMacWifiReader(run);
+    for (let i = 0; i < 3; i++) expect((await read()).ssid).toBe("Home");
+    const lookups = run.mock.calls.filter((c) => c[1][0] === "-listallhardwareports");
+    expect(lookups).toHaveLength(1);
+  });
+  it("looks the device up again when a call with the cached device fails", async () => {
+    let device = "en0";
+    const run = vi.fn((cmd: string, args: string[]) => {
+      if (args[0] === "-listallhardwareports") return out(`Hardware Port: Wi-Fi\nDevice: ${device}\n`);
+      return args[1] === device ? out("LinkStatusActive : TRUE\nSSID : Home\n") : out("", false);
+    });
+    const read = createMacWifiReader(run);
+    await read();
+    device = "en1";
+    expect((await read()).ssid).toBe("Home");
+    expect(run.mock.calls.filter((c) => c[1][0] === "-listallhardwareports")).toHaveLength(2);
   });
 });

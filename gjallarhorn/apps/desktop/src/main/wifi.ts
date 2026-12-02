@@ -152,26 +152,75 @@ function run(cmd: string, args: string[]): Promise<Run> {
   });
 }
 
-/** The current network on macOS, read without admin rights; scanning and joining stay unsupported there. */
-async function getCurrentWifiMac(): Promise<WifiStatus> {
+/** Runs a program and reports whether it succeeded plus its combined output. */
+export type RunFn = (cmd: string, args: string[]) => Promise<Run>;
+
+/**
+ * Build the macOS Wi-Fi reader. It looks the Wi-Fi device name up once and reuses it on later calls;
+ * when a call with the remembered device fails, it forgets the name and looks it up again.
+ */
+export function createMacWifiReader(runCmd: RunFn): () => Promise<WifiStatus> {
   const none: WifiStatus = { supported: false, connected: false, ssid: null, onTello: false, signalPct: null, canJoin: false };
-  const ports = await run("networksetup", ["-listallhardwareports"]);
-  const device = parseMacWifiDevice(ports.out);
-  if (device === null) return none;
-  const summary = await run("ipconfig", ["getsummary", device]);
-  if (!summary.ok) return none;
-  const cur = parseMacSummary(summary.out);
-  let ssid = cur.ssid;
-  if (cur.connected && ssid === null) {
-    ssid = parseAirportNetwork((await run("networksetup", ["-getairportnetwork", device])).out);
-  }
-  return {
-    supported: true,
-    connected: cur.connected,
-    ssid,
-    onTello: ssid !== null && isTelloSsid(ssid),
-    signalPct: null,
-    canJoin: false,
+  let cachedDevice: string | null = null;
+
+  const lookupDevice = async (): Promise<string | null> => {
+    const ports = await runCmd("networksetup", ["-listallhardwareports"]);
+    cachedDevice = parseMacWifiDevice(ports.out);
+    return cachedDevice;
+  };
+
+  return async () => {
+    let device = cachedDevice;
+    let fresh = false;
+    if (device === null) {
+      device = await lookupDevice();
+      fresh = true;
+    }
+    if (device === null) return none;
+    let summary = await runCmd("ipconfig", ["getsummary", device]);
+    if (!summary.ok && !fresh) {
+      device = await lookupDevice();
+      if (device === null) return none;
+      summary = await runCmd("ipconfig", ["getsummary", device]);
+    }
+    if (!summary.ok) {
+      cachedDevice = null;
+      return none;
+    }
+    const cur = parseMacSummary(summary.out);
+    let ssid = cur.ssid;
+    if (cur.connected && ssid === null) {
+      ssid = parseAirportNetwork((await runCmd("networksetup", ["-getairportnetwork", device])).out);
+    }
+    return {
+      supported: true,
+      connected: cur.connected,
+      ssid,
+      onTello: ssid !== null && isTelloSsid(ssid),
+      signalPct: null,
+      canJoin: false,
+    };
+  };
+}
+
+/** The current network on macOS, read without admin rights; scanning and joining stay unsupported there. */
+const getCurrentWifiMac = createMacWifiReader(run);
+
+/**
+ * Wrap an async job so a call made while the previous one is still running is skipped.
+ * The wrapper resolves true when it ran the job and false when it skipped it, so results never land out of order.
+ */
+export function skipWhileBusy(job: () => Promise<void>): () => Promise<boolean> {
+  let busy = false;
+  return async () => {
+    if (busy) return false;
+    busy = true;
+    try {
+      await job();
+    } finally {
+      busy = false;
+    }
+    return true;
   };
 }
 
