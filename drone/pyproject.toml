@@ -19,6 +19,9 @@ dependencies = [
   "numpy>=2.5,<3",    # frames as arrays for the vision steps after this one
   "ultralytics>=8.4,<9",  # YOLOv8 and ByteTrack for the people count; brings PyTorch
   "lap>=0.5.12,<0.6",     # ByteTrack's matching; Ultralytics would pip install it at run time
+  "torch>=2.15,<3",       # runs the depth model; Ultralytics brings it too, but depth/ imports it itself
+  "transformers>=5.24,<6",  # Depth Anything V2 Metric Indoor, the depth model (HMDL-94)
+  "pillow>=13,<14",       # pictures for the depth model and the keep-out views
 ]
 
 [project.optional-dependencies]
