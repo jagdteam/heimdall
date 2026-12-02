@@ -35,7 +35,7 @@ The README marks each step done with the date below. A "Done" with no bench reco
 |---|---|---|
 | Tilt, jolt, tamper and button logic | `pio test -e native` | Automated, see suites |
 | BMP280 and MPU-6050 read on the board | Flash, `pio device monitor`; one line every 5 s, indoor pressure about 1000 to 1025 hPa | Not recorded |
-| Arm, re-arm, disarm, tamper by tilt over 5 degrees for 0.5 s, jolt over 0.5 g, saved state survives a reboot | Bench, with the button on D32 (`node/README.md`, Arm, disarm, tamper) | Not recorded. [Team: the bench results for step 2, if you kept them] |
+| Arm, re-arm, disarm, tamper by tilt over 5 degrees for 0.5 s, jolt over 0.5 g, saved state survives a reboot | Bench, with the button on D32 (`node/README.md`, Arm, disarm, tamper) | Passed 2026-11-12 on the board (PR #16): arm, re-arm twice with no tamper between, a 3 s disarm while armed with no tamper, a real tilt tripped tamper, tamper survived an EN reset, no error at boot. The jolt was not checked on its own. |
 
 ### Step 3: Wi-Fi, clock and MQTT over TLS
 
@@ -71,8 +71,8 @@ The README marks each step done with the date below. A "Done" with no bench reco
 | Flash queue rules | `pio test -e native` (`test_reading_queue`, `test_inflight`) | Automated |
 | Broker holds readings for an offline server | `test-broker.sh`; `server/tests/test_subscriber_acks.py` | Automated |
 | Server stopped 10 s, readings sent meanwhile are kept | Dry run, below | Passed 2026-11-30 |
-| Wi-Fi rejoin after a drop | Bench | Not recorded. [Team: result of the Wi-Fi drop test, if you ran one] |
-| Watchdog reboots a hung loop | Flash `env:esp32_hangtest`, type `HANG`, expect `BOOT: reset reason task_wdt` about 15 s later | Not recorded. [Team: result of the watchdog bench test] |
+| Wi-Fi rejoin after a drop | Bench | Not run as a bench test: the planned 10 min Wi-Fi-off test (HMDL-37) was not done before the 72 h run. Seen in use on 2026-12-01: Gusion left the hotspot for about an hour, so the node could not reach the broker; when Gusion came back, the node reconnected, sent its queued readings oldest first at about one a second, then went back to live readings. |
+| Watchdog reboots a hung loop | Flash `env:esp32_hangtest`, type `HANG`, expect `BOOT: reset reason task_wdt` about 15 s later | Not run. The 15 s watchdog has been in the firmware since #48, but the `HANG` bench test was not done before the 72 h run, so it is untested on the board. |
 | Power draw | Predicted about 80 mA (`docs/power-budget.md`) | Rough phone-based reading about 70 mA at 5 V. No USB meter was available, so there is no accurate measurement |
 | 72 h run | Below | Done 2026-11-23 |
 
@@ -93,8 +93,8 @@ The 28 readings short, found with `heimdall_server gap-report`:
 
 | Part | Count | What happened |
 |---|---|---|
-| Single readings missed by `seq` | 7 | At 2026-11-21 07:01:11Z, 11-21 20:16:42Z, 11-22 03:47:54Z, 11-22 21:09:57Z, 11-23 01:34:34Z, 11-23 07:26:38Z and 11-23 09:31:12Z. [Team: the cause of the 7 single missed readings, in your own words] |
-| Never sent: the node's 5 s timer ran slow | 21 | `seq` ran from 273 to 52,091, so 51,819 were sent. [Team: why the node's timer ran slow, in your own words] |
+| Single readings missed by `seq` | 7 | At 2026-11-21 07:01:11Z, 11-21 20:16:42Z, 11-22 03:47:54Z, 11-22 21:09:57Z, 11-23 01:34:34Z, 11-23 07:26:38Z and 11-23 09:31:12Z. Each is one `seq N missed (1 reading)` line in the server log between two readings acked `ok` 10 s apart, with no broker drop, reconnect or resend around it: the node used the number but never sent a message. It does that when a sensor read is skipped or the chip does not sign (`sendReading` in `node/src/main.cpp`), and prints which only over serial, which was not saved. The 11-22 03:47:54Z one came as the board fell off the desk. Fix for the next long run: save the node's serial output on the server machine. |
+| Never sent: the node's 5 s timer ran slow | 21 | `seq` ran from 273 to 52,091, so 51,819 were sent. The node starts each 5 s wait from when the last reading actually ran (`lastReadingMs = now` in `showReadingIfDue`), not from when it was due, so the loop's small delay before each reading carries into the next. Readings came about 2 ms late each (5.002 s apart on average), which adds up to about 105 s, or 21 readings, in 72 h. Fix: move the due time forward by exactly 5 s each time (`lastReadingMs += kReadingIntervalMs`). |
 
 Also during the run: node-01 was in tamper from Sat 2026-11-21 7:48 PM to Sun 11-22 10:25 AM PT, after the board fell off the desk (9 degrees of tilt at `seq` 21780). It kept sending. The server running then was commit 9c32e67, before the tamper hold (HMDL-63) existed.
 
