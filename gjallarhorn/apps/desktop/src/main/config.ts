@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { DroneMode, DroneEndpoint } from "./controller";
 
 /** Builds the real and pretend drone endpoints from environment variables. */
@@ -50,4 +51,50 @@ export function isTrustedUrl(url: string | undefined, devUrl: string | undefined
   } catch {
     return false;
   }
+}
+
+/** Drone state publishing settings: either on, with everything needed, or off with the missing names. */
+export type DroneStateConfig =
+  | {
+      enabled: true;
+      host: string;
+      port: number;
+      password: string;
+      caFile: string;
+      keyPath: string;
+      publishPretend: boolean;
+    }
+  | { enabled: false; missing: string[]; message: string };
+
+const DRONE_STATE_REQUIRED = ["MQTT_HOST", "MQTT_TELLO_01_PASSWORD", "MQTT_CA_FILE", "DRONE_PRIVATE_KEY_PATH"] as const;
+
+/**
+ * Reads the drone state publishing settings. Publishing is on only when all four required
+ * variables are set; otherwise the result names the missing ones (names only, never values).
+ * A relative path is taken from `repoRoot`.
+ */
+export function droneStateConfig(env: Record<string, string | undefined>, repoRoot: string): DroneStateConfig {
+  const missing = DRONE_STATE_REQUIRED.filter((name) => !env[name]);
+  if (missing.length > 0) {
+    return {
+      enabled: false,
+      missing: [...missing],
+      message: `Drone state publishing is off; set ${missing.join(", ")} to turn it on`,
+    };
+  }
+  return {
+    enabled: true,
+    host: env.MQTT_HOST as string,
+    port: parseTcpPort(env.MQTT_PORT),
+    password: env.MQTT_TELLO_01_PASSWORD as string,
+    caFile: resolve(repoRoot, env.MQTT_CA_FILE as string),
+    keyPath: resolve(repoRoot, env.DRONE_PRIVATE_KEY_PATH as string),
+    publishPretend: env.GJALLARHORN_PUBLISH_PRETEND === "1",
+  };
+}
+
+/** MQTT_PORT as a number; 8883 (MQTT over TLS) when unset or not a valid port. */
+function parseTcpPort(raw: string | undefined): number {
+  const n = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 8883;
 }

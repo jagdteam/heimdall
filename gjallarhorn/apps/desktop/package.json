@@ -14,7 +14,8 @@
   "dependencies": {
     "@gjallarhorn/tello-core": "*",
     "@gjallarhorn/transport-node": "*",
-    "mediabunny": "1.64.0"
+    "mediabunny": "1.64.0",
+    "mqtt": "5.16.1"
   },
   "devDependencies": {
     "@gjallarhorn/fake-tello": "*",

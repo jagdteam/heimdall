@@ -38,6 +38,14 @@ How frame times line up with the state log:
 
 To try it with the fake drone, start it with the test clip instead of `npm run fake-tello`: `npm start -w @gjallarhorn/fake-tello -- --video ../../fixtures/synthetic/testsrc-960x720-3s.h264` (the path is from `tools/fake-tello/`).
 
+## Drone state to the server
+
+Gjallarhorn can republish each Tello state packet, about 10 a second, as a signed message to the server over MQTT with TLS (`docs/data-schema.md`, Drone state). It is off unless all four of these are set in the environment (the repo's `.env.example` lists them): `MQTT_HOST`, `MQTT_TELLO_01_PASSWORD`, `MQTT_CA_FILE` and `DRONE_PRIVATE_KEY_PATH`. `MQTT_PORT` is optional and defaults to 8883. If one is missing, the app logs one line naming the missing variables (never their values) and publishes nothing. A relative path is taken from the repo root.
+
+- Only real flights publish. In pretend mode (fake-tello) nothing is sent unless `GJALLARHORN_PUBLISH_PRETEND=1`.
+- When the broker is not reachable, packets are dropped and counted, not queued. Publishing problems are logged and never affect flying.
+- Make the signing key once, on the drone laptop: `npm run make-drone-key`. It writes `keys/tello-01.pem` (private, never committed) and `keys/tello-01.pub` (public, committed), and refuses to overwrite either.
+
 ## Layout
 
 - `packages/tello-core/` : platform-free TypeScript: commands, queue, rc loop, state parser, session, H.264 helpers

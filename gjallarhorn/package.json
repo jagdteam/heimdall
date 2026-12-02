@@ -10,6 +10,7 @@
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "fake-tello": "npm start -w @gjallarhorn/fake-tello",
-    "desktop:fake": "npm run dev:fake -w @gjallarhorn/desktop"
+    "desktop:fake": "npm run dev:fake -w @gjallarhorn/desktop",
+    "make-drone-key": "node scripts/make-drone-key.mjs"
   }
 }
