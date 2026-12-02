@@ -35,7 +35,7 @@ def write_manifest(folder, rows: str, header: str = "clip,people") -> object:
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             (folder / name).touch()
     manifest = folder / "clips.csv"
-    manifest.write_text(f"{header}\n{rows}")
+    manifest.write_text(f"{header}\n{rows}", encoding="utf-8")
     return manifest
 
 
@@ -74,7 +74,7 @@ def test_a_clip_that_is_not_there_is_refused_before_any_counting(tmp_path):
     """A misnamed clip is found when the manifest is read, not after the
     other clips took minutes to count."""
     manifest = tmp_path / "clips.csv"
-    manifest.write_text("clip,people\nkitchen.mp4,3\n")
+    manifest.write_text("clip,people\nkitchen.mp4,3\n", encoding="utf-8")
     with pytest.raises(ClipsError, match="line 2: kitchen.mp4 is not there"):
         read_manifest(manifest)
 
@@ -94,7 +94,7 @@ def test_a_manifest_it_cannot_use_is_refused_with_where(tmp_path, text, reason):
     clips at all is refused, saying where."""
     (tmp_path / "kitchen.mp4").touch()
     manifest = tmp_path / "clips.csv"
-    manifest.write_text(text)
+    manifest.write_text(text, encoding="utf-8")
     with pytest.raises(ClipsError, match=reason):
         read_manifest(manifest)
 
