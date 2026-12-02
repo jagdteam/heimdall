@@ -50,6 +50,35 @@ In code, `read_recording(path)` and `RelayReader(port).frames(idle_s)` both yiel
 
 A reader slower than 30 fps falls further behind and holds every datagram meanwhile. Live steps that cannot keep up, such as the people count (HMDL-50), should drop old frames and keep the newest.
 
+## Measure drift in a recorded flight
+
+The drift tracker (drift-hold plan, step C1) measures how far the picture slides while the drone hovers with the sticks at zero, and takes turns out with the yaw in the drone's state packet, so what is left is drift. Give it a flight's Gjallarhorn log and its MP4:
+
+```
+.venv/bin/python -m heimdall_drone.drift flight.jsonl flight.mp4
+```
+
+For the 5 minute flight of 2026-11-16 (`flight-20261116-145134`) it prints:
+
+```
+frames: 10086 after the first, 16 could not be followed
+turn check: 73 one-second windows turned 5 degrees or more; the picture slid -14.6 px per degree of yaw (correlation -0.96); drift below uses -14.6
+still before takeoff, worst 5 s of 6.7 s: picture moved dx -0.4 px, dy -3.3 px
+hover 22:53:34.950 UTC, 4.5 s: picture slid dx +64.9 px, dy -11.8 px; yaw +0.0 deg (turn -0.0 px); drift dx +64.9 px, dy -11.8 px
+hover 22:54:01.485 UTC, 4.9 s: picture slid dx -142.8 px, dy +138.5 px; yaw +0.0 deg (turn -0.0 px); drift dx -142.8 px, dy +138.5 px
+hover 22:54:11.776 UTC, 4.7 s: picture slid dx +215.0 px, dy -30.9 px; yaw -1.0 deg (turn +14.6 px); drift dx +200.4 px, dy -30.9 px
+hover 22:55:55.517 UTC, 3.4 s: picture slid dx -25.0 px, dy -37.9 px; yaw -1.0 deg (turn +14.6 px); drift dx -39.6 px, dy -37.9 px
+```
+
+- Each frame's slide is the median move of up to 200 corners followed from the frame before (Lucas-Kanade optical flow), keeping only corners that land back where they started when followed back. Positive dx is right, positive dy is down. A frame with fewer than 10 corners followed adds nothing and is counted.
+- A hover runs from 1 s after the sticks center (the drone settles) to the next stick move or the landing, and counts when the sticks stayed centered 4 s or more.
+- **Turn check:** over every one-second window that turned 5 degrees or more, how closely the picture's slide follows the logged yaw. A right turn (yaw up) slides the scene left, about 14.6 px per degree. A close fit shows the logged yaw follows the camera's real turns.
+- **Still check:** the drone sits on the floor with the video on before takeoff, so the picture should not move. The plan's bar is under 5 px per 5 s.
+
+`--frames out.csv` also writes every frame: its time (seconds since 1970, the same clock as the log), slide, yaw, and the slide left once that frame's turn is taken out.
+
+It runs at about 21 frames a second on a laptop (8 min for the 5 minute flight), slower than the Tello's 30, so the live tracker (step C3) needs it faster.
+
 ## Count people
 
 YOLOv8s finds the people in each frame and ByteTrack follows each one from frame to frame, through Ultralytics, on the Mac's GPU. Frames are shrunk to the Tello's 960 px first, and phone clips filmed in portrait are turned upright. Installing it brings PyTorch, about 1 GB. The model (22 MB) downloads into `drone/models/` the first time, which git ignores.
@@ -94,5 +123,6 @@ The tests make their own video with PyAV, so they need no drone and no recording
 ## Checked so far
 
 - Gjallarhorn's 960x720 test clip (`gjallarhorn/fixtures/synthetic/`), sent to the reader over UDP in 1460-byte datagrams at 30 fps as Gjallarhorn's fake Tello does: 90 of 90 frames, 29.9 fps, longest gap 0.043 s, none corrupt. The same clip as an MP4: 90 frames at 30.0 fps.
+- Drift tracker on `flight-20261116-145134`: the three hovers a first script measured on 2026-11-16 (+58/-12, -142/+138, +215/-31 px) read +64.9/-11.8, -142.8/+138.5, and +215.0/-30.9 px. The first differs by 7 px, mostly because that script started one frame later, inside the hover's fastest slide. The still check reads at most 3.3 px in 5 s. The made-up test video (a scene panned 2 px a frame) reads within 5% of its pan.
 - People count: all 4 people in Ultralytics' bus photo, as a 10-frame clip, in every frame. YOLOv8n found only 3 there, so YOLOv8s is the default. Stored sideways with a phone's portrait flag, it still counts 4; the same video without the flag, left sideways, counts 2, which is why frames are turned upright first. No real test clips yet: the 10 for the check are still to be filmed.
 - Not yet checked: a live flight, and the relay's delay, which must stay under 0.3 s. Both wait for Gjallarhorn's relay (HMDL-45), which also sets the port and how a recording stores each frame's time.

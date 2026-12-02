@@ -1,0 +1,95 @@
+"""Every frame's picture shift in a recorded flight, with the drone's yaw at
+that frame, summed over any stretch of the flight."""
+
+import csv
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from heimdall_drone.drift.camera_turn import CameraTurn
+from heimdall_drone.drift.flight_log import FlightLog
+from heimdall_drone.drift.picture_shift import PictureShift
+from heimdall_drone.recording import read_recording
+
+
+@dataclass(frozen=True)
+class Shift:
+    """How far the picture moved over a stretch, start_s to end_s in seconds
+    since 1970: frames counted (unread of them could not be followed and add
+    nothing), the slide dx and dy in pixels, and how far the drone turned."""
+
+    start_s: float
+    end_s: float
+    frames: int
+    unread: int
+    dx: float
+    dy: float
+    yaw_change_deg: float
+
+    def drift_dx(self, turn: CameraTurn) -> float:
+        """The sideways slide left once the turn is taken out: the drift."""
+        return turn.drift_px(self.dx, self.yaw_change_deg)
+
+
+class ShiftSeries:
+    """One row per video frame after the first: its time in seconds since
+    1970, how far the picture moved since the frame before (dx, dy in pixels,
+    NaN when it could not be followed), and the drone's yaw then in degrees."""
+
+    def __init__(self, times_s: np.ndarray, dx: np.ndarray, dy: np.ndarray, yaw_deg: np.ndarray):
+        """Keeps the rows, which must be in time order."""
+        self.times_s, self.dx, self.dy, self.yaw_deg = times_s, dx, dy, yaw_deg
+
+    @classmethod
+    def from_recording(cls, log: FlightLog, video: Path) -> "ShiftSeries":
+        """Follows the picture through every frame of a recorded flight's
+        video, timing each frame from the log's first frame. Raises
+        RecordingError when the video cannot be read."""
+        tracker = PictureShift()
+        first = log.first_frame_s
+        times, dx, dy = [], [], []
+        for frame in read_recording(video):
+            shift = tracker.step(frame.video.to_ndarray(format="gray"))
+            if frame.index == 0:
+                continue  # Nothing to compare the first frame with.
+            times.append(first + frame.time_s)
+            dx.append(shift[0] if shift else np.nan)
+            dy.append(shift[1] if shift else np.nan)
+        times_s = np.array(times)
+        return cls(times_s, np.array(dx), np.array(dy), log.yaw_at(times_s))
+
+    def __len__(self) -> int:
+        """How many rows (frames after the first) the series holds."""
+        return len(self.times_s)
+
+    def between(self, start_s: float, end_s: float) -> Shift:
+        """How far the picture moved from the last frame at or before start_s
+        to the last frame at or before end_s, and how far the drone turned
+        between those same two frames."""
+        first = int(np.searchsorted(self.times_s, start_s, side="right")) - 1
+        last = int(np.searchsorted(self.times_s, end_s, side="right")) - 1
+        rows = slice(first + 1, last + 1)
+        unread = int(np.isnan(self.dx[rows]).sum())
+        dx, dy = float(np.nansum(self.dx[rows])), float(np.nansum(self.dy[rows]))
+        # A stretch starting before the series takes the yaw at its first row.
+        yaw_change = float(self.yaw_deg[last] - self.yaw_deg[max(first, 0)]) if last >= 0 else 0.0
+        return Shift(start_s, end_s, max(last - first, 0), unread, dx, dy, yaw_change)
+
+    def windows(self, start_s: float, end_s: float, length_s: float, step_s: float) -> list[Shift]:
+        """Shifts over windows length_s long, one every step_s, that fit
+        between start_s and end_s."""
+        count = int(np.floor((end_s - start_s - length_s) / step_s + 1e-9)) + 1
+        starts = [start_s + index * step_s for index in range(max(count, 0))]
+        return [self.between(start, start + length_s) for start in starts]
+
+    def write_csv(self, path: Path, turn: CameraTurn) -> None:
+        """Writes one row per frame: time, slide, yaw, and the sideways slide
+        left once that frame's turn is taken out."""
+        turned = np.diff(self.yaw_deg, prepend=self.yaw_deg[:1])
+        drift = self.dx - turn.turn_px(turned)
+        with Path(path).open("w", newline="", encoding="utf-8") as file:
+            out = csv.writer(file)
+            out.writerow(["time_s", "dx_px", "dy_px", "yaw_deg", "drift_dx_px"])
+            for row in zip(self.times_s, self.dx, self.dy, self.yaw_deg, drift, strict=True):
+                out.writerow([f"{row[0]:.3f}", *(f"{value:.3f}" for value in row[1:])])
