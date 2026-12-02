@@ -22,3 +22,11 @@ topic write heimdall/v1/node/+/ack
 user tello-01
 topic write heimdall/v1/drone/tello-01/state
 topic read heimdall/v1/node/+/reading
+
+# The floor display (drone/, floor demo): reads each node's state and the
+# drone's altitude, and publishes nothing. A login of its own, since the broker
+# allows one connection per login and the drone laptop already uses tello-01.
+# Its login exists only once MQTT_FLOOR_VIEW_PASSWORD is set in .env.
+user floor-view
+topic read heimdall/v1/node/+/state
+topic read heimdall/v1/drone/tello-01/altitude
