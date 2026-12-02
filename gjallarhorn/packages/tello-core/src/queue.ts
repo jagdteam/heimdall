@@ -183,6 +183,7 @@ export class CommandQueue {
     const lower = text.toLowerCase();
     if (lower === "ok") this.finish(item, { ok: true, reply: text });
     else if (lower.startsWith("error")) this.finish(item, { ok: false, reason: "error", reply: text });
+    else if (item.cmd.text === "command") return; // the first reply to "command" can be binary noise: keep waiting for ok until the timeout
     else if (item.cmd.kind === "read") this.finish(item, { ok: true, reply: text });
     else this.finish(item, { ok: false, reason: "error", reply: text });
   }
