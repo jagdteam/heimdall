@@ -123,7 +123,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     """Reads the command line; argparse exits 2 with a message on anything it refuses."""
     parser = argparse.ArgumentParser(
         prog="python -m heimdall_drone.clips",
-        description="Count the people in test clips with YOLOv8 and ByteTrack.",
+        description="Count the people in test clips with YOLO and ByteTrack.",
     )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--clips", type=Path, help="a clips.csv manifest: check every clip in it")

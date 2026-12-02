@@ -1,4 +1,4 @@
-"""Tests for the people count: YOLOv8 and ByteTrack count the people in view
+"""Tests for the people count: YOLO and ByteTrack count the people in view
 in each frame, and a clip's count is the one held for most of its frames."""
 
 import os
@@ -10,7 +10,14 @@ import pytest
 from PIL import Image
 from ultralytics.utils import ASSETS
 
-from heimdall_drone.people import MODELS, ClipCount, PeopleFinder, Person, clip_count, count_clip
+from heimdall_drone.people import (
+    DEFAULT_WEIGHTS,
+    ClipCount,
+    PeopleFinder,
+    Person,
+    clip_count,
+    count_clip,
+)
 from heimdall_drone.recording import read_recording
 from tests.samples import write_image_mp4
 
@@ -20,9 +27,16 @@ BUS_PHOTO = ASSETS / "bus.jpg"
 # Tests that run the real model skip when its weights are not in drone/models/, so
 # pytest never downloads them and passes offline.
 needs_model = pytest.mark.skipif(
-    not (MODELS / "yolov8s.pt").exists(),
-    reason="drone/models/yolov8s.pt is missing; run heimdall_drone.clips once online to fetch it",
+    not DEFAULT_WEIGHTS.exists(),
+    reason=f"drone/models/{DEFAULT_WEIGHTS.name} is missing; "
+    "run heimdall_drone.clips once online to fetch it",
 )
+
+
+def test_the_default_model_is_yolo26s():
+    """YOLO26s counted the two people of the 2026-11-24 people clips right
+    in more frames than YOLOv8s or YOLO11s, and invented a person least."""
+    assert DEFAULT_WEIGHTS.name == "yolo26s.pt"
 
 
 class ScriptedFinder:
@@ -61,11 +75,11 @@ def test_count_clip_asks_the_finder_about_every_frame():
 
 @needs_model
 def test_the_real_model_counts_the_4_people_in_ultralytics_bus_photo(tmp_path):
-    """YOLOv8s with ByteTrack, on 10 frames of the bus photo as a clip, counts
-    4 people. Skipped when drone/models/yolov8s.pt is missing."""
+    """The default model with ByteTrack, on 10 frames of the bus photo as a
+    clip, counts 4 people. Skipped when the model's weights are missing."""
     photo = np.asarray(Image.open(BUS_PHOTO).convert("RGB"))
     clip = write_image_mp4(tmp_path / "bus.mp4", photo, 10)
-    finder = PeopleFinder(MODELS / "yolov8s.pt")
+    finder = PeopleFinder(DEFAULT_WEIGHTS)
     assert count_clip(read_recording(clip), finder) == ClipCount(people=4, share=1.0, frames=10)
 
 
