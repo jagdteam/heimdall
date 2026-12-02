@@ -18,7 +18,8 @@ export class Mp4Writer implements FrameWriter {
   ) {
     this.output = new Output({
       format: new Mp4OutputFormat({ fastStart: "fragmented" }),
-      target: new FilePathTarget(path),
+      // Not chunked: the default holds up to 16 MiB in memory before any byte reaches the disk.
+      target: new FilePathTarget(path, { chunked: false }),
     });
     this.output.addVideoTrack(this.source);
   }

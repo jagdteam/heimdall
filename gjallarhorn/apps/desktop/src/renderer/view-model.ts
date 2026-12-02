@@ -69,6 +69,7 @@ function wifi(s: Snapshot): { text: string; tone: StageTone } {
   const w = s.wifi;
   if (s.mode === "pretend") return { text: "Wi-Fi: not needed (pretend drone)", tone: "neutral" };
   if (!w.supported) return { text: "Wi-Fi: unknown on this system", tone: "neutral" };
+  if (w.connected && w.ssid === null) return { text: "Wi-Fi: connected (network name hidden by the system)", tone: "neutral" };
   if (w.onTello) return { text: `Wi-Fi: ${w.ssid} ✓`, tone: "good" };
   if (w.connected) return { text: `Wi-Fi: ${w.ssid} (not the drone)`, tone: "bad" };
   return { text: "Wi-Fi: not connected", tone: "bad" };
@@ -135,7 +136,7 @@ export function viewModel(s: Snapshot, nowMs: number = Date.now()): ViewModel {
     modeLabel: s.mode === "pretend" ? "PRETEND DRONE" : "REAL DRONE",
     wifiText: w.text,
     wifiTone: w.tone,
-    showJoinWifi: s.mode === "real" && s.wifi.supported && !s.wifi.onTello && base === "idle",
+    showJoinWifi: s.mode === "real" && s.wifi.supported && s.wifi.canJoin !== false && !s.wifi.onTello && base === "idle",
     heightPct: Math.min(Math.max(s.heightCm ?? 0, 0), 200) / 200,
   };
 }

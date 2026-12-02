@@ -6,6 +6,8 @@ export interface WifiStatus {
   onTello: boolean;
   /** Signal strength 0-100, null when unknown. */
   signalPct: number | null;
+  /** False when joining a Tello network from here is not supported (macOS); absent means true. */
+  canJoin?: boolean;
 }
 
 export type ScanResult =

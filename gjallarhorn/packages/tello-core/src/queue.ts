@@ -6,6 +6,15 @@ export type CommandResult =
   | { ok: true; reply: string }
   | { ok: false; reason: "error" | "timeout" | "cancelled" | "send-failed"; reply?: string };
 
+/** True when the raw datagram has any byte outside printable ASCII (0x20-0x7E), CR and LF; judged before decodeReply drops those bytes. */
+function isNoise(data: Uint8Array): boolean {
+  for (let i = 0; i < data.length; i++) {
+    const b = data[i]!;
+    if (!((b >= 0x20 && b <= 0x7e) || b === 0x0d || b === 0x0a)) return true;
+  }
+  return false;
+}
+
 export interface CommandQueueOptions {
   port?: number;
   minGapMs?: number;
@@ -171,7 +180,7 @@ export class CommandQueue {
     this.pump();
   }
 
-  /** Match a reply to the in-flight command: ok succeeds, error text fails; any other text is the answer to a read query and an error for other commands. Empty text and replies with nothing in flight are dropped. */
+  /** Match a reply to the in-flight command: ok succeeds, error text fails; any other text is the answer to a read query and an error for other commands. Exception: a reply to "command" whose raw bytes include anything outside printable ASCII, CR and LF is line noise and is ignored while we keep waiting for ok; readable text still fails at once. Empty text and replies with nothing in flight are dropped. */
   private onDatagram(data: Uint8Array): void {
     const item = this.current;
     if (!item) return; // nothing in flight: drop
@@ -183,6 +192,7 @@ export class CommandQueue {
     const lower = text.toLowerCase();
     if (lower === "ok") this.finish(item, { ok: true, reply: text });
     else if (lower.startsWith("error")) this.finish(item, { ok: false, reason: "error", reply: text });
+    else if (item.cmd.text === "command" && isNoise(data)) return; // binary noise before the real ok: keep waiting until the timeout
     else if (item.cmd.kind === "read") this.finish(item, { ok: true, reply: text });
     else this.finish(item, { ok: false, reason: "error", reply: text });
   }

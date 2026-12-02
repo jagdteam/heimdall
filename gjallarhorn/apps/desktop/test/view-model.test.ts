@@ -188,6 +188,10 @@ describe("viewModel (part 4)", () => {
     const unsupported = wifi("real", { supported: false });
     expect(unsupported.wifiText).toBe("Wi-Fi: unknown on this system");
     expect(unsupported.wifiTone).toBe("neutral");
+    const hidden = wifi("real", { connected: true, ssid: null, canJoin: false });
+    expect(hidden.wifiText).toBe("Wi-Fi: connected (network name hidden by the system)");
+    expect(hidden.wifiTone).toBe("neutral");
+    expect(hidden.showJoinWifi).toBe(false);
     const tello = wifi("real", { connected: true, ssid: "TELLO-5A2B1C", onTello: true, signalPct: null });
     expect(tello.wifiText).toBe("Wi-Fi: TELLO-5A2B1C ✓");
     expect(tello.wifiTone).toBe("good");

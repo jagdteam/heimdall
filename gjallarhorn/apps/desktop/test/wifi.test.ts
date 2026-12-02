@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  createMacWifiReader,
   isTelloSsid,
+  parseAirportNetwork,
+  parseMacSummary,
+  parseMacWifiDevice,
   needsLocationPermission,
   parseCurrentWifi,
   parseTelloNetworks,
+  skipWhileBusy,
   telloProfileXml,
 } from "../src/main/wifi";
 
@@ -112,5 +117,102 @@ describe("telloProfileXml", () => {
   });
   it("throws on an invalid SSID", () => {
     expect(() => telloProfileXml("evil</name>")).toThrow();
+  });
+});
+
+const MAC_PORTS = `
+Hardware Port: Ethernet Adapter (en4)
+Device: en4
+Ethernet Address: aa:bb:cc:dd:ee:00
+
+Hardware Port: Wi-Fi\nDevice: en0
+Ethernet Address: aa:bb:cc:dd:ee:ff
+
+Hardware Port: Thunderbolt Bridge
+Device: bridge0
+`;
+
+const mac = (ssidLine: string, active = "TRUE") => `<dictionary> {
+  InterfaceType : WiFi
+  LinkStatusActive : ${active}
+  ${ssidLine}
+  Security : NONE
+}`;
+
+describe("macOS Wi-Fi", () => {
+  it("finds the Wi-Fi device", () => {
+    expect(parseMacWifiDevice(MAC_PORTS)).toBe("en0");
+    expect(parseMacWifiDevice("Hardware Port: Ethernet\nDevice: en4\n")).toBeNull();
+    expect(parseMacWifiDevice("")).toBeNull();
+  });
+  it("finds the Wi-Fi device on a German macOS, where the port is named WLAN", () => {
+    expect(parseMacWifiDevice("Hardware Port: WLAN\nDevice: en1\n")).toBe("en1");
+  });
+  it("reads a connected summary with a name", () => {
+    expect(parseMacSummary(mac("SSID : TELLO-5A2B1C"))).toEqual({ connected: true, ssid: "TELLO-5A2B1C" });
+    expect(parseMacSummary(mac("SSID : Home Net"))).toEqual({ connected: true, ssid: "Home Net" });
+  });
+  it("keeps connected but unnamed when the name is redacted or missing", () => {
+    expect(parseMacSummary(mac("SSID : <redacted>"))).toEqual({ connected: true, ssid: null });
+    expect(parseMacSummary(mac("BSSID : 12:34:56:78:9a:bc"))).toEqual({ connected: true, ssid: null });
+  });
+  it("reads a link that is down or an empty output as not connected", () => {
+    expect(parseMacSummary(mac("SSID : TELLO-5A2B1C", "FALSE"))).toEqual({ connected: false, ssid: null });
+    expect(parseMacSummary("")).toEqual({ connected: false, ssid: null });
+  });
+  it("reads the name from networksetup -getairportnetwork", () => {
+    expect(parseAirportNetwork("Current Wi-Fi Network: TELLO-5A2B1C\n")).toBe("TELLO-5A2B1C");
+    expect(parseAirportNetwork("You are not associated with an AirPort network.\n")).toBeNull();
+    expect(parseAirportNetwork("Current Wi-Fi Network: <redacted>\n")).toBeNull();
+  });
+});
+
+describe("Wi-Fi poll guard", () => {
+  it("skips a poll while the first is still pending", async () => {
+    let release: () => void = () => undefined;
+    const job = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    const poll = skipWhileBusy(job);
+    const first = poll();
+    const second = await poll();
+    expect(second).toBe(false);
+    expect(job).toHaveBeenCalledTimes(1);
+    release();
+    expect(await first).toBe(true);
+    const third = poll();
+    release();
+    expect(await third).toBe(true);
+    expect(job).toHaveBeenCalledTimes(2);
+  });
+  it("runs again after a job that throws", async () => {
+    const job = vi.fn(() => Promise.reject(new Error("x")));
+    const poll = skipWhileBusy(job);
+    await expect(poll()).rejects.toThrow("x");
+    await expect(poll()).rejects.toThrow("x");
+    expect(job).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("macOS Wi-Fi reader device cache", () => {
+  const out = (text: string, ok = true) => Promise.resolve({ ok, out: text });
+  it("looks the device up once across several polls", async () => {
+    const run = vi.fn((cmd: string, args: string[]) =>
+      args[0] === "-listallhardwareports" ? out("Hardware Port: Wi-Fi\nDevice: en0\n") : out("LinkStatusActive : TRUE\nSSID : Home\n"),
+    );
+    const read = createMacWifiReader(run);
+    for (let i = 0; i < 3; i++) expect((await read()).ssid).toBe("Home");
+    const lookups = run.mock.calls.filter((c) => c[1][0] === "-listallhardwareports");
+    expect(lookups).toHaveLength(1);
+  });
+  it("looks the device up again when a call with the cached device fails", async () => {
+    let device = "en0";
+    const run = vi.fn((cmd: string, args: string[]) => {
+      if (args[0] === "-listallhardwareports") return out(`Hardware Port: Wi-Fi\nDevice: ${device}\n`);
+      return args[1] === device ? out("LinkStatusActive : TRUE\nSSID : Home\n") : out("", false);
+    });
+    const read = createMacWifiReader(run);
+    await read();
+    device = "en1";
+    expect((await read()).ssid).toBe("Home");
+    expect(run.mock.calls.filter((c) => c[1][0] === "-listallhardwareports")).toHaveLength(2);
   });
 });

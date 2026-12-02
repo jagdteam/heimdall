@@ -70,6 +70,42 @@ describe("CommandQueue (part 1)", () => {
 });
 
 describe("CommandQueue (part 2)", () => {
+  it("ignores a garbage first reply to command and connects on the following ok", async () => {
+    const p = q.enqueue(c.command());
+    await flush();
+    t.emitBytes(PORT, new Uint8Array([0xcc, 0x56, 0x55, 0x26, 0x6b, 0x00]));
+    await flush();
+    expect(q.inFlight?.text).toBe("command");
+    t.emitBytes(PORT, new Uint8Array([0x56, 0x57, 0x80, 0xfe, 0x3b]));
+    await flush();
+    expect(q.inFlight?.text).toBe("command");
+    t.emit(PORT, "ok");
+    await expect(p).resolves.toEqual({ ok: true, reply: "ok" });
+  });
+
+  it("still fails command on a real error reply after garbage", async () => {
+    const p = q.enqueue(c.command());
+    await flush();
+    t.emitBytes(PORT, new Uint8Array([0xcc, 0x56, 0x57, 0x3b, 0x56, 0x5b, 0x00]));
+    t.emit(PORT, "error");
+    await expect(p).resolves.toEqual({ ok: false, reason: "error", reply: "error" });
+  });
+
+  it("fails command at once on a readable reply that is not ok or error", async () => {
+    const p = q.enqueue(c.command());
+    await flush();
+    t.emit(PORT, "unknown command");
+    await expect(p).resolves.toEqual({ ok: false, reason: "error", reply: "unknown command" });
+  });
+
+  it("times out command if only garbage arrives", async () => {
+    const p = q.enqueue(c.command());
+    await flush();
+    t.emitBytes(PORT, new Uint8Array([0xcc, 0x56, 0x57, 0x3b, 0x56, 0x5b, 0x00]));
+    await vi.advanceTimersByTimeAsync(c.command().timeoutMs + 1);
+    await expect(p).resolves.toEqual({ ok: false, reason: "timeout" });
+  });
+
   it("maps an error reply", async () => {
     const p = q.enqueue(c.takeoff());
     await flush();
