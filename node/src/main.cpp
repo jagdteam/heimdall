@@ -21,6 +21,7 @@
 #include "reading_report.h"
 #include "reading_sender.h"
 #include "reading_signer.h"
+#include "reading_timer.h"
 #include "ref_status.h"
 #include "serial_banner.h"
 #include "tamper_alarm.h"
@@ -198,11 +199,10 @@ static void sendReading(const char* body) {
 // Takes a reading every 5 s, or at once when one is due, prints it and shows it on the OLED.
 // Once the clock is set, numbers it, packs it, signs it and queues it.
 static void showReadingIfDue(uint32_t now) {
-  if (!readingDue && lastReadingMs != 0 && now - lastReadingMs < kReadingIntervalMs) {
+  if (!takeReadingSlot(now, kReadingIntervalMs, readingDue, lastReadingMs)) {
     return;
   }
   readingDue = false;
-  lastReadingMs = now;
 
   PressureReading raw = pressureSensor.read();
   PressureReading pressure = rangeChecked(raw);
