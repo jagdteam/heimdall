@@ -1,5 +1,5 @@
-"""The server's path for each received reading (decision 0016 in the team
-brain): check it once, store what the check decided in InfluxDB, and only then
+"""The server's path for each received reading (server/README.md, How
+readings are stored): check it once, store what the check decided in InfluxDB, and only then
 let the subscriber confirm it to the broker. While InfluxDB is down, the
 reading waits here, tried again every few seconds with each failure logged,
 and the broker holds everything behind it.
@@ -134,7 +134,7 @@ class ReadingPipeline:
 
     def _log_order(self, reading: Reading, before: tuple[int, int] | None) -> None:
         """Logs a new boot, or a gap in seq within one boot: readings the node
-        skipped (decision 0017), or that the server dropped."""
+        skipped (node/README.md), or that the server dropped."""
         if before is None:
             return
         boot, seq = before

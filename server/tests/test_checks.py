@@ -159,7 +159,7 @@ def test_where_a_node_left_off_is_restored_at_start(checker, nodes, node):
 
 def test_checking_alone_never_moves_where_a_node_left_off(checker, nodes, node):
     """check() only decides. A reading counts as the last accepted only once
-    the caller records it, after storing it (decision 0016), so a reading that
+    the caller records it, after storing it, so a reading that
     could not be stored is not a duplicate when the broker sends it again."""
     fields = body(node)
     payload = signed(node, fields)

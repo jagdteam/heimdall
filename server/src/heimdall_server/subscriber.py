@@ -1,8 +1,8 @@
 """The server's connection to the broker: receives every node's readings and
 hands them on one at a time, in the order they came. Each one is confirmed to
 the broker only once it has been handled, so a reading the server could not
-store is never lost: the broker keeps it and sends it again (decision 0016 in
-the team brain). The signed ack on_reading returns goes out just before that.
+store is never lost: the broker keeps it and sends it again. The
+signed ack on_reading returns goes out just before that.
 """
 
 import logging

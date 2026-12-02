@@ -1,6 +1,6 @@
 # Bill of materials
 
-Every part Heimdall uses, with how many and where it came from. A blank cell means the value is not written down anywhere we can point to; fill it in from a receipt or the kit sheet, do not guess. Pins and quirks for the kit parts are in the team brain's `architecture/kit-pinout.md` and in `node/include/pins.h`.
+Every part Heimdall uses, with how many and where it came from. A blank cell means the value is not written down anywhere we can point to; fill it in from a receipt or the kit sheet, do not guess. Pins and quirks for the kit parts are in `node/include/pins.h` and `node/README.md`.
 
 ## The node (graded)
 
@@ -77,4 +77,4 @@ Anyone flying must hold a free FAA TRUST certificate (`gjallarhorn/README.md`, S
 
 ## Prices
 
-No price is recorded in the repo or the team brain for any part above. A travel router (about $30) was once considered for the 72 h run's network (decision 0013 in the team brain); it was not listed as bought, so it is not above.
+No price was recorded for any part above. A travel router (about $30) was once considered for the 72 h run's network; it was not bought, so it is not above.

@@ -3,7 +3,7 @@
 
 check() only decides: it never stores, acks, or changes what it remembers of
 a node. The caller stores the reading or the drop, then records it in Nodes
-and acks (decision 0016 in the team brain).
+and acks (server/README.md, How readings are stored).
 """
 
 import json

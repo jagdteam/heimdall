@@ -3,7 +3,7 @@ each logged Tello state becomes a drone state stamped now, is stored, and
 gives the drone's altitude, corrected with the node's live pressure.
 
 Until step 7 brings Gjallarhorn's live, signed drone state, this is how the
-server gets drone states (decision 0010 in the team brain). It calls the
+server gets drone states (server/README.md, Replay a recorded flight). It calls the
 altitude code directly, in the server's own process, so it sees the node's
 newest reading and state as the server has them.
 """

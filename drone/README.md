@@ -4,7 +4,7 @@ The ungraded demo: a Ryze Tello flown from a laptop with no GPS, shown on a self
 
 Gjallarhorn (`gjallarhorn/`) is the only program that talks to the Tello. It flies it, records each flight, and relays the raw video to a local UDP port. The code here only reads from Gjallarhorn and never opens the Tello's own ports (8890, 11111).
 
-Vision work here started once the Progress Report was in (2026-11-13). Drone flights and the rest of step 7 may start before the vertical slice runs end to end; every flight session starts with the drone on the table, connected and its video reaching the reader, before any takeoff (decision 0022 in the team brain). It grows in checked steps (decision 0007):
+Vision work here started once the Progress Report was in (2026-11-13). Drone flights and the rest of step 7 may start before the vertical slice runs end to end; every flight session starts with the drone on the table, connected and its video reaching the reader, before any takeoff. It grows in checked steps:
 
 1. Read Gjallarhorn's video relay and recorded flights as frames with their times (this package, HMDL-46).
 2. Calibrate the Tello's camera and undistort its frames (HMDL-47).
@@ -66,7 +66,7 @@ clip.mp4: counted 3 (3 in 92% of 300 frames)
 
 A clip's count is the one held for the most frames, so a person missed for a moment does not change it; a tie goes to the lower count.
 
-The check (decision 0007 step 3) is the right count in at least 9 of the 10 test clips; `test-clips.md` is the shot list and how to film them. The clips sit in a team Drive folder, never in git, filmed only with the consent of everyone in them (decision 0009). Next to them, `clips.csv` gives each clip and how many people are in view for most of it:
+The check is the right count in at least 9 of the 10 test clips; `test-clips.md` is the shot list and how to film them. The clips sit in a team Drive folder, never in git, filmed only with the consent of everyone in them. Next to them, `clips.csv` gives each clip and how many people are in view for most of it:
 
 ```
 clip,people

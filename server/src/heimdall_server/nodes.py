@@ -3,7 +3,7 @@ reset, its newest accepted reading, its held tamper, and its dropped
 messages, by reason.
 
 Only the caller changes it, and only once a reading or a drop is stored
-(decision 0016 in the team brain), so a reading the store could not take is
+(server/README.md, How readings are stored), so a reading the store could not take is
 not counted as the last accepted when the broker sends it again. The reading
 worker changes it while the 5 s state tick reads it, so a lock guards both.
 """

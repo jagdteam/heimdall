@@ -1,4 +1,4 @@
-// Host-side tests for skipped readings (decision 0017): the fault per field, the seq a skip
+// Host-side tests for skipped readings (node/README.md): the fault per field, the seq a skip
 // uses up, the per-boot count, and the ERROR line (run with: pio test -e native).
 #include <math.h>
 #include <string.h>

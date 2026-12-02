@@ -16,12 +16,12 @@ How to record the one clip the camera calibration needs (`README.md` in this fol
 2. Measure one square with the ruler, to the half millimetre, across several squares (for example 4 squares and divide by 4). Write the number down; the calibration needs it, and printers often scale a little.
 3. Leave a white margin of at least one square around the board; tape only on the margin.
 4. Pick a spot with even light: no window behind the board, no lamp glaring off the paper.
-5. Nobody else needs to be in the shot. If someone will be in view, ask them first (decision 0009 in the team brain).
+5. Nobody else needs to be in the shot. If someone will be in view, ask them first.
 
 ## The session
 
 1. Put the Tello on the table, camera facing the open space where you will hold the board. It stays there for the whole clip, motors off.
-2. Start Gjallarhorn and connect over the Tello's Wi-Fi. Press **Video** and check the picture shows (the drone-on-the-table check, decision 0022). No takeoff.
+2. Start Gjallarhorn and connect over the Tello's Wi-Fi. Press **Video** and check the picture shows (the drone-on-the-table check in `drone/README.md`). No takeoff.
 3. Keep it short: the Tello gets hot sitting on with its motors off. If it warns about temperature, stop, let it cool, and record again.
 4. With Video on, Gjallarhorn records `flight-<date>-<time>.mp4` next to its flight log. Pressing Video again stops it.
 
@@ -39,7 +39,7 @@ Every view only counts if the **whole board** is in the picture, so near the edg
 ## After filming
 
 1. Press Video to stop. Find the MP4 next to the flight log (Gjallarhorn's `flight-logs` folder, or the folder set in `GJALLARHORN_LOG_DIR`).
-2. Put the MP4 in the team Drive's recordings folder (decision 0009). It never goes in git.
+2. Put the MP4 in the team Drive's recordings folder. It never goes in git.
 3. Run the calibration from `drone/`, with the square size you measured:
 
        .venv/bin/python -m heimdall_drone.calibration --file flight-<date>-<time>.mp4 --pattern 9x6 --square-mm <measured> --out camera/tello.json

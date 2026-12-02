@@ -1,6 +1,6 @@
 """Reads a flight recorded by Gjallarhorn: a JSONL file, one event per line,
 of which the Tello state lines (about 10 a second) are what the replay needs.
-The logs stay out of git (decision 0009 in the team brain).
+The logs stay out of git.
 """
 
 import json
