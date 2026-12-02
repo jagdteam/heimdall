@@ -51,7 +51,7 @@ export function parseMacWifiDevice(output: string): string | null {
   let isWifi = false;
   for (const [key, value] of keyValues(output)) {
     const k = key.toLowerCase();
-    if (k === "hardware port") isWifi = /^(wi-?fi|airport)$/i.test(value);
+    if (k === "hardware port") isWifi = /^(wi-?fi|airport|wlan)$/i.test(value);
     else if (k === "device" && isWifi && value) return value;
   }
   return null;

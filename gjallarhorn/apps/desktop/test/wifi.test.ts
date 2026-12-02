@@ -144,6 +144,9 @@ describe("macOS Wi-Fi", () => {
     expect(parseMacWifiDevice("Hardware Port: Ethernet\nDevice: en4\n")).toBeNull();
     expect(parseMacWifiDevice("")).toBeNull();
   });
+  it("finds the Wi-Fi device on a German macOS, where the port is named WLAN", () => {
+    expect(parseMacWifiDevice("Hardware Port: WLAN\nDevice: en1\n")).toBe("en1");
+  });
   it("reads a connected summary with a name", () => {
     expect(parseMacSummary(mac("SSID : TELLO-5A2B1C"))).toEqual({ connected: true, ssid: "TELLO-5A2B1C" });
     expect(parseMacSummary(mac("SSID : Home Net"))).toEqual({ connected: true, ssid: "Home Net" });
