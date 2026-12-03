@@ -44,6 +44,7 @@ Start with "How it works" above, then `docs/data-schema.md`, which defines every
 | Message formats, signatures, and the server's checks | `docs/data-schema.md` |
 | The same, as JSON Schemas and signed test files the server's tests check | `contracts/v1/` |
 | Why we chose what we did | `docs/adr/` (index in its README) |
+| Threats, what stops each, and the risks we accept | `docs/threat-model.md` |
 | Node signing in the ATECC608A | `node/src/reading_signer.cpp`, `node/lib/jws/`; how the chip is locked: `node/provision/` |
 | Server signature check and reading rules | `server/src/heimdall_server/jws.py`, `checks.py`, `pipeline.py` |
 | Signed ack back to the node | `server/src/heimdall_server/acks.py` |
@@ -62,7 +63,7 @@ You can run the whole server side without our hardware: the stand-in node in `se
 | `server/` | Python service: MQTT subscriber, signature check, InfluxDB writer, signed acks, drone altitude |
 | `dashboard/` | Grafana dashboard exports (JSON) |
 | `infra/` | Docker Compose for the Mosquitto broker, InfluxDB, and Grafana, and the script that makes the TLS certificates |
-| `docs/` | Data schema, decision records (`docs/adr/`), the block diagram (`docs/diagrams/`), test plan, runbook, bill of materials, power budget, issue log |
+| `docs/` | Data schema, decision records (`docs/adr/`), the block diagram (`docs/diagrams/`), threat model, test plan, runbook, bill of materials, power budget, issue log |
 | `keys/` | The node's and the server's public keys |
 | `contracts/` | The data schema's machine-checked copy: JSON Schemas, signed test messages, and at least one broken message per server check (`contracts/v1/README.md`) |
 | `drone/` | The ungraded drone demo's vision code |
@@ -125,6 +126,7 @@ Everything a new team needs to run, check, and rebuild Heimdall is in this repo:
 | How the parts fit together | This README (How it works) and `docs/diagrams/block-diagram.png` |
 | Every message and check | `docs/data-schema.md`, with its machine-checked copy in `contracts/v1/` |
 | Decisions and why they were made | `docs/adr/` (index in its README) |
+| What we protect, the threats, and the risks we accept | `docs/threat-model.md` |
 | Every check, how to run it, its result, and what was never tested | `docs/test-plan.md` |
 | Start and stop the stack, flash and arm the node, reset it after a flash erase, clear a tamper, back up InfluxDB, and what to do in each node state | `docs/runbook.md` |
 | Every part, with its quantity and source | `docs/bom.md` |
