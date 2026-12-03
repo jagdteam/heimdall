@@ -138,5 +138,5 @@ Found on the bench (from `node/README.md`):
 
 - The 10,000 mAh bank for 72 h, and its low-draw cut-off (HMDL-38 needed a USB meter).
 - An accurate current measurement.
-- The drone's live video delay (it must stay under 0.3 s) and the people count on 10 real clips (`drone/README.md`): [Team: the result of the 10-clip check, if you ran it].
+- The drone's live video delay (it must stay under 0.3 s) and the people count on 10 real clips (`drone/README.md`): not run.
 - Ungraded drone flights are outside this plan.
