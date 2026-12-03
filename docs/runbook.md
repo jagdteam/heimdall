@@ -84,7 +84,7 @@ If the machine's address changes: run `make-certs.sh` again with the new address
 
 You need PlatformIO. On Windows, install the Silicon Labs CP210x driver first.
 
-1. Fill `node/include/secrets.h` with the real values: `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` (the broker's `.local` name, in lower case on Windows, with `_` written as `-`), `MQTT_PORT` (8883), `MQTT_USERNAME` (`node-01`) and `MQTT_PASSWORD` (the value of `MQTT_NODE_01_PASSWORD` in `.env`). The Wi-Fi must be 2.4 GHz, WPA2-Personal.
+1. Fill `node/include/secrets.h` with the real values: `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` (the broker's `.local` name, in lower case on Windows, with `_` written as `-`), `MQTT_PORT` (8883), `MQTT_USERNAME` (`node-01`) and `MQTT_PASSWORD` (the value of `MQTT_NODE_01_PASSWORD` in `.env`). The Wi-Fi must be 2.4 GHz, WPA2-Personal. If the node and the broker end up on different subnets (as on ResNet Mobile), `.local` names do not resolve: use the broker machine's DNS name, and make the broker certificate with that name.
 2. Make sure `infra/certs/ca.crt` exists (step 2 above) and `keys/server.pub` is in the repo: the build puts both into the firmware.
 3. From `node/`:
 
@@ -100,6 +100,8 @@ You need PlatformIO. On Windows, install the Silicon Labs CP210x driver first.
 To disarm, hold the button for 3 s. To re-arm after a tamper, press it briefly.
 
 Never leave `env:esp32_hangtest` on a node that is kept. Never flash `node/provision/` to a node: it is the one-time program that locks the chip, and our chip is already locked. If the node's flash is erased, do the next section before it comes back. After updating from an older build, re-arm once: the node boots disarmed.
+
+The server commands in the next two sections use `.venv/bin/python`; on Windows use `.venv\Scripts\python`.
 
 ## Reset a node after a flash erase
 
