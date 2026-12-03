@@ -30,7 +30,7 @@ The scaffold (step 1) was committed straight to `main`. From then on, nothing is
 5. One teammate reviews and approves before the merge.
 6. Merge with a merge commit. Never squash: the course grades each person's git history and forbids squashing a teammate's work. When a pull request merges into `main`, Jira moves its ticket to Done.
 
-On the GitHub free plan, a private repo cannot require an approval or block a direct push to `main`, so this flow is a team rule that each of us keeps.
+GitHub does not enforce this flow on our repo, so it is a team rule that each of us keeps.
 
 ## Commits
 
