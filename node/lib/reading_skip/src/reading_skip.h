@@ -1,4 +1,4 @@
-// Skipped readings (decision 0017 in the team brain): why each field failed, the seq a skip uses
+// Skipped readings (node/README.md): why each field failed, the seq a skip uses
 // up, and the per-boot count, free of Arduino code so it is tested on the host.
 #ifndef READING_SKIP_H
 #define READING_SKIP_H

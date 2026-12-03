@@ -1,4 +1,4 @@
-"""Tests for the reading pipeline (decision 0016 in the team brain), with the
+"""Tests for the reading pipeline (server/README.md, How readings are stored), with the
 server's real checks on readings the fake node signs: each message is checked
 once, then what the check decided is stored, and only then remembered as the
 node's last accepted. A store that fails is logged and retried, and a server
@@ -192,7 +192,7 @@ def test_stopping_while_influxdb_is_down_leaves_the_reading_unremembered():
 
 
 def test_a_gap_in_seq_within_a_boot_is_logged(caplog):
-    """Readings the node skipped (decision 0017) show as a gap in seq, which is
+    """Readings the node skipped (node/README.md) show as a gap in seq, which is
     logged with the node, the boot, the missing range, and how many."""
     bench = Bench(FakeStore())
     with caplog.at_level(logging.WARNING, logger="heimdall_server.pipeline"):

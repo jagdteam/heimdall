@@ -1,7 +1,7 @@
 """How the server answers each reading and keeps each node's state: once the
 pipeline has checked and stored a reading (pipeline.py), an accepted one is
 printed and acked to its node with the node's state, before the subscriber
-confirms it to the broker (decision 0016 in the team brain); and every 5 s
+confirms it to the broker (server/README.md, How readings are stored); and every 5 s
 each node's state is worked out and stored as node_state.
 """
 

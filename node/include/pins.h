@@ -1,6 +1,6 @@
 // Every pin the heimdall node uses, in one place.
-// Source: the team brain's architecture/kit-pinout.md (ESP32 DevKit V1, class kit).
-// Never guess a pin: if one is missing there, ask giuseppi before adding it here.
+// Source: the class kit's pinout sheet (ESP32 DevKit V1).
+// Never guess a pin: if one is missing, ask giuseppi before adding it here.
 #ifndef PINS_H
 #define PINS_H
 

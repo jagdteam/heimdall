@@ -1,10 +1,10 @@
 # The 10 test clips
 
-The people count's check (decision 0007 step 3) is the right count in at least 9 of these 10 clips. They are filmed on a phone before the drone flies, from about where the drone would be, so the count can be tried on the hard cases first. `README.md` (Count people) covers running the check.
+The people count's check is the right count in at least 9 of these 10 clips. They are filmed on a phone before the drone flies, from about where the drone would be, so the count can be tried on the hard cases first. `README.md` (Count people) covers running the check.
 
 ## Before filming
 
-- Ask everyone who will be on camera, and film only those who agree. Tell them the clip is a test for a class project, is kept in a Google Drive folder shared with the team only, never goes in git or anywhere public, and is deleted by hand if they ask (decision 0009 in the team brain).
+- Ask everyone who will be on camera, and film only those who agree. Tell them the clip is a test for a class project, is kept in a Google Drive folder shared with the team only, never goes in git or anywhere public, and is deleted by hand if they ask.
 - Make one folder on the team Drive for the clips, shared with the team only, not "anyone with the link".
 
 ## How to film every clip

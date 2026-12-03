@@ -178,7 +178,7 @@ static PressureReading rangeChecked(const PressureReading& raw) {
 // Signs one body that ReadingReport packed and puts it in the flash queue; the sender publishes it
 // from there, oldest first (loop() calls readingSender.update). When it cannot be queued (boot
 // counter failed, chip did not sign), prints why: its seq stays used, so the server sees a gap
-// (docs/data-schema.md). Sensor skips are printed by ReadingReport as ERROR lines (decision 0017).
+// (docs/data-schema.md). Sensor skips are printed by ReadingReport as ERROR lines.
 static void sendReading(const char* body) {
   uint32_t seq = readingReport.lastSeq();
   if (bootCounterFailed) {

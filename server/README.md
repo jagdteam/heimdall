@@ -114,7 +114,7 @@ The keys work only for that run: the stand-in makes new ones each time, so start
 
 1. The checks in `docs/data-schema.md` (Server checks) accept or drop it, given where its node left off.
 2. The server stores what they decided: a `node_reading` point for an accepted reading, or a `node_reject` point with the reason for a dropped one.
-3. Only then does it send the node its signed ack, for an accepted reading, and confirm the reading to the broker (decision 0016 in the team brain).
+3. Only then does it send the node its signed ack, for an accepted reading, and confirm the reading to the broker.
 
 Where each node left off is read back from InfluxDB on its first message after the server starts, then kept in memory.
 
@@ -126,7 +126,7 @@ A node is `stale` once its newest accepted reading is more than 15 s old (`docs/
 
 | What you see | What it means | Look next at |
 |---|---|---|
-| `node-01 boot 3: seq 11 to 13 missed (3 readings)` in the server log | The node skipped readings it could not take, such as with a BMP280 wire loose (decision 0017), or the server dropped them, which it logs as below | The node's serial log, where each skip is one `ERROR:` line naming the field and why, and its OLED |
+| `node-01 boot 3: seq 11 to 13 missed (3 readings)` in the server log | The node skipped readings it could not take, such as with a BMP280 wire loose (`node/README.md`), or the server dropped them, which it logs as below | The node's serial log, where each skip is one `ERROR:` line naming the field and why, and its OLED |
 | `node-01 started boot 4 (was boot 3, last seq 10)` in the server log | The node rebooted | The node's serial log from its start |
 | Readings arriving late, with no gap in `seq` | The node lost Wi-Fi or the broker and is sending what it buffered | The broker log (`infra/README.md`) for `node-01` disconnecting and connecting again |
 | Nothing at all, and the broker log shows `node-01` disconnected | The node is off or cannot connect | The node's power, Wi-Fi, and serial log |
@@ -136,7 +136,7 @@ A node is `stale` once its newest accepted reading is more than 15 s old (`docs/
 
 ## Replay a recorded flight
 
-Until step 7 brings Gjallarhorn's live drone state, the drone altitude and the ceiling alert run on flights Johnny recorded with Gjallarhorn (decision 0010). The logs are in the team's "Heimdall flight logs" Drive folder and stay out of git (decision 0009). With the broker, InfluxDB, and the node running, from this folder:
+Until step 7 brings Gjallarhorn's live drone state, the drone altitude and the ceiling alert run on flights Johnny recorded with Gjallarhorn. The logs are in the team's "Heimdall flight logs" Drive folder and stay out of git. With the broker, InfluxDB, and the node running, from this folder:
 
 ```
 .venv/bin/python -m heimdall_server --replay-flight ~/flight-logs/flight-20261106-131410.jsonl --replay-from 15 --replay-to 95

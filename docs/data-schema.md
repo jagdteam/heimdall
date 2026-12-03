@@ -132,7 +132,7 @@ The server runs the same checks with two changes: drone state is live only, so `
 
 ## Server to drone laptop
 
-Two messages, each signed like the ack with the server's key, which the laptop checks against `keys/server.pub`. Anyone with a broker login could otherwise send the laptop a false height or an `ok` that hides a tamper. The laptop shows what they say and never works out a node state, a correction, or an alert of its own (decision 0008 in the team brain).
+Two messages, each signed like the ack with the server's key, which the laptop checks against `keys/server.pub`. Anyone with a broker login could otherwise send the laptop a false height or an `ok` that hides a tamper. The laptop shows what they say and never works out a node state, a correction, or an alert of its own.
 
 ### Node state (server to drone laptop)
 

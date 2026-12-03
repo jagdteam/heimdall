@@ -1,4 +1,4 @@
-"""The people count's check (decision 0007 step 3): the right count in at
+"""The people count's check (drone/README.md, Count people): the right count in at
 least 9 of the 10 test clips on the team Drive. A manifest, clips.csv, sits in
 the clips' folder and gives each clip and how many people are in it.
 
@@ -22,7 +22,7 @@ from heimdall_drone.recording import RecordingError, read_recording
 
 log = logging.getLogger("heimdall_drone.clips")
 
-# The share of clips that must be counted right: 9 in 10 (decision 0007).
+# The share of clips that must be counted right: 9 in 10.
 NEEDED_SHARE = 0.9
 
 

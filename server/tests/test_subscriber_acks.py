@@ -1,5 +1,5 @@
 """Tests that the server confirms each reading to the broker only once it has
-been handled (decision 0016 in the team brain), against a real broker of
+been handled (server/README.md, How readings are stored), against a real broker of
 their own: a reading the server stopped before storing comes back after a
 restart, a handled one never does, readings are handed on in order and only
 once across a reconnect, and a confirmation never lands on the wrong reading."""

@@ -1,6 +1,6 @@
 """The people count: YOLOv8 finds the people in each frame and ByteTrack
 follows each one from frame to frame, both through Ultralytics, run natively so
-they can use the Mac's GPU (decision 0007). In this repo "track" means only the
+they can use the Mac's GPU. In this repo "track" means only the
 TAK map's term (CONTRIBUTING.md), so the code here says find and follow."""
 
 from collections import Counter
@@ -59,7 +59,7 @@ class PeopleFinder:
         (such as yolov8s.pt) there the first time."""
         weights.parent.mkdir(parents=True, exist_ok=True)
         self._model = YOLO(str(weights))
-        # The Mac's GPU when there is one, as decision 0007 runs YOLO natively for it.
+        # The Mac's GPU when there is one; YOLO runs natively so it can use it.
         self._device = "mps" if torch.backends.mps.is_available() else "cpu"
 
     def people(self, frame: Frame) -> list[Person]:

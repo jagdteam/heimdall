@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 // Numbers every reading taken after the clock is set and prints its body, or says why it was
-// skipped (decision 0017 in the team brain).
+// skipped (node/README.md).
 class ReadingReport {
  public:
   // Sets the boot count that goes in every body.
