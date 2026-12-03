@@ -75,7 +75,7 @@ You can run the whole server side without our hardware: the stand-in node in `se
 
 ## Setup
 
-You need git and bash (on Windows, the bash that comes with Git for Windows). The repo is private; ask giuseppi to add your GitHub account.
+You need git and bash (on Windows, the bash that comes with Git for Windows).
 
 1. Clone the repo and enter it:
 
