@@ -1,0 +1,14 @@
+{
+  "reason": "bad_body",
+  "what": "float-seq",
+  "about": "Signed, but seq is written \"seq\":51204.0. JSON Schema counts that as an integer; the server requires an integer field to have no decimal point.",
+  "topic": "heimdall/v1/node/node-01/reading",
+  "now_ms": 1794212345678,
+  "reset_ms": null,
+  "before": [],
+  "message": [
+    "eyJhbGciOiJFUzI1NiJ9",
+    "eyJ2IjoxLCJub2RlIjoibm9kZS0wMSIsImJvb3QiOjMsInNlcSI6NTEyMDQuMCwidHMiOjE3OTQyMTIzNDU2NzgsInVwX21zIjo5MDE1MDAwLCJwX2hwYSI6MTAwOS44NDIsInRlbXBfYyI6MjEuNjMsInRpbHRfZGVnIjowLjIsImFybWVkIjp0cnVlLCJ0YW1wZXIiOmZhbHNlfQ",
+    "G1gkZzYG4AoJHFUbqPDVDetKT0r-6qcHsRROTzVdh5HOyF-0mz0EmOC0h5Z94yOCGhdZOhoAvzHDEOBlxK_f5w"
+  ]
+}

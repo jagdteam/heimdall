@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Node state v1",
+  "description": "The body of the server's signed node state on heimdall/v1/node/<node>/state (docs/data-schema.md, Node state (server to drone laptop)). Every field is required: the laptop drops a body missing one, which keeps a signed ack (no ts or age_s) from passing as a node state. Unknown fields are allowed: receivers ignore them.",
+  "type": "object",
+  "required": ["v", "node", "ts", "state", "age_s"],
+  "properties": {
+    "v": { "type": "integer", "const": 1, "description": "Schema version." },
+    "node": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "Node id; must equal <node> in the topic." },
+    "ts": { "type": "integer", "description": "When the server worked the state out, UTC ms, by the server's clock." },
+    "state": {
+      "type": "string",
+      "enum": ["rejecting", "tamper", "stale", "unarmed", "ok"],
+      "description": "The node's state (docs/data-schema.md, Node state (server))."
+    },
+    "age_s": { "type": ["number", "null"], "description": "Age of the node's newest accepted reading at ts, s, to the millisecond, not rounded; null when the node has no accepted reading since its latest reset." }
+  }
+}

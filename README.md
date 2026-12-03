@@ -40,6 +40,7 @@ Start with "How it works" above, then `docs/data-schema.md`, which defines every
 | What | Where |
 |---|---|
 | Message formats, signatures, and the server's checks | `docs/data-schema.md` |
+| The same, as JSON Schemas and signed test files the server's tests check | `contracts/v1/` |
 | Why we chose what we did | `docs/adr/` (index in its README) |
 | Node signing in the ATECC608A | `node/src/reading_signer.cpp`, `node/lib/jws/`; how the chip is locked: `node/provision/` |
 | Server signature check and reading rules | `server/src/heimdall_server/jws.py`, `checks.py`, `pipeline.py` |
@@ -61,6 +62,7 @@ You can run the whole server side without our hardware: the stand-in node in `se
 | `infra/` | Docker Compose for the Mosquitto broker, InfluxDB, and Grafana, and the script that makes the TLS certificates |
 | `docs/` | Data schema, decision records (`docs/adr/`), the block diagram (`docs/diagrams/`), power budget, issue log; the bill of materials, test plan, and runbook come with the handoff package |
 | `keys/` | The node's and the server's public keys |
+| `contracts/` | The data schema's machine-checked copy: JSON Schemas, signed test messages, and at least one broken message per server check (`contracts/v1/README.md`) |
 | `drone/` | The ungraded drone demo's vision code |
 | `gjallarhorn/` | Gjallarhorn, the desktop app (Electron, TypeScript) that flies the Tello from a laptop; the only code that talks to the drone |
 | `scripts/` | The secret check and its tests |

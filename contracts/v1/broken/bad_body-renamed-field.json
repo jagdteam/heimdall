@@ -1,0 +1,14 @@
+{
+  "reason": "bad_body",
+  "what": "renamed-field",
+  "about": "Signed, but temp_c is named temperature_c, so a required field is missing.",
+  "topic": "heimdall/v1/node/node-01/reading",
+  "now_ms": 1794212345678,
+  "reset_ms": null,
+  "before": [],
+  "message": [
+    "eyJhbGciOiJFUzI1NiJ9",
+    "eyJ2IjoxLCJub2RlIjoibm9kZS0wMSIsImJvb3QiOjMsInNlcSI6NTEyMDQsInRzIjoxNzk0MjEyMzQ1Njc4LCJ1cF9tcyI6OTAxNTAwMCwicF9ocGEiOjEwMDkuODQyLCJ0aWx0X2RlZyI6MC4yLCJhcm1lZCI6dHJ1ZSwidGFtcGVyIjpmYWxzZSwidGVtcGVyYXR1cmVfYyI6MjEuNjN9",
+    "Lt6VnW4RVM0QV0SlfJN2RFon8rKSlTCTYTzw11GkKL4_GFyNoYQTtw9uTEj11hUx7WqwvMXOfmzUi731Mn9xkg"
+  ]
+}
