@@ -19,7 +19,7 @@ The node, its server, and its dashboard are our CS244P IoT project at UC Irvine.
 
 ## Status
 
-As of 2026-11-25:
+As of 2026-12-03:
 
 | Step | What | State |
 |---|---|---|
@@ -27,9 +27,11 @@ As of 2026-11-25:
 | 2 | Node reads pressure, temperature, and tilt; arm button and tamper flag saved in flash | Done |
 | 3 | Node sets its clock and publishes each reading to the broker over TLS; server receives it | Done (bench test 2026-11-13) |
 | 4 | ATECC608A signs every reading; server verifies it and drops anything unsigned | Done (bench test 2026-11-14) |
-| 5 | Vertical slice: InfluxDB, Grafana, signed ack on the node's OLED and LED, tamper alarm, drone altitude | Done (ran end to end on the bench 2026-11-16; ack display and tamper alarm merged 2026-11-19) |
+| 5 | Vertical slice: InfluxDB, Grafana, signed ack on the node's OLED and LED, tamper alarm, drone altitude | Done (ran end to end on the bench 2026-11-16; ack display and tamper alarm merged 2026-11-19; the server holds a tamper until an operator clears it, merged 2026-11-30) |
 | 6 | Flash buffering during outages, reconnect, watchdog, power measurement, then a 72 h run | Done. Buffering, reconnect, and watchdog merged 2026-11-20. The 72 h run went from 2026-11-20 to 2026-11-23 at 1:55 PM PT, with the node powered from the server machine's USB for steady power as the course asks: 51,812 of 51,840 readings (99.95%), uptime 100.00%, 0 reboots, 0 server restarts. Power draw about 70 mA at 5 V, from a rough check on a phone's battery (no USB meter) |
-| 7 | Drone demo (ungraded): video relay and recording, people count, map | Video relay and recording and the people count merged 2026-11-21; camera calibration merged 2026-11-24; room map, hover hold, and drone height in progress |
+| 7 | Drone demo (ungraded): video relay and recording, people count, map | Video relay and recording and the people count merged 2026-11-21; camera calibration merged 2026-11-24. In open pull requests, not merged: the room map (#74), the people count, true height and node state on the live video (#71), hover hold (#66 to #68), live drone height (#62, #69), and depth and keep-out (#75). Home mode, which flies back to the node by its blinking LEDs, stays on its branch, since it needs the node |
+
+The graded checkoff passed on 2026-12-01. The node went back to the course staff after it, so without it the server side runs with the stand-in node (`server/README.md`, Try it without the node).
 
 Each folder's guide refers to these steps by number. Deadline: the handoff package in this repo by 2026-12-11.
 
@@ -60,7 +62,7 @@ You can run the whole server side without our hardware: the stand-in node in `se
 | `server/` | Python service: MQTT subscriber, signature check, InfluxDB writer, signed acks, drone altitude |
 | `dashboard/` | Grafana dashboard exports (JSON) |
 | `infra/` | Docker Compose for the Mosquitto broker, InfluxDB, and Grafana, and the script that makes the TLS certificates |
-| `docs/` | Data schema, decision records (`docs/adr/`), the block diagram (`docs/diagrams/`), power budget, issue log; the bill of materials, test plan, and runbook come with the handoff package |
+| `docs/` | Data schema, decision records (`docs/adr/`), the block diagram (`docs/diagrams/`), test plan, runbook, bill of materials, power budget, issue log |
 | `keys/` | The node's and the server's public keys |
 | `contracts/` | The data schema's machine-checked copy: JSON Schemas, signed test messages, and at least one broken message per server check (`contracts/v1/README.md`) |
 | `drone/` | The ungraded drone demo's vision code |
@@ -113,13 +115,22 @@ Everything but the node runs on one team machine. In order:
 
 Grafana, at `http://localhost:3000` on that machine, then shows what the server stored. Each guide also says how to run its own tests.
 
-## Docs
+## Handoff package
 
-- Every message and check: `docs/data-schema.md`.
-- Decisions and why they were made: `docs/adr/`.
-- How long the node runs on its power bank: `docs/power-budget.md`.
-- Significant bugs and their fixes: `docs/issue-log.md`.
-- How to work on the repo (branches, commits, code standards, secrets): `CONTRIBUTING.md`.
+Everything a new team needs to run, check, and rebuild Heimdall is in this repo:
+
+| What | Where |
+|---|---|
+| Setup and how to run it | This README (Setup, Running it), then each folder's README |
+| How the parts fit together | This README (How it works) and `docs/diagrams/block-diagram.png` |
+| Every message and check | `docs/data-schema.md`, with its machine-checked copy in `contracts/v1/` |
+| Decisions and why they were made | `docs/adr/` (index in its README) |
+| Every check, how to run it, its result, and what was never tested | `docs/test-plan.md` |
+| Start and stop the stack, flash and arm the node, reset it after a flash erase, clear a tamper, back up InfluxDB, and what to do in each node state | `docs/runbook.md` |
+| Every part, with its quantity and source | `docs/bom.md` |
+| How long the node runs on its power bank | `docs/power-budget.md` |
+| Significant bugs and their fixes | `docs/issue-log.md` |
+| How to work on the repo (branches, commits, code standards, secrets) | `CONTRIBUTING.md` |
 
 ## Team
 
