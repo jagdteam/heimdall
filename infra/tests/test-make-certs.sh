@@ -129,7 +129,7 @@ test_certificates_are_named_for_what_they_are() {
   {
     openssl x509 -in certs/ca.crt -noout -subject
     openssl x509 -in certs/broker.crt -noout -subject
-  } | sed 's/ = /=/g' > "$OUT"
+  } | sed -e 's/ = /=/g' -e 's|^subject= */|subject=|' > "$OUT"  # OpenSSL 3, or LibreSSL on macOS
   assert_output "subject=CN=heimdall local CA" "subject=CN=heimdall broker"
 }
 
