@@ -2,6 +2,13 @@
 
 Significant bugs found and discussed, newest first: when each was found, when it was resolved (or Open), and how.
 
+## The certificate name test failed on every Mac
+
+- Found: 2026-11-30, running `infra/tests/test-make-certs.sh` on macOS.
+- Resolved: 2026-12-17, on fix/cert-test-libressl.
+- The problem: `test_certificates_are_named_for_what_they_are` expected `subject=CN=heimdall local CA`, the form OpenSSL 3 prints. macOS's built-in openssl is LibreSSL, which prints `subject= /CN=heimdall local CA`, so the test failed on every Mac. CI runs on Ubuntu with OpenSSL 3, so it never saw this. The certificates were right on both; `make-certs.sh` already writes them the same way with either library.
+- The fix: the test also turns LibreSSL's `subject= /` into `subject=` before comparing, so both forms match. `make-certs.sh` is unchanged.
+
 ## A button press after a tamper turned the node ok again (HMDL-63)
 
 - Found: 2026-11-23, in review of the tamper button behaviour.
